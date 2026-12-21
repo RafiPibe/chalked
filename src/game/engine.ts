@@ -450,7 +450,10 @@ export class GameEngine {
     const whiff = tele.pots.length === 0 && !store().isBreak; // an empty break is normal, not a miss
     // a whiff holds a beat longer so the taunt can land
     this.seq = { items, i: 0, timer: whiff ? 0.6 : 0.15, streakStep: 0, done: false, hold: 0 };
-    if (whiff) sfx.aww();
+    if (whiff) {
+      sfx.aww();
+      shakeScreen(12);
+    }
     else if (res.result.busted) sfx.bust();
   }
 
@@ -494,7 +497,10 @@ export class GameEngine {
       q.hold = 1.2;
       store().setBreakdownShown(q.items.length + 1); // one past the end: show the total
       const total = store().breakdown?.total ?? 0;
-      if (total > 0) shakeScreen(4 + Math.log10(total) * 3);
+      if (total > 0) {
+        shakeScreen(4 + Math.log10(total) * 3);
+        sfx.boom();
+      }
       return;
     }
     q.i++;

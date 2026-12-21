@@ -134,7 +134,30 @@ button:disabled {
   animation: sheet-in 420ms var(--ease-out);
 }
 
+/* Taunt: pops in, holds, then fades out before the shot ends. */
+@keyframes taunt {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  12%,
+  65% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.taunt {
+  animation: taunt 1.8s var(--ease-out) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .taunt {
+    animation-name: none;
+    opacity: 1;
+  }
   .sheet-in,
   .rise-in {
     animation: none;

@@ -55,7 +55,7 @@ export function ScoreToast() {
     <>
     {whiff && (
       <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
-        <div className="rise-in max-w-[80%] text-center font-display text-[112px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
+        <div className="taunt max-w-[80%] text-center font-display text-[112px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
       </div>
     )}
     {!whiff && !empty && (

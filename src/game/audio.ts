@@ -28,7 +28,7 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww'])
+    for (const name of ['ka-ching', 'aww', 'boom'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
@@ -74,8 +74,8 @@ function tone(c: AudioContext, out: AudioNode, type: OscillatorType, f0: number,
   o.stop(t0 + dur + 0.02);
 }
 
-/** Play a sample from just past its leading silence, holding `gain` until `fadeAt`, then fading to 0 by `end` (seconds). */
-function playSample(name: string, gain: number, fadeAt: number, end: number) {
+/** Play a sample from `offset` (skips leading silence), holding `gain` until `fadeAt`, then fading to 0 by `end` (seconds). */
+function playSample(name: string, gain: number, fadeAt: number, end: number, offset = 0.15) {
   const c = ready();
   const buf = samples[name];
   if (!c || !buf) return;
@@ -87,7 +87,7 @@ function playSample(name: string, gain: number, fadeAt: number, end: number) {
   g.gain.setValueAtTime(gain, t + fadeAt);
   g.gain.linearRampToValueAtTime(0, t + end);
   src.connect(g).connect(master!);
-  src.start(t, 0.15);
+  src.start(t, offset);
   src.stop(t + end + 0.05);
 }
 
@@ -157,6 +157,10 @@ export const sfx = {
   /** Cash register for purchases. */
   kaching() {
     playSample('ka-ching', 0.9, 0.9, 1.9);
+  },
+  /** 808 hit when the shot total lands. */
+  boom() {
+    playSample('boom', 0.7, 0.6, 1.0, 0);
   },
   /** Disappointed crowd when a shot pots nothing. */
   aww() {
