@@ -1,8 +1,9 @@
-/** Procedural Web Audio SFX. Every sound is synthesised; no asset files. */
+/** Procedural Web Audio SFX. Every sound is synthesised except the shop's ka-ching sample. */
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
+let kachingBuf: AudioBuffer | null = null;
 let muted = false;
 let lastClack = 0;
 
@@ -26,6 +27,12 @@ export function unlockAudio() {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const c = ctx;
+    fetch(`${import.meta.env.BASE_URL}sounds/ka-ching.mp3`)
+      .then((r) => r.arrayBuffer())
+      .then((b) => c.decodeAudioData(b))
+      .then((buf) => (kachingBuf = buf))
+      .catch(() => {}); // a missing sample only silences purchases
   }
   if (ctx.state === 'suspended') void ctx.resume();
 }
@@ -129,22 +136,20 @@ export const sfx = {
     noise(c, g, 'bandpass', 5200, 0.9, 0.16);
     noise(c, env(c, 0.08, 0.004, 0.05), 'highpass', 7000, 0.5, 0.07);
   },
-  /** Cash register: "ka" = two sharp drawer clicks, "CHING" = a bright struck bell with a metallic shimmer. */
+  /** Cash-register sample: skip its leading silence, then fade the tail out smoothly. */
   kaching() {
     const c = ready();
-    if (!c) return;
+    if (!c || !kachingBuf) return;
     const t = c.currentTime;
-    // ka: two mechanical clicks 30ms apart with a short body thunk
-    for (const d of [0, 0.03]) {
-      noise(c, env(c, 0.5, 0.001, 0.018, t + d), 'bandpass', 3800, 1.4, 0.03, t + d);
-      tone(c, env(c, 0.18, 0.001, 0.04, t + d), 'triangle', 260, 110, 0.05, t + d);
-    }
-    // CHING: inharmonic bell partials, higher ones fade faster; a detuned twin on the root gives the shimmer
-    const t1 = t + 0.1;
-    noise(c, env(c, 0.35, 0.001, 0.03, t1), 'highpass', 7000, 0.7, 0.05, t1);
-    const f = 2093;
-    const partials: [number, number, number][] = [[1, 0.22, 1.2], [1.004, 0.12, 1.2], [2.0, 0.1, 0.8], [2.76, 0.13, 0.6], [3.83, 0.08, 0.4], [5.4, 0.06, 0.25]];
-    for (const [ratio, gain, decay] of partials) tone(c, env(c, gain, 0.001, decay, t1), 'sine', f * ratio, f * ratio, decay, t1);
+    const src = c.createBufferSource();
+    src.buffer = kachingBuf;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.9, t);
+    g.gain.setValueAtTime(0.9, t + 0.9);
+    g.gain.linearRampToValueAtTime(0, t + 1.9);
+    src.connect(g).connect(master!);
+    src.start(t, 0.15);
+    src.stop(t + 1.95);
   },
   transformChime() {
     const c = ready();
