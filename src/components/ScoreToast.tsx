@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { formatNumber } from '../game/scoring';
 import type { LineItem } from '../game/types';
@@ -11,6 +12,9 @@ const KIND_COLOR: Record<string, string> = {
   info: 'text-fg-3',
   bust: 'text-neg',
 };
+
+/** Shown big and red when a shot pots nothing. */
+const TAUNTS = ['skill issue?', 'ahh almost', 'wtf was that?', 'ballright', 'the pockets are over there', 'did you mean to do that?', 'my grandma breaks harder', 'nice try i guess'];
 
 /** The latest step, shown big in the centre: chips (+) in blue, mult (×) in red. */
 const step = (it: LineItem) =>
@@ -33,6 +37,7 @@ function flyToHud(el: HTMLDivElement | null) {
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
   const { breakdown, shown, phase } = useGameStore(useShallow((s) => ({ breakdown: s.breakdown, shown: s.breakdownShown, phase: s.phase })));
+  const taunt = useMemo(() => TAUNTS[Math.floor(Math.random() * TAUNTS.length)], [breakdown]);
   if (phase !== 'SCORING' || !breakdown) return null;
   const items = breakdown.items.slice(0, shown);
   let base = 0;
@@ -43,11 +48,17 @@ export function ScoreToast() {
   }
   const done = shown > breakdown.items.length;
   const empty = breakdown.items.length === 0;
+  const whiff = !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
   const last = items[items.length - 1];
 
   return (
     <>
-    {!empty && (
+    {whiff && (
+      <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
+        <div className="rise-in max-w-[80%] text-center font-display text-[112px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
+      </div>
+    )}
+    {!whiff && (
       <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
         <div key={shown} className="rise-in flex flex-col items-center gap-2 leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">
           {done ? (

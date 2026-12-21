@@ -1,9 +1,9 @@
-/** Procedural Web Audio SFX. Every sound is synthesised except the shop's ka-ching sample. */
+/** Procedural Web Audio SFX. Every sound is synthesised except two samples in public/sounds. */
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
-let kachingBuf: AudioBuffer | null = null;
+const samples: Record<string, AudioBuffer> = {};
 let muted = false;
 let lastClack = 0;
 
@@ -28,11 +28,12 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    fetch(`${import.meta.env.BASE_URL}sounds/ka-ching.mp3`)
-      .then((r) => r.arrayBuffer())
-      .then((b) => c.decodeAudioData(b))
-      .then((buf) => (kachingBuf = buf))
-      .catch(() => {}); // a missing sample only silences purchases
+    for (const name of ['ka-ching', 'aww'])
+      fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
+        .then((r) => r.arrayBuffer())
+        .then((b) => c.decodeAudioData(b))
+        .then((buf) => (samples[name] = buf))
+        .catch(() => {}); // a missing sample only silences that one sound
   }
   if (ctx.state === 'suspended') void ctx.resume();
 }
@@ -71,6 +72,23 @@ function tone(c: AudioContext, out: AudioNode, type: OscillatorType, f0: number,
   o.connect(out);
   o.start(t0);
   o.stop(t0 + dur + 0.02);
+}
+
+/** Play a sample from just past its leading silence, holding `gain` until `fadeAt`, then fading to 0 by `end` (seconds). */
+function playSample(name: string, gain: number, fadeAt: number, end: number) {
+  const c = ready();
+  const buf = samples[name];
+  if (!c || !buf) return;
+  const t = c.currentTime;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const g = c.createGain();
+  g.gain.setValueAtTime(gain, t);
+  g.gain.setValueAtTime(gain, t + fadeAt);
+  g.gain.linearRampToValueAtTime(0, t + end);
+  src.connect(g).connect(master!);
+  src.start(t, 0.15);
+  src.stop(t + end + 0.05);
 }
 
 export const sfx = {
@@ -136,20 +154,13 @@ export const sfx = {
     noise(c, g, 'bandpass', 5200, 0.9, 0.16);
     noise(c, env(c, 0.08, 0.004, 0.05), 'highpass', 7000, 0.5, 0.07);
   },
-  /** Cash-register sample: skip its leading silence, then fade the tail out smoothly. */
+  /** Cash register for purchases. */
   kaching() {
-    const c = ready();
-    if (!c || !kachingBuf) return;
-    const t = c.currentTime;
-    const src = c.createBufferSource();
-    src.buffer = kachingBuf;
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.9, t);
-    g.gain.setValueAtTime(0.9, t + 0.9);
-    g.gain.linearRampToValueAtTime(0, t + 1.9);
-    src.connect(g).connect(master!);
-    src.start(t, 0.15);
-    src.stop(t + 1.95);
+    playSample('ka-ching', 0.9, 0.9, 1.9);
+  },
+  /** Disappointed crowd when a shot pots nothing. */
+  aww() {
+    playSample('aww', 0.8, 1.4, 1.9);
   },
   transformChime() {
     const c = ready();
