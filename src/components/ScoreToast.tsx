@@ -16,6 +16,20 @@ const KIND_COLOR: Record<string, string> = {
 const step = (it: LineItem) =>
   it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : it.kind === 'chips' ? `+$${it.value}` : '';
 
+/** Fly the final total up into the HUD score; 450+750ms matches the engine's 1.2s hold, so it lands as endScoring updates that number. */
+function flyToHud(el: HTMLDivElement | null) {
+  const target = document.getElementById('hud-score');
+  if (!el || !target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const a = el.getBoundingClientRect();
+  const b = target.getBoundingClientRect();
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+  const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+  el.animate(
+    [{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px) scale(${b.height / a.height})`, opacity: 0.6 }],
+    { delay: 450, duration: 750, easing: 'cubic-bezier(0.55,0,0.45,1)', fill: 'forwards' },
+  );
+}
+
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
   const { breakdown, shown, phase } = useGameStore(useShallow((s) => ({ breakdown: s.breakdown, shown: s.breakdownShown, phase: s.phase })));
@@ -34,10 +48,10 @@ export function ScoreToast() {
   return (
     <>
     {!empty && (
-      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+      <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
         <div key={shown} className="rise-in flex flex-col items-center gap-2 leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">
           {done ? (
-            <div className={`font-display text-[160px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
+            <div ref={breakdown.busted ? undefined : flyToHud} className={`font-display text-[160px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
           ) : (
             <>
               {last && <div className="text-[20px] font-medium text-fg">{last.label}</div>}

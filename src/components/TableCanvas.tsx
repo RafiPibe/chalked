@@ -23,7 +23,7 @@ export function TableCanvas() {
   }, []);
 
   return (
-    <div ref={wrap} className="relative h-full w-full overflow-hidden">
+    <div ref={wrap} className="relative h-full w-full">
       <canvas ref={canvas} className="absolute inset-0 touch-none" />
       <BallTooltip width={size.w} height={size.h} />
       <ScoreToast />

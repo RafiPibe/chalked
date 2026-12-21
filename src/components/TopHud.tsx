@@ -84,7 +84,7 @@ export function TopHud() {
           {venueName(s.venueIndex)} · Rack {s.rackIndex + 1} of 3
         </div>
         <div className="flex items-baseline gap-2 tabular-nums">
-          <span className="font-display text-[32px] leading-none">{s.score.toLocaleString()}</span>
+          <span id="hud-score" className="font-display text-[32px] leading-none">{s.score.toLocaleString()}</span>
           <span className="text-[13px] text-fg-3">of {s.target.toLocaleString()}</span>
         </div>
         <div className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-raised">
