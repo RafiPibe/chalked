@@ -11,6 +11,12 @@ import { BallGrid } from './RackInspector';
 type Service = 'modifier' | 'repaint' | 'remove' | null;
 
 export function ShopModal() {
+  const open = useGameStore((st) => st.phase === 'SHOP' && !!st.shop);
+  // mounted per shop visit, so "Show table" and the workbench start fresh each time
+  return open ? <ShopSheet /> : null;
+}
+
+function ShopSheet() {
   const s = useGameStore(
     useShallow((st) => ({
       phase: st.phase,
@@ -36,6 +42,7 @@ export function ShopModal() {
   );
   const [service, setService] = useState<Service>(null);
   const [ball, setBall] = useState<number | null>(null);
+  const [peek, setPeek] = useState(false);
   if (s.phase !== 'SHOP' || !s.shop) return null;
   const shop = s.shop;
   const rerollCost = PRICES.reroll + shop.rerolls;
@@ -51,7 +58,12 @@ export function ShopModal() {
   };
 
   return (
-    <div className="absolute inset-0 z-30 overflow-auto bg-page">
+    <>
+    <div className={`pointer-events-none absolute inset-0 z-30 bg-black/50 transition-opacity duration-300 ${peek ? 'opacity-0' : ''}`} />
+    <div
+      inert={peek}
+      className={`sheet-in absolute inset-x-0 bottom-0 top-10 z-30 overflow-auto rounded-t-2xl border-t border-line bg-page shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
+    >
       <div className="mx-auto flex min-h-full max-w-[1200px] flex-col gap-6 px-8 py-6">
         <div className="flex items-end justify-between gap-6">
           <div>
@@ -72,6 +84,9 @@ export function ShopModal() {
               <div className="text-[12px] text-fg-3">Chips</div>
               <div className="font-display text-[32px] leading-none tabular-nums">${s.chips}</div>
             </div>
+            <button className="btn btn-secondary" onClick={() => setPeek(true)}>
+              Show table
+            </button>
             <button className="btn btn-secondary" onClick={() => s.inspector(true)}>
               Rack inspector
             </button>
@@ -184,6 +199,12 @@ export function ShopModal() {
         </div>
       </div>
     </div>
+    {peek && (
+      <button onClick={() => setPeek(false)} className="btn btn-primary btn-lg rise-in absolute bottom-6 left-1/2 z-30 -translate-x-1/2">
+        Back to shop
+      </button>
+    )}
+    </>
   );
 }
 

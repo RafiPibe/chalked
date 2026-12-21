@@ -124,7 +124,18 @@ button:disabled {
   animation: rise-in 300ms var(--ease-out) both;
 }
 
+/* Shop sheet slides up from the bottom; no fill so the peek transition can move it afterwards. */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+.sheet-in {
+  animation: sheet-in 420ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .sheet-in,
   .rise-in {
     animation: none;
   }
