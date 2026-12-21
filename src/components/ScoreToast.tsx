@@ -3,12 +3,12 @@ import { formatNumber } from '../game/scoring';
 import { useGameStore } from '../store/gameStore';
 
 const KIND_COLOR: Record<string, string> = {
-  base: 'text-ivory',
-  flat: 'text-ivory/85',
-  mult: 'text-[#ff8f6a]',
-  chips: 'text-[#e8c35a]',
-  info: 'text-chalk',
-  bust: 'text-ember',
+  base: 'text-fg',
+  flat: 'text-fg-2',
+  mult: 'text-fg',
+  chips: 'text-fg-2',
+  info: 'text-fg-3',
+  bust: 'text-neg',
 };
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
@@ -26,12 +26,12 @@ export function ScoreToast() {
   const empty = breakdown.items.length === 0;
 
   return (
-    <div className="panel pointer-events-none absolute right-3 top-3 z-20 w-[250px] rounded-[3px] p-2.5">
-      <div className="font-display text-lg tracking-wide text-brass">Shot Breakdown</div>
-      {empty && <div className="text-sm text-ivory/60">No pots. Streak {breakdown.nextStreak.lastPottedNumber === null ? 'reset' : 'kept'}.</div>}
-      <ul className="mt-1 max-h-[38vh] space-y-px overflow-hidden text-[13px] leading-tight">
+    <div className="surface pointer-events-none absolute right-4 top-4 z-20 w-56 rounded-xl p-4 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+      <div className="text-[13px] text-fg-2">Shot breakdown</div>
+      {empty && <div className="mt-1 text-[13px] text-fg-3">No pots, streak {breakdown.nextStreak.lastPottedNumber === null ? 'reset' : 'kept'}</div>}
+      <ul className="mt-2 max-h-[38vh] space-y-1 overflow-hidden text-[13px] leading-5">
         {items.slice(-14).map((it, i) => (
-          <li key={i} className={`rise-in flex justify-between gap-2 ${KIND_COLOR[it.kind]}`}>
+          <li key={i} className={`rise-in flex justify-between gap-2 ${it.label.startsWith('RUN') ? 'text-amber' : KIND_COLOR[it.kind]}`}>
             <span className="truncate">{it.label}</span>
             <span className="shrink-0 tabular-nums">
               {it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'chips' ? `+$${it.value}` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : ''}
@@ -40,11 +40,11 @@ export function ScoreToast() {
         ))}
       </ul>
       {!empty && (
-        <div className="mt-2 flex items-baseline justify-between border-t border-brass/30 pt-1.5 tabular-nums">
-          <span className="text-sm text-ivory/70">
+        <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3 tabular-nums">
+          <span className="text-[13px] text-fg-2">
             {base} × {formatNumber(Math.max(1, mult))}
           </span>
-          <span className={`font-display text-2xl tracking-wide ${breakdown.busted ? 'text-ember' : 'text-amber'}`}>{done ? breakdown.total.toLocaleString() : '…'}</span>
+          <span className={`font-display text-[32px] leading-none ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{done ? breakdown.total.toLocaleString() : '…'}</span>
         </div>
       )}
     </div>

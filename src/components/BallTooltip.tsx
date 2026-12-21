@@ -44,8 +44,8 @@ export function BallTooltip({ width, height }: { width: number; height: number }
         <div className="flex items-center gap-2">
           <BallSwatch ident={null} cue size={26} />
           <div>
-            <div className="font-display text-xl leading-none tracking-wide">Cue Ball</div>
-            <div className="text-xs text-ivory/60">Set spin bottom-right. Drag back to shoot.</div>
+            <div className="text-[15px] font-medium leading-5">Cue ball</div>
+            <div className="text-[12px] text-fg-2">Set spin bottom right, pull back to shoot</div>
           </div>
         </div>
       );
@@ -96,37 +96,45 @@ export function BallTooltip({ width, height }: { width: number; height: number }
         <div className="flex items-center gap-2">
           <BallSwatch ident={eff} modifier={ball.modifier} size={28} />
           <div className="min-w-0">
-            <div className="font-display text-[22px] leading-none tracking-wide">{identLabel(eff)}</div>
-            <div className="text-xs text-ivory/70">
-              Base <span className="font-semibold text-ivory">{value}</span>
-              {ball.modifier === 'glass' && <span className="text-[#bfe6ff]"> (×2.5 glass)</span>}
+            <div className="text-[15px] font-medium leading-5">{identLabel(eff)}</div>
+            <div className="text-[12px] text-fg-2">
+              Base <span className="font-medium tabular-nums text-fg">{value}</span>
+              {ball.modifier === 'glass' && <span> (×2.5 glass)</span>}
               {s.temp[ball.id] && <span className="text-teal"> · washed this shot</span>}
             </div>
           </div>
         </div>
-        <div className="mt-1.5 flex flex-wrap gap-1">
-          {ball.modifier && (
-            <span className="rounded-sm px-1.5 py-px text-[11px] font-semibold text-ink" style={{ background: MODIFIER_BY_ID[ball.modifier].color }}>
-              {ball.modifier === 'gold' ? 'Gold +$4' : MODIFIER_BY_ID[ball.modifier].name}
-              {ball.modifier === 'glass' && ball.glassHits > 0 ? ` · cracked` : ''}
-            </span>
-          )}
-          {eff.suit === 'eight' && otherNonEight && !earlyEightCard && <span className="rounded-sm bg-ember/90 px-1.5 py-px text-[11px] font-semibold text-ink">Early-8 Bust</span>}
-        </div>
+        {(ball.modifier || (eff.suit === 'eight' && otherNonEight && !earlyEightCard)) && (
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px]">
+            {ball.modifier && (
+              <span className="flex items-center gap-1.5 text-fg">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: MODIFIER_BY_ID[ball.modifier].color }} />
+                {ball.modifier === 'gold' ? 'Gold +$4' : MODIFIER_BY_ID[ball.modifier].name}
+                {ball.modifier === 'glass' && ball.glassHits > 0 ? ', cracked' : ''}
+              </span>
+            )}
+            {eff.suit === 'eight' && otherNonEight && !earlyEightCard && (
+              <span className="flex items-center gap-1.5 text-neg">
+                <span className="h-1.5 w-1.5 rounded-full bg-neg" />
+                Early-8 bust
+              </span>
+            )}
+          </div>
+        )}
         {mutated && (
-          <div className="mt-1 text-[11px] text-brass">
+          <div className="mt-1 text-[12px] text-fg-3">
             Was {suitName(ball.originalSuit) === 'Eight' ? '8-Ball' : `${suitName(ball.originalSuit)} ${ball.originalNumber}`} · Slot #{ball.id}
           </div>
         )}
         {inRun && (
-          <div className="mt-1.5 rounded-sm border border-amber/50 bg-amber/15 px-1.5 py-0.5 text-[12px] font-semibold text-amber">
-            NEXT IN RUN → +{runStepBonus(runLen).toFixed(1)}× mult
+          <div className="mt-2 text-[12px] font-medium text-amber">
+            Next in run → +{runStepBonus(runLen).toFixed(1)}× mult
           </div>
         )}
         {preview && (
-          <div className="mt-1.5 border-t border-teal/40 pt-1.5 text-[12px] text-teal">
+          <div className="mt-2 border-t border-line pt-2 text-[12px] text-teal">
             {preview.text}
-            {preview.warn && <div className="text-ember">{preview.warn}</div>}
+            {preview.warn && <div className="text-neg">{preview.warn}</div>}
           </div>
         )}
       </>
@@ -137,14 +145,8 @@ export function BallTooltip({ width, height }: { width: number; height: number }
   return (
     <div
       ref={ref}
-      className="pointer-events-none absolute z-20 max-w-[260px] rounded-[3px] px-2.5 py-2 shadow-xl"
-      style={{
-        left,
-        top,
-        background: 'linear-gradient(180deg, rgba(48,30,16,0.97), rgba(28,17,9,0.97))',
-        border: '1px solid rgba(201,164,92,0.55)',
-        boxShadow: '0 8px 24px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,220,170,0.1)',
-      }}
+      className="surface pointer-events-none absolute z-20 max-w-64 rounded-xl p-3 shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
+      style={{ left, top }}
     >
       {body}
     </div>

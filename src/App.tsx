@@ -7,7 +7,7 @@ import { TopHud } from './components/TopHud';
 
 export default function App() {
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-ink">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-base">
       <TopHud />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <main className="relative min-h-0 flex-1">

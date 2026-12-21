@@ -1,21 +1,30 @@
 @import 'tailwindcss';
 
+/* Pool hall after midnight: warm graphite chrome, the lit table carries the colour.
+   One accent (cue chalk blue); amber belongs to the Run streak only. */
 @theme {
   --font-display: 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
-  --font-ui: 'Barlow Condensed', 'Arial Narrow', sans-serif;
-  --color-ink: #0d0b09;
-  --color-walnut: #2a1a10;
-  --color-walnut-2: #3d2414;
-  --color-walnut-3: #5a3820;
-  --color-brass: #c9a45c;
-  --color-brass-dim: #8a6d38;
+  --font-ui: 'Instrument Sans', system-ui, sans-serif;
+
+  --color-base: #12110f;
+  --color-page: #161513;
+  --color-card: #1c1a18;
+  --color-raised: #262421;
+  --color-line: rgb(239 233 222 / 0.08);
+  --color-fg: #efe9de;
+  --color-fg-2: #aaa398;
+  --color-fg-3: #8a847a;
+
   --color-chalk: #4b8ec2;
+  --color-chalk-hover: #5c9bcc;
+  --color-ink: #0b0d14;
   --color-amber: #e6a23c;
-  --color-ivory: #f1e8d4;
-  --color-felt: #17553c;
+  --color-neg: #e5484d;
+  --color-pos: #4cc38a;
   --color-teal: #3fc1b0;
   --color-violet: #a78bfa;
-  --color-ember: #ff6b57;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html,
@@ -24,11 +33,15 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: var(--color-ink);
-  color: var(--color-ivory);
+  background: var(--color-base);
+  color: var(--color-fg);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   user-select: none;
+}
+
+body {
+  font-size: 14px;
 }
 
 button {
@@ -38,106 +51,81 @@ button {
 button:disabled {
   cursor: not-allowed;
 }
-
-/* Worn walnut panel with a brass hairline */
-.panel {
-  background:
-    linear-gradient(180deg, rgba(255, 220, 170, 0.04), rgba(0, 0, 0, 0) 40%),
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.08) 0 2px, rgba(0, 0, 0, 0) 2px 7px),
-    linear-gradient(180deg, #33200f, #1f130a);
-  border: 1px solid rgba(201, 164, 92, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 220, 170, 0.08),
-    0 10px 30px rgba(0, 0, 0, 0.45);
+:focus-visible {
+  outline: 2px solid var(--color-chalk);
+  outline-offset: 2px;
 }
 
-.brass-btn {
-  background: linear-gradient(180deg, #e0c07c, #a9843f 55%, #7d5f2a);
-  color: #1a1008;
-  border: 1px solid #5d4420;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 245, 210, 0.6),
-    0 2px 0 #3a2a10;
-  font-family: var(--font-display);
-  letter-spacing: 0.04em;
-}
-.brass-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-.brass-btn:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: inset 0 1px 0 rgba(255, 245, 210, 0.4);
-}
-.brass-btn:disabled {
-  filter: grayscale(0.7) brightness(0.6);
-}
-
-.ghost-btn {
-  border: 1px solid rgba(241, 232, 212, 0.2);
-  color: var(--color-ivory);
-  background: rgba(0, 0, 0, 0.25);
-}
-.ghost-btn:hover:not(:disabled) {
-  border-color: rgba(241, 232, 212, 0.45);
-  background: rgba(0, 0, 0, 0.4);
-}
-.ghost-btn:disabled {
-  opacity: 0.4;
-}
-
-.chalk-stamp {
-  text-shadow:
-    0 0 1px rgba(241, 232, 212, 0.6),
-    2px 2px 0 rgba(75, 142, 194, 0.35),
-    -1px -1px 0 rgba(0, 0, 0, 0.6);
-}
-
-@keyframes relic-flash {
-  0% {
-    box-shadow: 0 0 0 0 rgba(230, 162, 60, 0.9);
-    transform: translateY(0);
+@layer components {
+  .surface {
+    background: var(--color-card);
+    border: 1px solid var(--color-line);
   }
-  40% {
-    box-shadow: 0 0 18px 4px rgba(230, 162, 60, 0.8);
-    transform: translateY(-3px);
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 120ms var(--ease-out);
   }
-  100% {
-    box-shadow: 0 0 0 0 rgba(230, 162, 60, 0);
-    transform: translateY(0);
+  .btn:active:not(:disabled) {
+    transform: scale(0.98);
   }
-}
-.relic-flash {
-  animation: relic-flash 0.45s ease-out;
+  .btn:disabled {
+    opacity: 0.4;
+  }
+  .btn-primary {
+    background: var(--color-chalk);
+    color: var(--color-ink);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-chalk-hover);
+  }
+  .btn-secondary {
+    background: var(--color-raised);
+    color: var(--color-fg);
+    border: 1px solid var(--color-line);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: #2e2b28;
+    border-color: rgb(239 233 222 / 0.14);
+  }
+  .btn-sm {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .btn-lg {
+    height: 48px;
+    padding: 0 24px;
+    font-size: 16px;
+  }
 }
 
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: translateY(8px);
   }
 }
 .rise-in {
-  animation: rise-in 0.18s ease-out both;
-}
-
-@keyframes card-deal {
-  from {
-    opacity: 0;
-    transform: translateY(30px) rotate(var(--rot, 0deg));
-  }
-}
-.card-deal {
-  animation: card-deal 0.25s ease-out both;
+  animation: rise-in 300ms var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .relic-flash,
-  .rise-in,
-  .card-deal {
+  .rise-in {
     animation: none;
   }
 }

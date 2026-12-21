@@ -27,7 +27,7 @@ export function BallSwatch({ ident, modifier = null, size = 22, cue = false }: {
         {!cue && ident && (
           <>
             <circle cx="12" cy="12" r="5" fill="#f1e8d4" />
-            <text x="12" y="15" textAnchor="middle" fontSize="8" fontWeight="700" fill="#111" fontFamily="Barlow Condensed, sans-serif">
+            <text x="12" y="15" textAnchor="middle" fontSize="8" fontWeight="600" fill="#111" fontFamily="Instrument Sans, sans-serif">
               {ident.number}
             </text>
           </>

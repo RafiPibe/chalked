@@ -47,18 +47,17 @@ function TargetingBar() {
   );
   if (s.phase !== 'AIMING' || !s.hasRun) return null;
   const t = s.targeting;
-  const pill = 'rounded-sm px-3 py-1 text-sm font-semibold';
 
   if (!t) {
     if (s.ballInHand)
       return (
-        <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-sm border border-chalk/50 bg-ink/80 px-3 py-1 text-sm text-ivory">
-          Ball in hand: click anywhere clear to place the cue ball
+        <div className="surface pointer-events-none absolute left-1/2 top-4 flex h-10 -translate-x-1/2 items-center rounded-xl px-4 text-[13px]">
+          Ball in hand, click a clear spot to place the cue ball
         </div>
       );
     return (
-      <div className="pointer-events-none absolute bottom-2 left-3 text-[12px] tracking-wide text-ivory/45">
-        Aim with the mouse · press and pull back to shoot · slide sideways to fine-tune · right-click or Esc cancels
+      <div className="pointer-events-none absolute bottom-3 left-6 text-[12px] text-fg-3">
+        Aim with the mouse · press and pull back to shoot · Esc cancels
       </div>
     );
   }
@@ -66,42 +65,42 @@ function TargetingBar() {
   const def = CARD_BY_ID[t.cardId];
   const hint =
     t.kind === 'choice'
-      ? 'Wash every non-8 ball on the table, this shot only:'
+      ? 'Wash every non-8 ball for this shot'
       : t.kind === 'pocket'
-        ? 'Click a pocket to magnetise, or let it follow your aim:'
+        ? 'Click a pocket to magnetise'
         : t.cardId === 'mirror_ball'
           ? t.picks.length === 0
-            ? 'Pick the TARGET ball'
-            : 'Pick the SOURCE ball to copy'
+            ? 'Pick the ball to change'
+            : 'Pick the ball to copy'
           : t.max > 1
             ? `Pick up to ${t.max} balls (${t.picks.length}/${t.max})`
             : 'Pick a ball';
 
   return (
-    <div className="rise-in absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-2 rounded-sm border border-teal/60 bg-ink/90 px-3 py-1.5 shadow-lg">
-      <span className="font-display text-lg tracking-wide text-teal">{def.name}</span>
-      <span className="text-sm text-ivory/80">{hint}</span>
+    <div className="surface rise-in absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl py-2 pl-4 pr-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+      <span className="text-[14px] font-medium text-teal">{def.name}</span>
+      <span className="text-[13px] text-fg-2">{hint}</span>
       {t.kind === 'choice' && (
         <>
-          <button className={`${pill} brass-btn`} onClick={() => s.wash('solid') && sfx.chalkBrush()}>
-            All Solids
+          <button className="btn btn-primary btn-sm" onClick={() => s.wash('solid') && sfx.chalkBrush()}>
+            All solids
           </button>
-          <button className={`${pill} brass-btn`} onClick={() => s.wash('stripe') && sfx.chalkBrush()}>
-            All Stripes
+          <button className="btn btn-primary btn-sm" onClick={() => s.wash('stripe') && sfx.chalkBrush()}>
+            All stripes
           </button>
         </>
       )}
       {t.kind === 'pocket' && (
-        <button className={`${pill} brass-btn`} onClick={() => s.pocket(null) && sfx.chalkBrush()}>
-          Auto: aimed pocket
+        <button className="btn btn-primary btn-sm" onClick={() => s.pocket(null) && sfx.chalkBrush()}>
+          Use aimed pocket
         </button>
       )}
       {t.kind === 'balls' && t.max > 1 && t.cardId !== 'mirror_ball' && t.picks.length >= t.min && (
-        <button className={`${pill} brass-btn`} onClick={() => s.confirm() && sfx.chalkBrush()}>
+        <button className="btn btn-primary btn-sm" onClick={() => s.confirm() && sfx.chalkBrush()}>
           Apply ({t.picks.length})
         </button>
       )}
-      <button className={`${pill} ghost-btn`} onClick={s.cancel}>
+      <button className="btn btn-secondary btn-sm" onClick={s.cancel}>
         Cancel
       </button>
     </div>

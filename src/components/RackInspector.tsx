@@ -8,7 +8,7 @@ import { BallSwatch } from './BallSwatch';
 /** 15-slot roster grid. Read-only, or selectable when `onSelect` is given (shop services). */
 export function BallGrid({ balls, selected, onSelect, tableIds }: { balls: RunBall[]; selected?: number | null; onSelect?: (id: number) => void; tableIds?: number[] }) {
   return (
-    <div className="grid grid-cols-5 gap-1.5">
+    <div className="grid grid-cols-5 gap-2">
       {balls.map((b) => {
         const cur = { number: b.number, suit: b.suit };
         const mutated = isMutated(b);
@@ -19,18 +19,18 @@ export function BallGrid({ balls, selected, onSelect, tableIds }: { balls: RunBa
             key={b.id}
             disabled={!onSelect}
             onClick={() => onSelect?.(b.id)}
-            className={`flex items-center gap-1.5 rounded-[3px] border px-1.5 py-1 text-left transition ${
-              sel ? 'border-teal bg-teal/15' : 'border-ivory/10 bg-black/25'
-            } ${onSelect ? 'hover:border-brass/70' : 'cursor-default'} ${b.shatteredInVenue ? 'opacity-40' : ''}`}
+            className={`flex h-12 items-center gap-2 rounded-lg border px-2 text-left transition-colors duration-150 ${
+              sel ? 'border-chalk bg-raised' : 'border-line bg-card'
+            } ${onSelect ? 'hover:bg-raised' : 'cursor-default'} ${b.shatteredInVenue ? 'opacity-40' : ''}`}
           >
             <BallSwatch ident={cur} modifier={b.modifier} size={26} />
             <div className="min-w-0 leading-tight">
-              <div className="text-[13px] font-semibold">{identLabel(cur)}</div>
-              <div className="truncate text-[10.5px] text-ivory/55">
+              <div className="text-[13px] font-medium">{identLabel(cur)}</div>
+              <div className="truncate text-[12px] text-fg-3">
                 #{b.id}
-                {mutated && <span className="text-brass"> · was {b.originalSuit === 'eight' ? '8' : b.originalNumber}</span>}
-                {b.modifier && <span style={{ color: MODIFIER_BY_ID[b.modifier].color }}> · {MODIFIER_BY_ID[b.modifier].name}</span>}
-                {b.shatteredInVenue && <span className="text-ember"> · shattered</span>}
+                {mutated && <span> · was {b.originalSuit === 'eight' ? '8' : b.originalNumber}</span>}
+                {b.modifier && <span className="text-fg-2"> · {MODIFIER_BY_ID[b.modifier].name}</span>}
+                {b.shatteredInVenue && <span className="text-neg"> · shattered</span>}
                 {!b.shatteredInVenue && offTable && <span> · potted</span>}
               </div>
             </div>
@@ -48,16 +48,16 @@ export function RackInspector() {
   balls.forEach((b) => counts[b.suit]++);
   const mutated = balls.filter((b) => isMutated(b)).length;
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55" onClick={() => toggle(false)}>
-      <div className="panel rise-in w-[760px] max-w-[94vw] rounded-[4px] p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-baseline justify-between">
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => toggle(false)}>
+      <div className="surface rise-in w-[800px] max-w-[94vw] rounded-2xl p-6 shadow-[0_16px_48px_rgba(0,0,0,0.5)]" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-start justify-between">
           <div>
-            <h2 className="font-display text-3xl tracking-wide text-brass">Rack Inspector</h2>
-            <p className="text-sm text-ivory/60">
-              {counts.solid} Solids · {counts.stripe} Stripes · {counts.eight} Eight{counts.eight === 1 ? '' : 's'} · {mutated} mutated
+            <h2 className="text-[20px] font-medium leading-7">Rack inspector</h2>
+            <p className="text-[13px] text-fg-2">
+              {counts.solid} solids · {counts.stripe} stripes · {counts.eight} eight-ball{counts.eight === 1 ? '' : 's'} · {mutated} mutated
             </p>
           </div>
-          <button onClick={() => toggle(false)} className="ghost-btn rounded-sm px-3 py-1 text-sm">
+          <button onClick={() => toggle(false)} className="btn btn-secondary btn-sm">
             Close
           </button>
         </div>

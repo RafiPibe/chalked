@@ -288,7 +288,7 @@ export function drawBall(
     ctx.arc(x + dx, y + dy, r * 0.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#121212';
-    ctx.font = `700 ${Math.max(7, r * 0.78)}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+    ctx.font = `600 ${Math.max(7, r * 0.7)}px "Instrument Sans", "Arial Narrow", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(eff.number), x + dx, y + dy + r * 0.04);

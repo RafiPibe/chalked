@@ -1,52 +1,55 @@
 import { ARCHETYPE_STYLE, CARD_BY_ID } from '../game/content';
 
-export function CardView({
-  cardId,
-  dim,
-  locked,
-  compact,
-  className = '',
-}: {
-  cardId: string;
-  dim?: boolean;
-  locked?: boolean;
-  compact?: boolean;
-  className?: string;
-}) {
+/** Ink shades of each archetype, dark enough to read on cardstock. */
+const INK: Record<string, string> = {
+  physics: '#2f6a98',
+  chaos: '#a8462a',
+  scoring: '#8f6516',
+  rule: '#555d56',
+  transform: '#13776b',
+};
+
+/** A printed playing card: cardstock, archetype edge, chalk-cube cost. */
+export function CardView({ cardId, dim, locked, compact, selected }: { cardId: string; dim?: boolean; locked?: boolean; compact?: boolean; selected?: boolean }) {
   const def = CARD_BY_ID[cardId];
   const arch = ARCHETYPE_STYLE[def.archetype];
   const transform = def.archetype === 'transform';
   return (
     <div
-      className={`relative flex flex-col overflow-hidden rounded-[5px] text-left ${compact ? 'h-[118px] w-[96px] p-1.5' : 'h-[150px] w-[116px] p-2'} ${dim ? 'opacity-45 saturate-50' : ''} ${className}`}
+      className={`relative flex flex-col overflow-hidden rounded-xl text-left transition-opacity duration-150 ${compact ? 'h-28 w-24 p-2' : 'h-36 w-32 p-3'} ${dim ? 'opacity-45' : ''}`}
       style={{
-        background: 'linear-gradient(170deg, #f3ead6 0%, #e6dac0 60%, #d8c9a8 100%)',
-        border: `2px solid ${arch.color}`,
-        boxShadow: transform
-          ? `0 0 0 1px #a78bfa, 0 0 14px rgba(63,193,176,0.45), 0 6px 14px rgba(0,0,0,0.5)`
-          : '0 6px 14px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255,255,255,0.4)',
+        background: 'linear-gradient(172deg, #f4ecdb 0%, #e9dec6 100%)',
+        border: `1.5px solid ${selected ? '#4b8ec2' : arch.color}`,
+        boxShadow: `${transform ? 'inset 0 0 0 2px #f4ecdb, inset 0 0 0 3px #a78bfa, ' : ''}0 8px 16px rgba(0,0,0,0.45)`,
       }}
     >
       <div className="flex items-start justify-between gap-1">
-        <span className={`font-display leading-[0.95] tracking-wide text-[#1e140b] ${compact ? 'text-[15px]' : 'text-[18px]'}`}>{def.name}</span>
-        <span
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] font-display text-base leading-none text-white"
-          style={{ background: '#4b8ec2', boxShadow: 'inset 0 -2px 0 rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.4)' }}
-          title={`${def.cost} Chalk`}
-        >
-          {def.cost}
-        </span>
+        <span className={`font-display leading-[0.95] text-[#1f1b16] ${compact ? 'text-base' : 'text-lg'}`}>{def.name}</span>
+        <ChalkCost cost={def.cost} />
       </div>
-      <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: transform ? '#16897b' : arch.color === '#9aa39b' ? '#5d665e' : arch.color }}>
+      <div className="mt-1 text-[11px] font-medium leading-4" style={{ color: INK[def.archetype] }}>
         {arch.label}
-        {def.permanent ? ' · Permanent' : ''}
+        {def.permanent ? ' · permanent' : ''}
       </div>
-      <div className={`mt-1 leading-[1.15] text-[#2c2015] ${compact ? 'text-[11px]' : 'text-[12.5px]'}`}>{def.text}</div>
+      <div className={`mt-1 leading-[14px] text-[#3a332b] text-[11px]`}>{def.text}</div>
       {locked && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/55">
-          <span className="rotate-[-12deg] rounded-sm border-2 border-ember px-2 font-display text-xl tracking-widest text-ember">LOCKED</span>
+        <div className="absolute inset-0 flex items-center justify-center bg-[#12110f]/70">
+          <span className="rounded border border-neg px-2 py-1 text-[12px] font-medium text-neg">Locked</span>
         </div>
       )}
     </div>
+  );
+}
+
+/** The signature: a cube of cue chalk with the cost pressed into it. */
+export function ChalkCost({ cost }: { cost: number }) {
+  return (
+    <span
+      className="flex h-6 w-6 shrink-0 items-center justify-center rounded font-display text-base leading-none text-white"
+      style={{ background: '#4b8ec2', boxShadow: 'inset 0 -2px 0 rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.3)' }}
+      title={`${cost} Chalk`}
+    >
+      {cost}
+    </span>
   );
 }

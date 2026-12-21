@@ -53,6 +53,20 @@ const DEADZONE = 0.05;
 
 const store = () => useGameStore.getState();
 
+/** Shake the whole page (HUD, table and dock), strength in px. */
+export function shakeScreen(power: number) {
+  const el = document.getElementById('root');
+  if (!el?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const p = Math.min(16, power);
+  const frames: Keyframe[] = [];
+  for (let i = 0; i < 6; i++) {
+    const k = 1 - i / 6;
+    frames.push({ transform: `translate(${(Math.random() * 2 - 1) * p * k}px, ${(Math.random() * 2 - 1) * p * k}px) rotate(${(Math.random() * 2 - 1) * p * 0.035 * k}deg)` });
+  }
+  frames.push({ transform: 'none' });
+  el.animate(frames, { duration: 180 + p * 14, easing: 'linear' });
+}
+
 export let engine: GameEngine | null = null;
 
 export class GameEngine {
@@ -475,6 +489,8 @@ export class GameEngine {
     if (!it) {
       q.done = true;
       q.hold = 0.9;
+      const total = store().breakdown?.total ?? 0;
+      if (total > 0) shakeScreen(4 + Math.log10(total) * 3);
       return;
     }
     q.i++;
@@ -491,14 +507,17 @@ export class GameEngine {
       sfx.comboChime(q.streakStep + 1);
       this.popup(x, y, `${it.label}!`, AMBER, 26);
       this.sparks(x, y + 4, 18, AMBER);
+      shakeScreen(6 + q.streakStep * 2);
       return;
     }
     if (it.kind === 'bust') {
       this.popup(TABLE_W / 2, TABLE_H / 2, it.label.split(' — ')[0], '#ff6b57', 34);
-      this.shake = Math.max(this.shake, 4);
+      shakeScreen(12);
       return;
     }
     sfx.tally(q.i);
+    if (it.kind === 'base' || it.kind === 'flat') shakeScreen(2 + Math.min(4, it.value / 50));
+    else if (it.kind === 'mult') shakeScreen(3 + Math.min(5, Math.abs(it.value) * 2));
     const text = it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${+it.value.toFixed(1)}×` : it.kind === 'chips' ? `+$${it.value}` : it.kind === 'info' ? it.label : `+${it.value}`;
     const color = it.kind === 'mult' ? '#ff8f6a' : it.kind === 'chips' ? '#e8c35a' : it.source === 'card' ? '#7fd8ff' : '#f1e8d4';
     this.popup(x + (it.kind === 'mult' ? 6 : 0), y, text, color, it.kind === 'base' ? 22 : 17);
@@ -769,9 +788,9 @@ export class GameEngine {
         ctx.setLineDash([]);
         if (picked && tg.cardId === 'mirror_ball') {
           ctx.fillStyle = '#3fc1b0';
-          ctx.font = `700 ${Math.max(10, r)}px "Barlow Condensed", sans-serif`;
+          ctx.font = `600 ${Math.max(11, r)}px "Instrument Sans", sans-serif`;
           ctx.textAlign = 'center';
-          ctx.fillText('TARGET', X(b.x), Y(b.y) - r - 9);
+          ctx.fillText('Target', X(b.x), Y(b.y) - r - 9);
         }
       }
     }
@@ -958,7 +977,7 @@ export class GameEngine {
       ctx.arc(X(cx), Y(cy), r + 9, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#f1e8d4';
-      ctx.font = `600 12px "Barlow Condensed", sans-serif`;
+      ctx.font = `500 12px "Instrument Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText(p < DEADZONE ? 'release to cancel' : `${Math.round(p * 100)}%`, X(cx), Y(cy) + r + 24);
     }
