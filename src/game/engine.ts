@@ -2,7 +2,7 @@ import { useGameStore, effectiveOf, bridgeActive, canTarget } from '../store/gam
 import { sfx, unlockAudio } from './audio';
 import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
 import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg } from './physics';
-import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawShadow, paintStaticTable, paintVignette, type View } from './render';
+import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { nextTargetNumbers } from './scoring';
 import type { LineItem, Phase } from './types';
 
@@ -625,12 +625,8 @@ export class GameEngine {
       const uy = Math.sin(this.aim.baseAngle);
       const ddx = this.aim.pressX - p.x;
       const ddy = this.aim.pressY - p.y;
-      const along = ddx * ux + ddy * uy;
-      const perp = -ddx * uy + ddy * ux;
-      this.aim.power = Math.max(0, Math.min(1, along / MAX_PULL));
-      const a = this.aim.baseAngle + perp * 0.0035; // fine tune by sliding sideways
-      this.aim.dirX = Math.cos(a);
-      this.aim.dirY = Math.sin(a);
+      // direction stays locked while held: only the pull along the cue line counts
+      this.aim.power = Math.max(0, Math.min(1, (ddx * ux + ddy * uy) / MAX_PULL));
       return;
     }
     if (this.canAim()) this.updateAimDir(p);
@@ -964,22 +960,33 @@ export class GameEngine {
     // cue stick + power ring
     const pull = this.aim.dragging ? this.aim.power * 22 : 1.5 + Math.sin(this.time * 2) * 0.4;
     drawCueStick(ctx, X(cx), Y(cy), this.aim.dirX, this.aim.dirY, S, r, pull, 1, heavy);
-    if (this.aim.dragging) {
-      const p = this.aim.power;
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(X(cx), Y(cy), r + 9, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = p > 0.85 ? '#ff6b57' : p > 0.5 ? AMBER : CHALK_BLUE;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(X(cx), Y(cy), r + 9, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#f1e8d4';
-      ctx.font = `500 12px "Instrument Sans", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(p < DEADZONE ? 'release to cancel' : `${Math.round(p * 100)}%`, X(cx), Y(cy) + r + 24);
-    }
+    if (this.aim.dragging) this.drawPowerGauge(heavy);
+  }
+
+  // Vertical cue + power bar on the left edge: green at 0%, red at 100%.
+  private drawPowerGauge(heavy: boolean) {
+    const { ctx, view: v } = this;
+    const p = this.aim.power;
+    const h = Math.min(300, v.h - 80);
+    const x0 = 20;
+    const top = (v.h - h) / 2;
+    const color = `hsl(${Math.round(120 * (1 - p))} 80% 48%)`;
+    ctx.save();
+    ctx.fillStyle = 'rgba(18,17,15,0.85)';
+    roundRect(ctx, x0 - 8, top - 36, 64, h + 52, 12);
+    ctx.fill();
+    // cue points up at an imaginary ball above the track; pulls down with power
+    drawCueStick(ctx, x0 + 12, top, 0, -1, (h - 30) / 125, 0, p * 24, 1, heavy);
+    ctx.fillStyle = 'rgba(239,233,222,0.08)';
+    roundRect(ctx, x0 + 30, top, 10, h, 5);
+    ctx.fill();
+    ctx.fillStyle = color;
+    roundRect(ctx, x0 + 30, top + h * (1 - p), 10, h * p, Math.min(5, (h * p) / 2));
+    ctx.fill();
+    ctx.fillStyle = p < DEADZONE ? '#8a847a' : color;
+    ctx.font = `600 15px "Instrument Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(p < DEADZONE ? 'Cancel' : `${Math.round(p * 100)}%`, x0 + 24, top - 14);
+    ctx.restore();
   }
 }

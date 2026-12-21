@@ -17,7 +17,7 @@ Deploys to Vercel as a static Vite site with no extra config (build `npm run bui
 
 ## Controls
 
-- Move the mouse to aim. Press and pull back to set power, release to shoot. Slide sideways while pulling to fine-tune.
+- Move the mouse to aim. Press and pull back to set power, release to shoot. Aim locks while you hold the button; the gauge on the left shows power from green (soft) to red (100%).
 - Right-click or `Esc` cancels a pull or a card's targeting.
 - Click a card to play it. Click a played card's chip to unplay it, or **Clear Selected Cards** to undo every play this shot.
 - Spin: click the cue-ball widget (bottom right). Double-click to centre.
