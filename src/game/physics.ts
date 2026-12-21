@@ -488,6 +488,13 @@ function rayWalls(px: number, py: number, dx: number, dy: number): { t: number; 
   return best;
 }
 
+/** Distance along the ray to the first open pocket the ball centre would drop into. */
+function rayPocket(world: PhysicsWorld, px: number, py: number, dx: number, dy: number): number {
+  let t = Infinity;
+  for (const p of POCKETS) if (!world.sealed.has(p.id)) t = Math.min(t, rayCircle(px, py, dx, dy, p.x, p.y, p.capture));
+  return t;
+}
+
 function traceSimple(world: PhysicsWorld, x: number, y: number, dx: number, dy: number, bounces: number, ignore: number[], maxLen: number): Seg[] {
   const segs: Seg[] = [];
   let left = maxLen;
@@ -503,10 +510,12 @@ function traceSimple(world: PhysicsWorld, x: number, y: number, dx: number, dy: 
         ballHit = true;
       }
     }
-    t = Math.min(t, left);
+    const tp = rayPocket(world, x, y, dx, dy);
+    const potted = tp < t;
+    t = Math.min(t, tp, left);
     segs.push({ x1: x, y1: y, x2: x + dx * t, y2: y + dy * t });
     left -= t;
-    if (ballHit || t !== w.t) break;
+    if (ballHit || potted || t !== w.t) break;
     x += dx * t;
     y += dy * t;
     const dot = dx * w.nx + dy * w.ny;
@@ -572,6 +581,11 @@ export function predictAim(world: PhysicsWorld, dirX: number, dirY: number, opts
         cy /= cl;
         out.cueAfter = traceSimple(world, gx, gy, cx, cy, opts.detailed ? 1 : 0, [0, hit.id], opts.detailed ? 140 : 18 * cl);
       }
+      return out;
+    }
+    const tp = rayPocket(world, x, y, dx, dy);
+    if (tp < w.t && tp < tBall) {
+      out.cuePath.push({ x1: x, y1: y, x2: x + dx * tp, y2: y + dy * tp }); // scratch: the path ends in the pocket
       return out;
     }
     out.cuePath.push({ x1: x, y1: y, x2: x + dx * w.t, y2: y + dy * w.t });

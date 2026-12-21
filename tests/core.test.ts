@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W } from '../src/game/config';
-import { defaultMods, layoutRack, makeBall, PhysicsWorld, type BallInfo } from '../src/game/physics';
+import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreShot } from '../src/game/scoring';
 import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
@@ -153,6 +153,17 @@ describe('transforms', () => {
 
 describe('physics', () => {
   const info = (suits: Record<number, Suit>) => (id: number): BallInfo => ({ number: id, suit: suits[id] ?? suitOf(id), modifier: null, isMutated: false });
+
+  it('aim preview ends in a pocket instead of bouncing off the rail', () => {
+    const w = new PhysicsWorld();
+    w.balls = [makeBall(0, TABLE_W / 2, 60), makeBall(1, TABLE_W / 2, 30)];
+    const pred = predictAim(w, 0, -1, { bounces: 2, detailed: true, skipFirstBall: false });
+    expect(pred.targetPath).toHaveLength(1);
+    expect(pred.targetPath[0].y2).toBeCloseTo(POCKETS[1].y + POCKETS[1].capture); // stops at the side pocket
+    w.balls = [makeBall(0, TABLE_W / 2, 60)];
+    const scratch = predictAim(w, 0, -1, { bounces: 2, detailed: true, skipFirstBall: false });
+    expect(scratch.cuePath).toHaveLength(1);
+  });
 
   it('separates overlapping balls in one step', () => {
     const w = new PhysicsWorld();
