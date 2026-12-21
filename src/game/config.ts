@@ -49,9 +49,11 @@ export const SPIN_SIDE = 0.38;
 // ── Run structure ───────────────────────────────────────────────────
 export const VENUES = ['Dive Bar', 'Neon Parlor', 'High-Roller Lounge', 'Grand Final'] as const;
 export const RACKS_PER_VENUE = 3;
+// Venue 1 is tuned for the 3 basic starter cards (simulated decent player clears rack 1 ~75%);
+// venue 2 bridges geometrically (~1.66× per rack) into venue 3.
 export const TARGET_SCORES: number[][] = [
-  [450, 750, 1150],
-  [1650, 2300, 3100],
+  [200, 350, 550],
+  [900, 1500, 2500],
   [4200, 5600, 7400],
   [9800, 13000, 17500],
 ];

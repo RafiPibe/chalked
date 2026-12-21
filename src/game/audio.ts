@@ -129,18 +129,22 @@ export const sfx = {
     noise(c, g, 'bandpass', 5200, 0.9, 0.16);
     noise(c, env(c, 0.08, 0.004, 0.05), 'highpass', 7000, 0.5, 0.07);
   },
-  /** Cash register: a metal clunk, then two bright bell dings. */
+  /** Cash register: "ka" = two sharp drawer clicks, "CHING" = a bright struck bell with a metallic shimmer. */
   kaching() {
     const c = ready();
     if (!c) return;
     const t = c.currentTime;
-    noise(c, env(c, 0.2, 0.002, 0.06, t), 'bandpass', 2400, 2, 0.07, t);
-    tone(c, env(c, 0.1, 0.002, 0.05, t), 'square', 180, 90, 0.05, t);
-    [0.08, 0.16].forEach((d, i) => {
-      const f = i ? 2637 : 2093;
-      tone(c, env(c, 0.16, 0.003, 0.6, t + d), 'sine', f, f, 0.6, t + d);
-      tone(c, env(c, 0.05, 0.003, 0.35, t + d), 'sine', f * 2.76, f * 2.76, 0.35, t + d); // inharmonic partial makes it ring like a bell
-    });
+    // ka: two mechanical clicks 30ms apart with a short body thunk
+    for (const d of [0, 0.03]) {
+      noise(c, env(c, 0.5, 0.001, 0.018, t + d), 'bandpass', 3800, 1.4, 0.03, t + d);
+      tone(c, env(c, 0.18, 0.001, 0.04, t + d), 'triangle', 260, 110, 0.05, t + d);
+    }
+    // CHING: inharmonic bell partials, higher ones fade faster; a detuned twin on the root gives the shimmer
+    const t1 = t + 0.1;
+    noise(c, env(c, 0.35, 0.001, 0.03, t1), 'highpass', 7000, 0.7, 0.05, t1);
+    const f = 2093;
+    const partials: [number, number, number][] = [[1, 0.22, 1.2], [1.004, 0.12, 1.2], [2.0, 0.1, 0.8], [2.76, 0.13, 0.6], [3.83, 0.08, 0.4], [5.4, 0.06, 0.25]];
+    for (const [ratio, gain, decay] of partials) tone(c, env(c, gain, 0.001, decay, t1), 'sine', f * ratio, f * ratio, decay, t1);
   },
   transformChime() {
     const c = ready();
