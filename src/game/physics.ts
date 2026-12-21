@@ -1,0 +1,643 @@
+import {
+  BALL_R,
+  BALL_RESTITUTION,
+  BOUNCY_RESTITUTION,
+  BUMPER_RADIUS,
+  CUSHION_RESTITUTION,
+  DT,
+  FOOT_SPOT,
+  LINEAR_DAMP,
+  MAGNET_CAPTURE_BONUS,
+  MAGNET_PULL,
+  MAGNET_RADIUS,
+  MAX_SHOT_SPEED,
+  POCKETS,
+  ROLL_DECEL,
+  SLEEP_SPEED,
+  SPIN_FOLLOW,
+  SPIN_SIDE,
+  SUBSTEPS,
+  TABLE_H,
+  TABLE_W,
+  VOLATILE_IMPULSE,
+  VOLATILE_RADIUS,
+} from './config';
+import type { Modifier, PottedBall, ShotMods, ShotTelemetry, Spin, Suit } from './types';
+
+export interface SimBall {
+  id: number; // 0 = cue
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  mass: number;
+  onTable: boolean;
+  modifier: Modifier | null;
+  roll: number; // visual rolling phase
+  // per-shot telemetry
+  cushions: number;
+  railAfterContact: boolean;
+  depth: number; // collision-chain depth from the cue (cue = 0, untouched = -1)
+  struck: number;
+  volatileFired: boolean;
+}
+
+export interface BallInfo {
+  number: number;
+  suit: Suit;
+  modifier: Modifier | null;
+  isMutated: boolean;
+}
+
+export type PhysicsEvent =
+  | { type: 'clack'; x: number; y: number; speed: number; a: number; b: number }
+  | { type: 'cushion'; x: number; y: number; speed: number; id: number }
+  | { type: 'bumper'; x: number; y: number; speed: number }
+  | { type: 'pot'; x: number; y: number; id: number; pocketId: number; speed: number }
+  | { type: 'volatile'; x: number; y: number; id: number };
+
+export const defaultMods = (): ShotMods => ({
+  ghostCollisionRemaining: 0,
+  cueMassMultiplier: 1,
+  powerMultiplier: 1,
+  firstHitBoost: 1,
+  magneticPocketId: null,
+  feltFrictionMultiplier: 1,
+  bouncyRestitution: BOUNCY_RESTITUTION,
+  volatileShockwave: true,
+});
+
+const emptyTelemetry = (): ShotTelemetry => ({
+  pots: [],
+  cushionHitsByBall: {},
+  totalCushionHits: 0,
+  totalCollisions: 0,
+  scratch: false,
+  earlyEightPotted: false,
+  struckCount: {},
+  firstContactId: null,
+});
+
+export function makeBall(id: number, x: number, y: number, modifier: Modifier | null = null): SimBall {
+  return { id, x, y, vx: 0, vy: 0, mass: 1, onTable: true, modifier, roll: Math.random() * 6, cushions: 0, railAfterContact: false, depth: id === 0 ? 0 : -1, struck: 0, volatileFired: false };
+}
+
+const COUNT_IMPACT = 4; // cm/s: softer contacts are resting touches, not telemetry events
+
+export class PhysicsWorld {
+  balls: SimBall[] = [];
+  sealed = new Set<number>();
+  mods: ShotMods = defaultMods();
+  telemetry: ShotTelemetry = emptyTelemetry();
+  events: PhysicsEvent[] = [];
+  time = 0;
+  private info: (id: number) => BallInfo = () => ({ number: 0, suit: 'solid', modifier: null, isMutated: false });
+  private spin: Spin = { x: 0, y: 0 };
+  private sideSpin = 0;
+  private cueFirstContact = false;
+  private ghostId = -1; // -1 none yet, -2 used up, else id being passed through
+  private potOrder = 0;
+
+  cue(): SimBall | undefined {
+    return this.balls.find((b) => b.id === 0);
+  }
+
+  objectBalls(): SimBall[] {
+    return this.balls.filter((b) => b.id !== 0 && b.onTable);
+  }
+
+  /** Strike the cue ball. `power` is 0..1. */
+  beginShot(dirX: number, dirY: number, power: number, spin: Spin, mods: ShotMods, info: (id: number) => BallInfo) {
+    const cue = this.cue();
+    if (!cue) return;
+    this.mods = mods;
+    this.info = info;
+    this.spin = { ...spin };
+    this.sideSpin = spin.x;
+    this.cueFirstContact = false;
+    this.ghostId = mods.ghostCollisionRemaining > 0 ? -1 : -2;
+    this.telemetry = emptyTelemetry();
+    this.potOrder = 0;
+    this.time = 0;
+    for (const b of this.balls) {
+      b.mass = b.id === 0 ? mods.cueMassMultiplier : 1;
+      b.cushions = 0;
+      b.railAfterContact = false;
+      b.depth = b.id === 0 ? 0 : -1;
+      b.struck = 0;
+      b.volatileFired = false;
+    }
+    const len = Math.hypot(dirX, dirY) || 1;
+    const speed = power * MAX_SHOT_SPEED * mods.powerMultiplier;
+    cue.vx = (dirX / len) * speed;
+    cue.vy = (dirY / len) * speed;
+  }
+
+  tick() {
+    for (let i = 0; i < SUBSTEPS; i++) this.step(DT);
+  }
+
+  isSettled(): boolean {
+    return this.balls.every((b) => !b.onTable || (b.vx === 0 && b.vy === 0));
+  }
+
+  step(dt: number) {
+    this.time += dt;
+    const fm = this.mods.feltFrictionMultiplier;
+    const mag = this.mods.magneticPocketId !== null ? POCKETS[this.mods.magneticPocketId] : null;
+
+    for (const b of this.balls) {
+      if (!b.onTable) continue;
+      let s = Math.hypot(b.vx, b.vy);
+      if (mag && b.id !== 0 && s > 5) {
+        const dx = mag.x - b.x;
+        const dy = mag.y - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d < MAGNET_RADIUS && d > 0.01) {
+          const a = MAGNET_PULL * (0.4 + 0.6 * (1 - d / MAGNET_RADIUS));
+          b.vx += (dx / d) * a * dt;
+          b.vy += (dy / d) * a * dt;
+          s = Math.hypot(b.vx, b.vy);
+        }
+      }
+      if (s > 0) {
+        const drop = (ROLL_DECEL * fm + LINEAR_DAMP * fm * s) * dt;
+        if (drop >= s || s < SLEEP_SPEED) {
+          b.vx = 0;
+          b.vy = 0;
+        } else {
+          const k = (s - drop) / s;
+          b.vx *= k;
+          b.vy *= k;
+        }
+      }
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.roll += (Math.hypot(b.vx, b.vy) * dt) / BALL_R;
+    }
+
+    this.capturePockets();
+    this.resolveBallCollisions();
+    this.resolveCushions();
+  }
+
+  private capturePockets() {
+    for (const b of this.balls) {
+      if (!b.onTable) continue;
+      for (const p of POCKETS) {
+        if (this.sealed.has(p.id)) continue;
+        const cap = p.capture + (this.mods.magneticPocketId === p.id ? MAGNET_CAPTURE_BONUS : 0);
+        if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 < cap * cap) {
+          this.pot(b, p.id);
+          break;
+        }
+      }
+    }
+  }
+
+  private pot(b: SimBall, pocketId: number) {
+    const speed = Math.hypot(b.vx, b.vy);
+    b.onTable = false;
+    b.vx = 0;
+    b.vy = 0;
+    const p = POCKETS[pocketId];
+    this.events.push({ type: 'pot', x: p.x, y: p.y, id: b.id, pocketId, speed });
+    if (b.id === 0) {
+      this.telemetry.scratch = true;
+      return;
+    }
+    const info = this.info(b.id);
+    const earlyEight = info.suit === 'eight' && this.balls.some((o) => o.onTable && o.id !== 0 && this.info(o.id).suit !== 'eight');
+    if (earlyEight) this.telemetry.earlyEightPotted = true;
+    const pot: PottedBall = {
+      id: b.id,
+      number: info.number,
+      suit: info.suit,
+      modifier: info.modifier,
+      isMutated: info.isMutated,
+      pocketId,
+      pocketType: p.type,
+      order: this.potOrder++,
+      time: this.time,
+      bankShot: b.railAfterContact,
+      cleanPocket: !b.railAfterContact,
+      comboLinks: Math.max(0, b.depth - 1),
+      cushionHits: b.cushions,
+      earlyEight,
+      x: Math.min(TABLE_W, Math.max(0, p.x)),
+      y: Math.min(TABLE_H, Math.max(0, p.y)),
+    };
+    this.telemetry.pots.push(pot);
+  }
+
+  private resolveBallCollisions() {
+    const list = this.balls;
+    const minD = BALL_R * 2;
+    if (this.ghostId >= 0) {
+      const cue = this.cue();
+      const g = list.find((b) => b.id === this.ghostId);
+      if (!cue || !g || !g.onTable || Math.hypot(cue.x - g.x, cue.y - g.y) >= minD) this.ghostId = -2;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a.onTable) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!b.onTable) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const cueHit = a.id === 0 ? b : b.id === 0 ? a : null;
+        if (cueHit) {
+          if (this.ghostId === -1) {
+            this.ghostId = cueHit.id;
+            this.mods.ghostCollisionRemaining -= 1;
+          }
+          if (this.ghostId === cueHit.id) continue;
+        }
+        const d = Math.sqrt(d2) || 0.0001;
+        const nx = dx / d;
+        const ny = dy / d;
+        // positional separation, mass weighted
+        const overlap = minD - d;
+        const tm = a.mass + b.mass;
+        a.x -= nx * overlap * (b.mass / tm);
+        a.y -= ny * overlap * (b.mass / tm);
+        b.x += nx * overlap * (a.mass / tm);
+        b.y += ny * overlap * (a.mass / tm);
+
+        const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+        if (vn <= 0) continue;
+
+        const cue = a.id === 0 ? a : b.id === 0 ? b : null;
+        const firstCueHit = cue !== null && !this.cueFirstContact;
+        const preVx = cue ? cue.vx : 0;
+        const preVy = cue ? cue.vy : 0;
+
+        const aFaster = Math.hypot(a.vx, a.vy) >= Math.hypot(b.vx, b.vy);
+        let J = ((1 + BALL_RESTITUTION) * vn) / (1 / a.mass + 1 / b.mass);
+        if (firstCueHit) J *= this.mods.firstHitBoost;
+        a.vx -= (J / a.mass) * nx;
+        a.vy -= (J / a.mass) * ny;
+        b.vx += (J / b.mass) * nx;
+        b.vy += (J / b.mass) * ny;
+
+        if (firstCueHit && cue) {
+          this.cueFirstContact = true;
+          this.telemetry.firstContactId = cue === a ? b.id : a.id;
+          const ps = Math.hypot(preVx, preVy);
+          if (ps > 0 && this.spin.y !== 0) {
+            const cos = Math.abs((preVx * nx + preVy * ny) / ps);
+            const k = this.spin.y * SPIN_FOLLOW * cos;
+            cue.vx += preVx * k;
+            cue.vy += preVy * k;
+          }
+          this.sideSpin *= 0.7;
+        }
+
+        if (vn > COUNT_IMPACT) {
+          this.telemetry.totalCollisions++;
+          // the faster ball before impact is the striker for chain depth
+          const striker = aFaster ? a : b;
+          const struck = aFaster ? b : a;
+          if (striker.depth >= 0 && struck.id !== 0) struck.depth = striker.depth + 1;
+          for (const o of [a, b]) {
+            o.railAfterContact = false;
+            if (o.id !== 0) {
+              o.struck++;
+              this.telemetry.struckCount[o.id] = o.struck;
+            }
+          }
+          this.events.push({ type: 'clack', x: a.x + nx * BALL_R, y: a.y + ny * BALL_R, speed: vn, a: a.id, b: b.id });
+          for (const o of [a, b]) if (o.modifier === 'volatile' && !o.volatileFired && this.mods.volatileShockwave) this.shockwave(o);
+        }
+      }
+    }
+  }
+
+  private shockwave(src: SimBall) {
+    src.volatileFired = true;
+    this.events.push({ type: 'volatile', x: src.x, y: src.y, id: src.id });
+    for (const o of this.balls) {
+      if (o === src || !o.onTable) continue;
+      const dx = o.x - src.x;
+      const dy = o.y - src.y;
+      const d = Math.hypot(dx, dy);
+      if (d > VOLATILE_RADIUS || d < 0.01) continue;
+      const imp = (VOLATILE_IMPULSE * (1 - d / VOLATILE_RADIUS)) / o.mass;
+      o.vx += (dx / d) * imp;
+      o.vy += (dy / d) * imp;
+      o.railAfterContact = false;
+      if (o.id !== 0 && src.depth >= 0 && o.depth < 0) o.depth = src.depth + 1;
+    }
+  }
+
+  private resolveCushions() {
+    const R = BALL_R;
+    for (const b of this.balls) {
+      if (!b.onTable) continue;
+      const rest = b.modifier === 'bouncy' ? this.mods.bouncyRestitution : CUSHION_RESTITUTION;
+      let hit: { nx: number; ny: number } | null = null;
+      if (b.x < R) {
+        b.x = R;
+        if (b.vx < 0) hit = { nx: 1, ny: 0 };
+      } else if (b.x > TABLE_W - R) {
+        b.x = TABLE_W - R;
+        if (b.vx > 0) hit = { nx: -1, ny: 0 };
+      }
+      if (b.y < R) {
+        b.y = R;
+        if (b.vy < 0) hit = { nx: 0, ny: 1 };
+      } else if (b.y > TABLE_H - R) {
+        b.y = TABLE_H - R;
+        if (b.vy > 0) hit = { nx: 0, ny: -1 };
+      }
+      if (hit) this.bounce(b, hit.nx, hit.ny, rest, 'cushion');
+
+      for (const pid of this.sealed) {
+        const p = POCKETS[pid];
+        const dx = b.x - p.x;
+        const dy = b.y - p.y;
+        const d = Math.hypot(dx, dy);
+        const min = R + BUMPER_RADIUS;
+        if (d < min && d > 0.001) {
+          const nx = dx / d;
+          const ny = dy / d;
+          b.x = p.x + nx * min;
+          b.y = p.y + ny * min;
+          if (b.vx * nx + b.vy * ny < 0) this.bounce(b, nx, ny, 0.9, 'bumper');
+        }
+      }
+    }
+  }
+
+  private bounce(b: SimBall, nx: number, ny: number, rest: number, kind: 'cushion' | 'bumper') {
+    const vn = b.vx * nx + b.vy * ny; // negative: moving into the wall
+    const speed = Math.abs(vn);
+    const preX = b.vx;
+    const preY = b.vy;
+    b.vx -= (1 + rest) * vn * nx;
+    b.vy -= (1 + rest) * vn * ny;
+    // light cushion grip on the tangential component
+    const tx = -ny;
+    const ty = nx;
+    const vt = b.vx * tx + b.vy * ty;
+    b.vx -= vt * 0.06 * tx;
+    b.vy -= vt * 0.06 * ty;
+    if (b.id === 0 && this.sideSpin !== 0) {
+      const ps = Math.hypot(preX, preY) || 1;
+      // "right" of the pre-bounce travel direction (screen coords, y down)
+      const rx = -preY / ps;
+      const ry = preX / ps;
+      b.vx += rx * this.sideSpin * SPIN_SIDE * speed;
+      b.vy += ry * this.sideSpin * SPIN_SIDE * speed;
+      this.sideSpin *= 0.5;
+    }
+    if (kind === 'cushion') {
+      if (speed > 1) {
+        b.cushions++;
+        b.railAfterContact = true;
+        this.telemetry.totalCushionHits++;
+        this.telemetry.cushionHitsByBall[b.id] = b.cushions;
+      }
+      this.events.push({ type: 'cushion', x: b.x - nx * BALL_R, y: b.y - ny * BALL_R, speed, id: b.id });
+    } else {
+      this.events.push({ type: 'bumper', x: b.x, y: b.y, speed });
+    }
+  }
+
+  isClear(x: number, y: number, ignoreId = -1): boolean {
+    if (x < BALL_R || x > TABLE_W - BALL_R || y < BALL_R || y > TABLE_H - BALL_R) return false;
+    for (const p of POCKETS) if (Math.hypot(x - p.x, y - p.y) < p.capture + BALL_R) return false;
+    for (const pid of this.sealed) {
+      const p = POCKETS[pid];
+      if (Math.hypot(x - p.x, y - p.y) < BUMPER_RADIUS + BALL_R + 0.2) return false;
+    }
+    return this.balls.every((b) => !b.onTable || b.id === ignoreId || Math.hypot(b.x - x, b.y - y) >= BALL_R * 2 + 0.05);
+  }
+
+  /** Foot spot, else the nearest clear spot walking toward the foot rail, then anywhere. */
+  findClearSpot(x = FOOT_SPOT.x, y = FOOT_SPOT.y, ignoreId = -1): { x: number; y: number } {
+    if (this.isClear(x, y, ignoreId)) return { x, y };
+    for (let r = 1; r < 120; r += 0.5) {
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const cx = x + Math.cos(a) * r;
+        const cy = y + Math.sin(a) * r;
+        if (this.isClear(cx, cy, ignoreId)) return { x: cx, y: cy };
+      }
+    }
+    return { x, y };
+  }
+}
+
+// ── Hit testing ─────────────────────────────────────────────────────
+export function hitTestBall(balls: SimBall[], x: number, y: number, radiusMul = 1.35): SimBall | null {
+  let best: SimBall | null = null;
+  let bestD = BALL_R * radiusMul;
+  for (const b of balls) {
+    if (!b.onTable) continue;
+    const d = Math.hypot(b.x - x, b.y - y);
+    if (d <= bestD) {
+      best = b;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+// ── Aim raycast ─────────────────────────────────────────────────────
+export interface Seg {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface AimPrediction {
+  cuePath: Seg[];
+  ghost: { x: number; y: number } | null;
+  targetId: number | null;
+  targetDir: { x: number; y: number } | null;
+  targetPath: Seg[];
+  cueAfter: Seg[];
+}
+
+function rayCircle(px: number, py: number, dx: number, dy: number, cx: number, cy: number, r: number): number {
+  const ox = px - cx;
+  const oy = py - cy;
+  const b = ox * dx + oy * dy;
+  const c = ox * ox + oy * oy - r * r;
+  const disc = b * b - c;
+  if (disc < 0) return Infinity;
+  const t = -b - Math.sqrt(disc);
+  return t > 1e-4 ? t : Infinity;
+}
+
+function rayWalls(px: number, py: number, dx: number, dy: number): { t: number; nx: number; ny: number } {
+  const R = BALL_R;
+  let best = { t: Infinity, nx: 0, ny: 0 };
+  const test = (t: number, nx: number, ny: number) => {
+    if (t > 1e-4 && t < best.t) best = { t, nx, ny };
+  };
+  if (dx < 0) test((R - px) / dx, 1, 0);
+  if (dx > 0) test((TABLE_W - R - px) / dx, -1, 0);
+  if (dy < 0) test((R - py) / dy, 0, 1);
+  if (dy > 0) test((TABLE_H - R - py) / dy, 0, -1);
+  return best;
+}
+
+function traceSimple(world: PhysicsWorld, x: number, y: number, dx: number, dy: number, bounces: number, ignore: number[], maxLen: number): Seg[] {
+  const segs: Seg[] = [];
+  let left = maxLen;
+  for (let k = 0; k <= bounces && left > 0; k++) {
+    const w = rayWalls(x, y, dx, dy);
+    let t = w.t;
+    let ballHit = false;
+    for (const b of world.balls) {
+      if (!b.onTable || ignore.includes(b.id)) continue;
+      const tb = rayCircle(x, y, dx, dy, b.x, b.y, BALL_R * 2);
+      if (tb < t) {
+        t = tb;
+        ballHit = true;
+      }
+    }
+    t = Math.min(t, left);
+    segs.push({ x1: x, y1: y, x2: x + dx * t, y2: y + dy * t });
+    left -= t;
+    if (ballHit || t !== w.t) break;
+    x += dx * t;
+    y += dy * t;
+    const dot = dx * w.nx + dy * w.ny;
+    dx -= 2 * dot * w.nx;
+    dy -= 2 * dot * w.ny;
+  }
+  return segs;
+}
+
+/**
+ * Predict the cue path: up to `bounces` rail bounces before contact, ghost ball,
+ * object-ball direction and (optionally) post-collision paths.
+ */
+export function predictAim(world: PhysicsWorld, dirX: number, dirY: number, opts: { bounces: number; detailed: boolean; skipFirstBall: boolean }): AimPrediction {
+  const cue = world.cue();
+  const out: AimPrediction = { cuePath: [], ghost: null, targetId: null, targetDir: null, targetPath: [], cueAfter: [] };
+  if (!cue || !cue.onTable) return out;
+  const len = Math.hypot(dirX, dirY) || 1;
+  let dx = dirX / len;
+  let dy = dirY / len;
+  let x = cue.x;
+  let y = cue.y;
+  let skipped = !opts.skipFirstBall;
+  const ignore = [0];
+  for (let k = 0; k <= opts.bounces; k++) {
+    const w = rayWalls(x, y, dx, dy);
+    let tBall = Infinity;
+    let hit: SimBall | null = null;
+    for (const b of world.balls) {
+      if (!b.onTable || ignore.includes(b.id)) continue;
+      const t = rayCircle(x, y, dx, dy, b.x, b.y, BALL_R * 2);
+      if (t < tBall) {
+        tBall = t;
+        hit = b;
+      }
+    }
+    if (hit && tBall < w.t && !skipped) {
+      // Ghost Ball: the first ball is passed through
+      skipped = true;
+      ignore.push(hit.id);
+      k--;
+      continue;
+    }
+    if (hit && tBall < w.t) {
+      const gx = x + dx * tBall;
+      const gy = y + dy * tBall;
+      out.cuePath.push({ x1: x, y1: y, x2: gx, y2: gy });
+      out.ghost = { x: gx, y: gy };
+      out.targetId = hit.id;
+      const tx = hit.x - gx;
+      const ty = hit.y - gy;
+      const tl = Math.hypot(tx, ty) || 1;
+      out.targetDir = { x: tx / tl, y: ty / tl };
+      const objLen = opts.detailed ? 260 : 26;
+      out.targetPath = traceSimple(world, hit.x, hit.y, tx / tl, ty / tl, opts.detailed ? 1 : 0, [hit.id, 0], objLen);
+      // cue deflects along the tangent line
+      const dot = dx * out.targetDir.x + dy * out.targetDir.y;
+      let cx = dx - dot * out.targetDir.x;
+      let cy = dy - dot * out.targetDir.y;
+      const cl = Math.hypot(cx, cy);
+      if (cl > 0.05) {
+        cx /= cl;
+        cy /= cl;
+        out.cueAfter = traceSimple(world, gx, gy, cx, cy, opts.detailed ? 1 : 0, [0, hit.id], opts.detailed ? 140 : 18 * cl);
+      }
+      return out;
+    }
+    out.cuePath.push({ x1: x, y1: y, x2: x + dx * w.t, y2: y + dy * w.t });
+    x += dx * w.t;
+    y += dy * w.t;
+    const dot = dx * w.nx + dy * w.ny;
+    dx -= 2 * dot * w.nx;
+    dy -= 2 * dot * w.ny;
+  }
+  return out;
+}
+
+/** Pocket the aimed object ball is most likely heading for (Magnetic Pocket auto-target). */
+export function aimedPocket(world: PhysicsWorld, pred: AimPrediction): number {
+  const cue = world.cue();
+  const target = pred.targetId !== null ? world.balls.find((b) => b.id === pred.targetId) : null;
+  const ox = target ? target.x : (pred.cuePath.at(-1)?.x2 ?? cue?.x ?? 0);
+  const oy = target ? target.y : (pred.cuePath.at(-1)?.y2 ?? cue?.y ?? 0);
+  const dir = pred.targetDir;
+  let best = 0;
+  let bestScore = -Infinity;
+  for (const p of POCKETS) {
+    if (world.sealed.has(p.id)) continue;
+    const px = p.x - ox;
+    const py = p.y - oy;
+    const pl = Math.hypot(px, py) || 1;
+    const score = dir ? (px * dir.x + py * dir.y) / pl : -pl;
+    if (score > bestScore) {
+      bestScore = score;
+      best = p.id;
+    }
+  }
+  return best;
+}
+
+// ── Rack layout ─────────────────────────────────────────────────────
+/** 15 triangle positions; index 4 is the centre (8-ball) spot, index 0 the apex. */
+export function rackPositions(): { x: number; y: number }[] {
+  const gap = 0.04;
+  const dx = (BALL_R * 2 + gap) * Math.cos(Math.PI / 6);
+  const out: { x: number; y: number }[] = [];
+  for (let row = 0; row < 5; row++) {
+    for (let j = 0; j <= row; j++) {
+      out.push({ x: FOOT_SPOT.x + row * dx, y: FOOT_SPOT.y + (j - row / 2) * (BALL_R * 2 + gap) });
+    }
+  }
+  return out;
+}
+
+export function shuffle<T>(arr: T[], rnd: () => number = Math.random): T[] {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Place balls in a triangle: one 8-ball on the centre spot, the rest shuffled from the apex back. */
+export function layoutRack(balls: { id: number; suit: Suit }[], rnd: () => number = Math.random): Map<number, { x: number; y: number }> {
+  const pos = rackPositions();
+  const out = new Map<number, { x: number; y: number }>();
+  const eight = balls.find((b) => b.suit === 'eight');
+  const rest = shuffle(balls.filter((b) => b !== eight), rnd);
+  if (eight) out.set(eight.id, pos[4]);
+  const free = pos.filter((_, i) => !eight || i !== 4);
+  rest.forEach((b, i) => out.set(b.id, free[i]));
+  return out;
+}

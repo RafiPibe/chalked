@@ -1,0 +1,194 @@
+export type Suit = 'solid' | 'stripe' | 'eight';
+export type Modifier = 'gold' | 'bouncy' | 'volatile' | 'glass';
+export type Archetype = 'physics' | 'chaos' | 'scoring' | 'rule' | 'transform';
+export type PocketType = 'corner' | 'side';
+
+export type Phase =
+  | 'MENU'
+  | 'AIMING'
+  | 'SIMULATING'
+  | 'SCORING'
+  | 'SHOP'
+  | 'VENUE_CLEAR'
+  | 'GAME_OVER'
+  | 'VICTORY';
+
+/** A persistent object ball slot. `id` never changes; number/suit are mutable. */
+export interface RunBall {
+  id: number; // 1..15 (cue ball is 0 and never in runBalls)
+  originalNumber: number;
+  originalSuit: Suit;
+  number: number;
+  suit: Suit;
+  modifier: Modifier | null;
+  shatteredInVenue: boolean;
+  /** Glass wear: separate shots this ball was struck without being potted (resets per venue). */
+  glassHits: number;
+}
+
+export interface Ident {
+  number: number;
+  suit: Suit;
+}
+
+export type TempOverrides = Record<number, Ident>;
+
+export interface RunStreakState {
+  rackRunSequence: Ident[];
+  lastPottedNumber: number | null;
+}
+
+export interface Spin {
+  x: number; // -1 left .. +1 right
+  y: number; // -1 draw .. +1 follow
+}
+
+export interface CardInstance {
+  uid: string;
+  cardId: string;
+}
+
+export interface PlayedCard {
+  uid: string;
+  cardId: string;
+  targets?: number[]; // ball ids, in pick order
+  choice?: 'solid' | 'stripe';
+  pocketId?: number | null; // Magnetic Pocket (null = auto aimed pocket)
+}
+
+/** Physics hooks for one shot (derived from played cards, relics and boss). */
+export interface ShotMods {
+  ghostCollisionRemaining: number;
+  cueMassMultiplier: number;
+  powerMultiplier: number;
+  firstHitBoost: number;
+  magneticPocketId: number | null;
+  feltFrictionMultiplier: number;
+  bouncyRestitution: number;
+  volatileShockwave: boolean;
+}
+
+export interface PottedBall {
+  id: number;
+  number: number;
+  suit: Suit;
+  modifier: Modifier | null;
+  isMutated: boolean;
+  pocketId: number;
+  pocketType: PocketType;
+  order: number;
+  time: number;
+  bankShot: boolean;
+  cleanPocket: boolean;
+  comboLinks: number;
+  cushionHits: number;
+  /** An 8-ball dropped while at least one non-8 object ball was still on the table. */
+  earlyEight: boolean;
+  x: number;
+  y: number;
+}
+
+export interface ShotTelemetry {
+  pots: PottedBall[];
+  cushionHitsByBall: Record<number, number>;
+  totalCushionHits: number;
+  totalCollisions: number;
+  scratch: boolean;
+  earlyEightPotted: boolean;
+  struckCount: Record<number, number>;
+  firstContactId: number | null;
+}
+
+export interface LineItem {
+  label: string;
+  kind: 'base' | 'flat' | 'mult' | 'chips' | 'info' | 'bust';
+  value: number;
+  source: 'ball' | 'trick' | 'card' | 'relic' | 'rule';
+  relicSlot?: number;
+  ballId?: number;
+  x?: number;
+  y?: number;
+}
+
+export interface ScoringInput {
+  pots: PottedBall[];
+  totalCushionHits: number;
+  totalCollisions: number;
+  scratch: boolean;
+  earlyEightPotted: boolean;
+  played: string[]; // card ids in play order
+  relics: string[]; // relic ids in slot order
+  streak: RunStreakState;
+  glassPolishUsed: boolean;
+  transformedIds: number[];
+}
+
+export interface StreakStep {
+  ballId: number;
+  length: number;
+  bonus: number;
+  extended: boolean;
+}
+
+export interface ScoringResult {
+  total: number;
+  base: number;
+  mult: number;
+  items: LineItem[];
+  chips: number;
+  nextStreak: RunStreakState;
+  steps: StreakStep[];
+  glassPolishUsed: boolean;
+  busted: 'scratch' | 'early8' | null;
+  early8Bust: boolean;
+  mulliganed: boolean;
+  bonusChalkNext: number;
+  lockNextCard: boolean;
+}
+
+export type TargetingKind = 'balls' | 'choice' | 'pocket';
+
+export interface TargetingState {
+  uid: string;
+  cardId: string;
+  kind: TargetingKind;
+  picks: number[];
+  max: number;
+  min: number;
+}
+
+export interface HoverSnapshot {
+  ballId: number;
+  x: number; // css px inside the canvas box
+  y: number;
+  r: number;
+}
+
+export interface ShopCardOffer {
+  cardId: string;
+  price: number;
+  sold: boolean;
+}
+export interface ShopRelicOffer {
+  relicId: string;
+  price: number;
+  sold: boolean;
+}
+
+export interface ShopState {
+  cards: ShopCardOffer[];
+  relics: ShopRelicOffer[];
+  modifier: { modifier: Modifier; price: number; sold: boolean };
+  repaintUsed: boolean;
+  removalUsed: boolean;
+  rerolls: number;
+}
+
+export interface RackPayout {
+  base: number;
+  shots: number;
+  shotsLeft: number;
+  earnedDuringRack: number;
+  eightBonus: number;
+  total: number;
+}

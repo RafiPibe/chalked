@@ -1,0 +1,294 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W } from '../src/game/config';
+import { defaultMods, layoutRack, makeBall, PhysicsWorld, type BallInfo } from '../src/game/physics';
+import { advanceStreak, EMPTY_STREAK, scoreShot } from '../src/game/scoring';
+import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
+import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
+import { freshRunBalls, useGameStore } from '../src/store/gameStore';
+
+const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
+
+function pot(n: number, order: number, extra: Partial<PottedBall> = {}): PottedBall {
+  return {
+    id: n,
+    number: n,
+    suit: suitOf(n),
+    modifier: null,
+    isMutated: false,
+    pocketId: 0,
+    pocketType: 'corner',
+    order,
+    time: order,
+    bankShot: false,
+    cleanPocket: true,
+    comboLinks: 0,
+    cushionHits: 0,
+    earlyEight: false,
+    x: 0,
+    y: 0,
+    ...extra,
+  };
+}
+
+function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInput {
+  return {
+    pots,
+    totalCushionHits: 0,
+    totalCollisions: 0,
+    scratch: false,
+    earlyEightPotted: pots.some((p) => p.earlyEight),
+    played: [],
+    relics: [],
+    streak: EMPTY_STREAK,
+    glassPolishUsed: false,
+    transformedIds: [],
+    ...over,
+  };
+}
+
+describe('scoring formula', () => {
+  it('clean 1 → 2 → 3 from idle scores 998', () => {
+    const r = scoreShot(input([pot(1, 0), pot(2, 1), pot(3, 2)]));
+    expect(r.base).toBe(285);
+    expect(r.mult).toBeCloseTo(3.5);
+    expect(r.total).toBe(998);
+    expect(r.nextStreak.lastPottedNumber).toBe(3);
+    expect(r.nextStreak.rackRunSequence).toHaveLength(3);
+  });
+
+  it('bank shot and combination add mult; glass scores 2.5×', () => {
+    const r = scoreShot(input([pot(5, 0, { bankShot: true, cleanPocket: false, comboLinks: 2, modifier: 'glass' })]));
+    expect(r.base).toBe(Math.round(100 * 2.5));
+    expect(r.mult).toBeCloseTo(1 + 1.5 + 2);
+  });
+
+  it('scratch voids the shot unless Mulligan Chalk is played', () => {
+    expect(scoreShot(input([pot(1, 0)], { scratch: true })).total).toBe(0);
+    const m = scoreShot(input([pot(1, 0)], { scratch: true, played: ['mulligan_chalk'] }));
+    expect(m.total).toBeGreaterThan(0);
+    expect(m.mulliganed).toBe(true);
+    expect(m.nextStreak.lastPottedNumber).toBe(1);
+  });
+});
+
+describe('run streak', () => {
+  const s = (seq: number[]): RunStreakState => ({ rackRunSequence: seq.map((n) => ({ number: n, suit: suitOf(n) })), lastPottedNumber: seq.at(-1) ?? null });
+
+  it('extends across shots and resets on a non-match', () => {
+    const a = advanceStreak(EMPTY_STREAK, [pot(1, 0)], false);
+    const b = advanceStreak(a.streak, [pot(2, 0)], false);
+    expect(b.steps[0]).toMatchObject({ length: 2, bonus: 0.5, extended: true });
+    const c = advanceStreak(b.streak, [pot(3, 0)], false);
+    expect(c.steps[0]).toMatchObject({ length: 3, bonus: 1 });
+    const d = advanceStreak(c.streak, [pot(7, 0)], false);
+    expect(d.steps[0]).toMatchObject({ length: 1, bonus: 0, extended: false });
+    expect(d.streak.lastPottedNumber).toBe(7);
+  });
+
+  it('duplicate number breaks the streak', () => {
+    const r = advanceStreak(s([1, 2]), [pot(2, 0)], false);
+    expect(r.streak.rackRunSequence).toHaveLength(1);
+  });
+
+  it('Bridge Shot accepts +1..+3 gaps (7 → 9) but not +4', () => {
+    expect(advanceStreak(s([7]), [pot(9, 0)], true).steps[0].extended).toBe(true);
+    expect(advanceStreak(s([2]), [pot(5, 0)], true).steps[0].extended).toBe(true);
+    expect(advanceStreak(s([2]), [pot(6, 0)], true).steps[0].extended).toBe(false);
+    expect(advanceStreak(s([7]), [pot(9, 0)], false).steps[0].extended).toBe(false);
+  });
+
+  it('a 0-pot shot resets unless Bridge Shot or Scorekeeper’s Tab', () => {
+    expect(scoreShot(input([], { streak: s([1, 2]) })).nextStreak).toEqual(EMPTY_STREAK);
+    expect(scoreShot(input([], { streak: s([1, 2]), played: ['bridge_shot'] })).nextStreak.lastPottedNumber).toBe(2);
+    expect(scoreShot(input([], { streak: s([1, 2]), relics: ['scorekeepers_tab'] })).nextStreak.lastPottedNumber).toBe(2);
+  });
+
+  it('Straight Flush doubles same-suit steps of 3+ and pays $2', () => {
+    const base = scoreShot(input([pot(3, 0)], { streak: s([1, 2]) }));
+    const sf = scoreShot(input([pot(3, 0)], { streak: s([1, 2]), relics: ['straight_flush'] }));
+    expect(sf.mult - base.mult).toBeCloseTo(1.0);
+    expect(sf.chips - base.chips).toBe(2);
+    // mixed suits: chips but no doubling
+    const mixed: RunStreakState = { rackRunSequence: [{ number: 1, suit: 'solid' }, { number: 2, suit: 'stripe' }], lastPottedNumber: 2 };
+    const m = scoreShot(input([pot(3, 0)], { streak: mixed, relics: ['straight_flush'] }));
+    expect(m.mult).toBeCloseTo(base.mult);
+    expect(m.chips).toBe(2);
+  });
+});
+
+describe('transforms', () => {
+  it('number shifts skip 8 and clamp', () => {
+    expect(shiftSkipEight(6, 2)).toBe(9);
+    expect(shiftSkipEight(7, 2)).toBe(9);
+    expect(shiftSkipEight(10, -2)).toBe(7);
+    expect(shiftSkipEight(9, -2)).toBe(7);
+    expect(shiftSkipEight(14, 2)).toBe(15);
+    expect(shiftSkipEight(1, -2)).toBe(1);
+    expect(shiftSkipEight(5, 3)).toBe(9);
+    expect(shiftSkipEight(11, -3)).toBe(7);
+  });
+
+  it('suit flip twins, bump/drop update suits, drop pays only when lowered', () => {
+    expect(suitFlip({ number: 3, suit: 'solid' })).toEqual({ number: 11, suit: 'stripe' });
+    expect(suitFlip({ number: 15, suit: 'stripe' })).toEqual({ number: 7, suit: 'solid' });
+    expect(bumpUp({ number: 7, suit: 'solid' })).toEqual({ number: 9, suit: 'stripe' });
+    expect(dropAndCash({ number: 10, suit: 'stripe' })).toEqual({ next: { number: 7, suit: 'solid' }, chips: 2 });
+    expect(dropAndCash({ number: 1, suit: 'solid' }).chips).toBe(0);
+  });
+
+  it('wild eight, mirror ball, dial in, table wash', () => {
+    expect(wildEight({ number: 4, suit: 'solid' })).toEqual({ number: 8, suit: 'eight' });
+    expect(wildEight({ number: 8, suit: 'eight' })).toEqual({ number: 15, suit: 'stripe' });
+    const balls = freshRunBalls();
+    const src = { ...balls[11], modifier: 'gold' as const };
+    const m = mirrorBall(balls[2], src);
+    expect(m).toMatchObject({ id: 3, number: 12, suit: 'stripe', modifier: 'gold', originalNumber: 3 });
+    expect(dialIn(EMPTY_STREAK)).toEqual({ number: 1, suit: 'solid' });
+    expect(dialIn({ rackRunSequence: [{ number: 7, suit: 'solid' }], lastPottedNumber: 7 })).toEqual({ number: 8, suit: 'eight' });
+    expect(dialIn({ rackRunSequence: [{ number: 15, suit: 'stripe' }], lastPottedNumber: 15 })).toEqual({ number: 15, suit: 'stripe' });
+    const wash = tableWash([{ id: 1, number: 1, suit: 'solid' }, { id: 8, number: 8, suit: 'eight' }, { id: 12, number: 12, suit: 'stripe' }], 'stripe');
+    expect(wash).toEqual({ 1: { number: 9, suit: 'stripe' }, 12: { number: 12, suit: 'stripe' } });
+  });
+});
+
+describe('physics', () => {
+  const info = (suits: Record<number, Suit>) => (id: number): BallInfo => ({ number: id, suit: suits[id] ?? suitOf(id), modifier: null, isMutated: false });
+
+  it('separates overlapping balls in one step', () => {
+    const w = new PhysicsWorld();
+    w.balls = [makeBall(1, 100, 60), makeBall(2, 102, 60)];
+    w.step(1 / 600);
+    const [a, b] = w.balls;
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(BALL_R * 2 - 1e-9);
+  });
+
+  it('a full-power break stays on the table, never overlaps, and settles', () => {
+    const w = new PhysicsWorld();
+    const ids = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, suit: suitOf(i + 1) }));
+    const layout = layoutRack(ids, () => 0.42);
+    w.balls = [makeBall(0, HEAD_SPOT.x, HEAD_SPOT.y), ...ids.map((b) => makeBall(b.id, layout.get(b.id)!.x, layout.get(b.id)!.y))];
+    const mods = { ...defaultMods(), powerMultiplier: 1.35 };
+    w.beginShot(1, 0.01, 1, { x: 0, y: 0 }, mods, info({}));
+    let ticks = 0;
+    while (!w.isSettled() && ticks < 60 * 40) {
+      for (let i = 0; i < 10; i++) {
+        w.step(1 / 600);
+        for (const b of w.balls) {
+          if (!b.onTable) continue;
+          expect(b.x).toBeGreaterThanOrEqual(BALL_R - 1e-6);
+          expect(b.x).toBeLessThanOrEqual(TABLE_W - BALL_R + 1e-6);
+          expect(b.y).toBeGreaterThanOrEqual(BALL_R - 1e-6);
+          expect(b.y).toBeLessThanOrEqual(TABLE_H - BALL_R + 1e-6);
+        }
+      }
+      ticks++;
+    }
+    expect(w.isSettled()).toBe(true);
+    expect(w.telemetry.totalCollisions).toBeGreaterThan(5);
+    const on = w.balls.filter((b) => b.onTable);
+    for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) expect(Math.hypot(on[i].x - on[j].x, on[i].y - on[j].y)).toBeGreaterThan(BALL_R * 2 - 0.05);
+  });
+
+  it('fast ball cannot tunnel through the cushion', () => {
+    const w = new PhysicsWorld();
+    w.balls = [makeBall(0, 50, 60)];
+    w.beginShot(0, 1, 1, { x: 0, y: 0 }, { ...defaultMods(), powerMultiplier: 1.35 }, info({}));
+    for (let i = 0; i < 60; i++) w.tick();
+    const c = w.balls[0];
+    expect(c.y).toBeLessThanOrEqual(TABLE_H - BALL_R + 1e-6);
+    expect(w.telemetry.totalCushionHits).toBeGreaterThan(0);
+    expect(MAX_SHOT_SPEED * 1.35 * (1 / 600)).toBeLessThan(BALL_R);
+  });
+
+  /** Roll ball `id` straight into corner pocket 5 with the given other balls on the table. */
+  function potInto(eightId: number, others: number[], suits: Record<number, Suit>) {
+    const w = new PhysicsWorld();
+    const p = POCKETS[5];
+    w.balls = [makeBall(0, 30, 30), makeBall(eightId, p.x - 20, p.y - 20), ...others.map((id, i) => makeBall(id, 60 + i * 10, 30))];
+    w.beginShot(0, 0, 0, { x: 0, y: 0 }, defaultMods(), info(suits));
+    const b = w.balls[1];
+    b.vx = 120;
+    b.vy = 120;
+    for (let i = 0; i < 120 && !w.isSettled(); i++) w.tick();
+    return w.telemetry;
+  }
+
+  it('Early-8: busts with non-8s left, safe when only 8s remain, Early Eight card overrides', () => {
+    // 1 eight-ball, non-8s remain → early
+    const t1 = potInto(8, [1, 2], {});
+    expect(t1.pots[0].suit).toBe('eight');
+    expect(t1.earlyEightPotted).toBe(true);
+    expect(scoreShot(input(t1.pots)).busted).toBe('early8');
+    const saved = scoreShot(input(t1.pots, { played: ['early_eight'] }));
+    expect(saved.busted).toBeNull();
+    expect(saved.items.some((i) => i.label === 'Early Eight' && i.value === 3)).toBe(true);
+    // 2+ eight-balls and nothing else left → legal
+    const t2 = potInto(8, [4], { 4: 'eight' });
+    expect(t2.earlyEightPotted).toBe(false);
+    expect(scoreShot(input(t2.pots)).busted).toBeNull();
+    // 2 eights plus a non-8 → early
+    const t3 = potInto(8, [4, 5], { 4: 'eight' });
+    expect(t3.earlyEightPotted).toBe(true);
+    // 0 eight-balls on the table (8 transformed away) → potting never busts
+    const t0 = potInto(3, [1, 2], { 8: 'stripe' });
+    expect(t0.pots[0].suit).toBe('solid');
+    expect(t0.earlyEightPotted).toBe(false);
+  });
+});
+
+describe('undo rollback before shooting', () => {
+  beforeEach(() => {
+    useGameStore.getState().newRun();
+    const hand = [
+      { uid: 'a', cardId: 'suit_flip' },
+      { uid: 'b', cardId: 'bump_up' },
+      { uid: 'c', cardId: 'chalk_reserve' },
+    ];
+    const st = useGameStore.getState();
+    const snapshot = { runBalls: freshRunBalls(), hand, deck: st.deck, discard: [], chalk: 3, chips: st.chips, tempOverrides: {}, played: [] };
+    useGameStore.setState({ ...snapshot, turnSnapshot: snapshot, tableIds: Array.from({ length: 15 }, (_, i) => i + 1), lockedCardUid: null });
+  });
+
+  it('unplaying one card reverts only its mutation and Chalk', () => {
+    const s = useGameStore.getState();
+    expect(s.playCard('a')).toBe(true);
+    expect(useGameStore.getState().pickTarget(3)).toBe(true);
+    expect(useGameStore.getState().playCard('b')).toBe(true);
+    useGameStore.getState().pickTarget(5);
+    expect(useGameStore.getState().confirmTargeting()).toBe(true);
+    let st = useGameStore.getState();
+    expect(st.runBalls[2]).toMatchObject({ number: 11, suit: 'stripe' });
+    expect(st.runBalls[4]).toMatchObject({ number: 7, suit: 'solid' });
+    expect(st.chalk).toBe(1);
+
+    st.unplayCard('a');
+    st = useGameStore.getState();
+    expect(st.runBalls[2]).toMatchObject({ number: 3, suit: 'solid' });
+    expect(st.runBalls[4]).toMatchObject({ number: 7 });
+    expect(st.chalk).toBe(2);
+    expect(st.hand.map((c) => c.uid)).toContain('a');
+  });
+
+  it('Clear Selected Cards restores the full pre-shot snapshot', () => {
+    const s = useGameStore.getState();
+    s.playCard('c');
+    s.playCard('a');
+    useGameStore.getState().pickTarget(1);
+    expect(useGameStore.getState().runBalls[0].number).toBe(9);
+    useGameStore.getState().clearPlayed();
+    const st = useGameStore.getState();
+    expect(st.runBalls[0]).toMatchObject({ number: 1, suit: 'solid' });
+    expect(st.chalk).toBe(3);
+    expect(st.hand).toHaveLength(3);
+    expect(st.played).toHaveLength(0);
+  });
+
+  it('cancelling targeting spends no Chalk', () => {
+    const s = useGameStore.getState();
+    s.playCard('a');
+    expect(useGameStore.getState().targeting?.cardId).toBe('suit_flip');
+    useGameStore.getState().cancelTargeting();
+    expect(useGameStore.getState().chalk).toBe(3);
+    expect(useGameStore.getState().hand).toHaveLength(3);
+  });
+});

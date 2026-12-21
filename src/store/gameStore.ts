@@ -1,0 +1,803 @@
+import { create } from 'zustand';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import {
+  BASE_CHALK,
+  HAND_SIZE,
+  MAX_RELICS,
+  PRICES,
+  RACK_CHIPS_BASE,
+  RACK_CHIPS_PER_SHOT,
+  RACKS_PER_VENUE,
+  SHOTS_PER_RACK,
+  suitForNumber,
+  TABLE_CLEAR_BONUS,
+  TARGET_SCORES,
+  VENUES,
+} from '../game/config';
+import { BOSSES, CARD_BY_ID, CARDS, MODIFIERS, RELIC_BY_ID, RELICS, STARTER_DECK } from '../game/content';
+import { defaultMods, shuffle } from '../game/physics';
+import { EMPTY_STREAK, scoreShot } from '../game/scoring';
+import { applyBallTransform, effectiveIdent, isMutated, mirrorBall, shiftSkipEight, suitFlip, tableWash } from '../game/transforms';
+import type {
+  CardInstance,
+  HoverSnapshot,
+  Modifier,
+  Phase,
+  PlayedCard,
+  RackPayout,
+  RunBall,
+  RunStreakState,
+  ScoringResult,
+  ShopState,
+  ShotMods,
+  ShotTelemetry,
+  Spin,
+  TargetingState,
+  TempOverrides,
+} from '../game/types';
+
+// ── Pure helpers (exported for tests) ───────────────────────────────
+
+export function freshRunBalls(): RunBall[] {
+  return Array.from({ length: 15 }, (_, i) => {
+    const n = i + 1;
+    const suit = suitForNumber(n);
+    return { id: n, originalNumber: n, originalSuit: suit, number: n, suit, modifier: null, shatteredInVenue: false, glassHits: 0 };
+  });
+}
+
+/** The part of the state a card play can touch, and what an undo snapshot restores. */
+export interface TurnSlice {
+  runBalls: RunBall[];
+  hand: CardInstance[];
+  deck: CardInstance[];
+  discard: CardInstance[];
+  chalk: number;
+  chips: number;
+  tempOverrides: TempOverrides;
+  played: PlayedCard[];
+}
+
+export interface PlayContext {
+  relics: string[];
+  streak: RunStreakState;
+  tableIds: number[];
+  lockedCardUid: string | null;
+}
+
+export function drawCards(s: Pick<TurnSlice, 'hand' | 'deck' | 'discard'>, count: number) {
+  let deck = s.deck.slice();
+  let discard = s.discard.slice();
+  const hand = s.hand.slice();
+  for (let i = 0; i < count; i++) {
+    if (deck.length === 0) {
+      if (discard.length === 0) break;
+      deck = shuffle(discard);
+      discard = [];
+    }
+    hand.push(deck.shift()!);
+  }
+  return { hand, deck, discard };
+}
+
+/** Can this ball be picked for this targeting card (given picks so far)? */
+export function canTarget(cardId: string, ball: RunBall | undefined, picks: number[], tableIds: number[]): boolean {
+  const def = CARD_BY_ID[cardId];
+  if (!ball || !def?.targeting || !tableIds.includes(ball.id)) return false;
+  if (picks.includes(ball.id)) return false;
+  return def.targeting.eligible ? def.targeting.eligible(ball) : true;
+}
+
+/** Apply one card play to a turn slice. Returns null if the play is not legal. */
+export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): TurnSlice | null {
+  const def = CARD_BY_ID[play.cardId];
+  const inHand = s.hand.find((c) => c.uid === play.uid);
+  if (!def || !inHand || play.uid === ctx.lockedCardUid || s.chalk < def.cost) return null;
+
+  let next: TurnSlice = {
+    ...s,
+    hand: s.hand.filter((c) => c.uid !== play.uid),
+    played: [...s.played, play],
+    chalk: s.chalk - def.cost,
+  };
+  if (def.archetype === 'transform' && ctx.relics.includes('chameleon_chalk')) next.chips += 2;
+
+  const byId = (id: number) => next.runBalls.find((b) => b.id === id);
+  switch (play.cardId) {
+    case 'chalk_reserve': {
+      next.chalk += 1;
+      next = { ...next, ...drawCards(next, 1) };
+      break;
+    }
+    case 'suit_flip':
+    case 'bump_up':
+    case 'drop_and_cash':
+    case 'wild_eight':
+    case 'dial_in': {
+      const targets = play.targets ?? [];
+      if (targets.length === 0) return null;
+      let balls = next.runBalls;
+      for (const id of targets) {
+        const ball = balls.find((b) => b.id === id);
+        if (!ball || !ctx.tableIds.includes(id)) return null;
+        const r = applyBallTransform(play.cardId, ball, ctx.streak);
+        if (!r) return null;
+        balls = balls.map((b) => (b.id === id ? r.next : b));
+        next.chips += r.chips;
+      }
+      next.runBalls = balls;
+      break;
+    }
+    case 'mirror_ball': {
+      const [t, src] = play.targets ?? [];
+      const target = byId(t);
+      const source = byId(src);
+      if (!target || !source || t === src) return null;
+      next.runBalls = next.runBalls.map((b) => (b.id === t ? mirrorBall(target, source) : b));
+      break;
+    }
+    case 'table_wash': {
+      if (!play.choice) return null;
+      const onTable = next.runBalls.filter((b) => ctx.tableIds.includes(b.id)).map((b) => ({ id: b.id, number: b.number, suit: b.suit }));
+      next.tempOverrides = { ...next.tempOverrides, ...tableWash(onTable, play.choice) };
+      break;
+    }
+  }
+  return next;
+}
+
+/** Rewind to the snapshot and re-apply the given plays in order (dropping any that became illegal). */
+export function replayPlays(snapshot: TurnSlice, plays: PlayedCard[], ctx: PlayContext): TurnSlice {
+  let s: TurnSlice = { ...snapshot, played: [] };
+  for (const p of plays) s = applyPlay(s, p, ctx) ?? s;
+  return s;
+}
+
+export function deriveShotMods(played: string[], relics: string[], boss: string | null, magneticPocket: number | null): ShotMods {
+  const m = defaultMods();
+  if (played.includes('heavy_cue')) m.cueMassMultiplier = 2;
+  if (played.includes('ghost_ball')) m.ghostCollisionRemaining = 1;
+  if (played.includes('power_break')) {
+    m.powerMultiplier = 1.35;
+    m.firstHitBoost = 1.25;
+  }
+  if (played.includes('magnetic_pocket')) m.magneticPocketId = magneticPocket;
+  if (relics.includes('heavy_felt')) m.feltFrictionMultiplier *= 1.2;
+  if (boss === 'slick_slate') m.feltFrictionMultiplier *= 0.65;
+  return m;
+}
+
+const randInt = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
+
+function makeShop(ownedRelics: string[]): ShopState {
+  const cards = shuffle(CARDS)
+    .slice(0, 3)
+    .map((c) => ({ cardId: c.id, price: Math.min(PRICES.cardMax, Math.max(PRICES.cardMin, randInt(PRICES.cardMin, PRICES.cardMax) + (c.archetype === 'transform' ? 1 : 0))), sold: false }));
+  const relics = shuffle(RELICS.filter((r) => !ownedRelics.includes(r.id)))
+    .slice(0, 2)
+    .map((r) => ({ relicId: r.id, price: r.price, sold: false }));
+  const mod = MODIFIERS[randInt(0, MODIFIERS.length - 1)].id;
+  return { cards, relics, modifier: { modifier: mod, price: PRICES.modifier, sold: false }, repaintUsed: false, removalUsed: false, rerolls: 0 };
+}
+
+// ── Store ───────────────────────────────────────────────────────────
+
+export interface ShotResolution {
+  result: ScoringResult;
+  respotIds: number[];
+  shatterIds: number[];
+  ballInHand: boolean;
+  phantomSwap: boolean;
+}
+
+export interface EndScoringOutcome {
+  clearBonus: number;
+  won: boolean;
+  respawn: boolean;
+}
+
+interface Data {
+  phase: Phase;
+  venueIndex: number;
+  rackIndex: number;
+  targetScore: number;
+  currentScore: number;
+  shotsLeft: number;
+  chalk: number;
+  chips: number;
+  deck: CardInstance[];
+  hand: CardInstance[];
+  discard: CardInstance[];
+  played: PlayedCard[];
+  lockedCardUid: string | null;
+  runBalls: RunBall[];
+  tempOverrides: TempOverrides;
+  rackRunStreak: RunStreakState;
+  relics: string[];
+  bossTwists: string[];
+  activeBoss: string | null;
+  sealedPockets: number[];
+  tableIds: number[];
+  turnSnapshot: TurnSlice | null;
+  glassPolishUsed: boolean;
+  rackChipsEarned: number;
+  lastShotHadEight: boolean;
+  bonusChalkNext: number;
+  pendingLock: boolean;
+  ballInHand: boolean;
+  shop: ShopState | null;
+  payout: RackPayout | null;
+  tableNonce: number;
+  tableLoadKind: 'rack' | 'respawn';
+  runScore: number;
+  bestRunScore: number;
+  muted: boolean;
+  spin: Spin;
+  uid: number;
+  hasRun: boolean;
+  // transient UI
+  targeting: TargetingState | null;
+  hover: HoverSnapshot | null;
+  previewCardId: string | null;
+  breakdown: ScoringResult | null;
+  breakdownShown: number;
+  flashRelic: number | null;
+  inspectorOpen: boolean;
+  lastClearBonus: number;
+}
+
+interface Actions {
+  newRun(): void;
+  quitToMenu(): void;
+  recoverAfterReload(): void;
+  playCard(uid: string): boolean;
+  unplayCard(uid: string): void;
+  clearPlayed(): void;
+  pickTarget(ballId: number): boolean;
+  confirmTargeting(): boolean;
+  chooseWash(suit: 'solid' | 'stripe'): boolean;
+  choosePocket(pocketId: number | null): boolean;
+  cancelTargeting(): void;
+  fireShot(aimedPocket: number): ShotMods;
+  resolveShot(t: ShotTelemetry, tableIds: number[]): ShotResolution;
+  endScoring(tableIds: number[]): EndScoringOutcome;
+  continueFromVenue(): void;
+  leaveShop(): void;
+  buyCard(i: number): void;
+  buyRelic(i: number): void;
+  buyModifier(ballId: number): void;
+  repaint(ballId: number, op: 'flip' | 'up' | 'down'): void;
+  removeCard(uid: string): void;
+  reroll(): void;
+  sellRelic(slot: number): void;
+  setTableIds(ids: number[]): void;
+  setHover(h: HoverSnapshot | null): void;
+  setPreviewCard(id: string | null): void;
+  setSpin(s: Spin): void;
+  setBallInHand(v: boolean): void;
+  setBreakdownShown(n: number): void;
+  setFlashRelic(i: number | null): void;
+  toggleMute(): void;
+  toggleInspector(v?: boolean): void;
+}
+
+export type GameStore = Data & Actions;
+
+const initialData = (): Data => ({
+  phase: 'MENU',
+  venueIndex: 0,
+  rackIndex: 0,
+  targetScore: TARGET_SCORES[0][0],
+  currentScore: 0,
+  shotsLeft: SHOTS_PER_RACK,
+  chalk: BASE_CHALK,
+  chips: 0,
+  deck: [],
+  hand: [],
+  discard: [],
+  played: [],
+  lockedCardUid: null,
+  runBalls: freshRunBalls(),
+  tempOverrides: {},
+  rackRunStreak: EMPTY_STREAK,
+  relics: [],
+  bossTwists: [],
+  activeBoss: null,
+  sealedPockets: [],
+  tableIds: [],
+  turnSnapshot: null,
+  glassPolishUsed: false,
+  rackChipsEarned: 0,
+  lastShotHadEight: false,
+  bonusChalkNext: 0,
+  pendingLock: false,
+  ballInHand: false,
+  shop: null,
+  payout: null,
+  tableNonce: 0,
+  tableLoadKind: 'rack',
+  runScore: 0,
+  bestRunScore: 0,
+  muted: false,
+  spin: { x: 0, y: 0 },
+  uid: 0,
+  hasRun: false,
+  targeting: null,
+  hover: null,
+  previewCardId: null,
+  breakdown: null,
+  breakdownShown: 0,
+  flashRelic: null,
+  inspectorOpen: false,
+  lastClearBonus: 0,
+});
+
+const memory: Record<string, string> = {};
+const safeStorage: StateStorage = {
+  getItem: (k) => (typeof localStorage !== 'undefined' ? localStorage.getItem(k) : (memory[k] ?? null)),
+  setItem: (k, v) => {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(k, v);
+    else memory[k] = v;
+  },
+  removeItem: (k) => {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(k);
+    else delete memory[k];
+  },
+};
+
+export const globalRack = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => s.venueIndex * RACKS_PER_VENUE + s.rackIndex + 1;
+export const venueName = (i: number) => VENUES[i] ?? VENUES[0];
+
+const slice = (s: Data): TurnSlice => ({
+  runBalls: s.runBalls,
+  hand: s.hand,
+  deck: s.deck,
+  discard: s.discard,
+  chalk: s.chalk,
+  chips: s.chips,
+  tempOverrides: s.tempOverrides,
+  played: s.played,
+});
+
+const ctxOf = (s: Data): PlayContext => ({ relics: s.relics, streak: s.rackRunStreak, tableIds: s.tableIds, lockedCardUid: s.lockedCardUid });
+
+export const useGameStore = create<GameStore>()(
+  persist(
+    (set, get) => {
+      /** Begin a turn: draw up to 5, reset Chalk, snapshot for undo. */
+      const startTurn = (extraChalk = 0): Partial<Data> => {
+        const s = get();
+        const drawn = drawCards(s, Math.max(0, HAND_SIZE - s.hand.length));
+        let locked: string | null = null;
+        if (s.pendingLock && s.activeBoss === 'tax_collector' && drawn.hand.length) locked = drawn.hand[randInt(0, drawn.hand.length - 1)].uid;
+        const chalk = BASE_CHALK + s.bonusChalkNext + extraChalk;
+        const patch: Partial<Data> = {
+          ...drawn,
+          chalk,
+          bonusChalkNext: 0,
+          pendingLock: false,
+          lockedCardUid: locked,
+          played: [],
+          tempOverrides: {},
+          targeting: null,
+          phase: 'AIMING',
+        };
+        const merged = { ...s, ...patch } as Data;
+        patch.turnSnapshot = slice(merged);
+        return patch;
+      };
+
+      const setupRack = (venueIndex: number, rackIndex: number, freshVenue: boolean) => {
+        const s = get();
+        let runBalls = s.runBalls;
+        if (freshVenue) runBalls = runBalls.map((b) => ({ ...b, shatteredInVenue: false, glassHits: 0 }));
+        const activeBoss = rackIndex === RACKS_PER_VENUE - 1 ? (s.bossTwists[venueIndex] ?? null) : null;
+        const sealedPockets = activeBoss === 'bouncer' ? shuffle([0, 1, 2, 3, 4, 5]).slice(0, 2) : [];
+        const allCards = shuffle([...s.deck, ...s.hand, ...s.discard, ...s.played.map((p) => ({ uid: p.uid, cardId: p.cardId }))]);
+        set({
+          venueIndex,
+          rackIndex,
+          runBalls,
+          activeBoss,
+          sealedPockets,
+          targetScore: TARGET_SCORES[venueIndex][rackIndex],
+          currentScore: 0,
+          shotsLeft: SHOTS_PER_RACK,
+          rackRunStreak: EMPTY_STREAK,
+          glassPolishUsed: false,
+          rackChipsEarned: 0,
+          lastShotHadEight: false,
+          pendingLock: false,
+          ballInHand: false,
+          deck: allCards,
+          hand: [],
+          discard: [],
+          played: [],
+          shop: null,
+          payout: null,
+          breakdown: null,
+          tableIds: runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id),
+          tableNonce: s.tableNonce + 1,
+          tableLoadKind: 'rack',
+        });
+        const highRoller = s.relics.includes('high_roller') && s.chips >= 15 ? 1 : 0;
+        set(startTurn(highRoller));
+      };
+
+      const finishRun = (phase: Phase) => {
+        const s = get();
+        set({ phase, bestRunScore: Math.max(s.bestRunScore, s.runScore), hasRun: false, turnSnapshot: null, targeting: null });
+      };
+
+      const commitPlay = (play: PlayedCard): boolean => {
+        const s = get();
+        const next = applyPlay(slice(s), play, ctxOf(s));
+        if (!next) return false;
+        set({ ...next, targeting: null });
+        return true;
+      };
+
+      return {
+        ...initialData(),
+
+        newRun() {
+          const prev = get();
+          let uid = 0;
+          const deck = shuffle(STARTER_DECK.map((cardId) => ({ uid: `c${uid++}`, cardId })));
+          set({
+            ...initialData(),
+            bestRunScore: prev.bestRunScore,
+            muted: prev.muted,
+            tableNonce: prev.tableNonce,
+            uid,
+            deck,
+            chips: 4,
+            bossTwists: shuffle(BOSSES.map((b) => b.id)),
+            hasRun: true,
+          });
+          setupRack(0, 0, true);
+        },
+
+        quitToMenu() {
+          finishRun('MENU');
+        },
+
+        recoverAfterReload() {
+          const s = get();
+          if (!s.hasRun) {
+            if (s.phase !== 'MENU' && s.phase !== 'GAME_OVER' && s.phase !== 'VICTORY') set({ phase: 'MENU' });
+            return;
+          }
+          set({ targeting: null, hover: null, breakdown: null, previewCardId: null, inspectorOpen: false });
+          if (s.phase === 'SIMULATING' || s.phase === 'SCORING') {
+            // a shot was interrupted by the reload: settle the turn without its result
+            set({ discard: [...s.discard, ...s.played.map((p) => ({ uid: p.uid, cardId: p.cardId }))], played: [], tempOverrides: {} });
+            if (get().shotsLeft <= 0) finishRun('GAME_OVER');
+            else set(startTurn());
+          }
+        },
+
+        playCard(uid) {
+          const s = get();
+          if (s.phase !== 'AIMING') return false;
+          const card = s.hand.find((c) => c.uid === uid);
+          if (!card || uid === s.lockedCardUid) return false;
+          const def = CARD_BY_ID[card.cardId];
+          if (s.chalk < def.cost) return false;
+          if (def.targeting) {
+            set({ targeting: { uid, cardId: def.id, kind: def.targeting.kind, picks: [], min: def.targeting.min, max: def.targeting.max } });
+            return true;
+          }
+          return commitPlay({ uid, cardId: def.id });
+        },
+
+        unplayCard(uid) {
+          const s = get();
+          if (s.phase !== 'AIMING' || !s.turnSnapshot) return;
+          const rest = s.played.filter((p) => p.uid !== uid);
+          set({ ...replayPlays(s.turnSnapshot, rest, ctxOf(s)), targeting: null });
+        },
+
+        clearPlayed() {
+          const s = get();
+          if (s.phase !== 'AIMING' || !s.turnSnapshot) return;
+          set({ ...s.turnSnapshot, played: [], targeting: null });
+        },
+
+        pickTarget(ballId) {
+          const s = get();
+          const t = s.targeting;
+          if (!t || t.kind !== 'balls') return false;
+          const ball = s.runBalls.find((b) => b.id === ballId);
+          // Mirror Ball: the source may be any other ball on the table
+          const ok = t.cardId === 'mirror_ball' ? !!ball && s.tableIds.includes(ballId) && !t.picks.includes(ballId) : canTarget(t.cardId, ball, t.picks, s.tableIds);
+          if (!ok) return false;
+          const picks = [...t.picks, ballId];
+          if (picks.length >= t.max) return commitPlay({ uid: t.uid, cardId: t.cardId, targets: picks });
+          set({ targeting: { ...t, picks } });
+          return true;
+        },
+
+        confirmTargeting() {
+          const t = get().targeting;
+          if (!t || t.kind !== 'balls' || t.picks.length < t.min) return false;
+          return commitPlay({ uid: t.uid, cardId: t.cardId, targets: t.picks });
+        },
+
+        chooseWash(suit) {
+          const t = get().targeting;
+          if (!t || t.kind !== 'choice') return false;
+          return commitPlay({ uid: t.uid, cardId: t.cardId, choice: suit });
+        },
+
+        choosePocket(pocketId) {
+          const t = get().targeting;
+          if (!t || t.kind !== 'pocket') return false;
+          if (pocketId !== null && get().sealedPockets.includes(pocketId)) return false;
+          return commitPlay({ uid: t.uid, cardId: t.cardId, pocketId });
+        },
+
+        cancelTargeting() {
+          set({ targeting: null });
+        },
+
+        fireShot(aimedPocket) {
+          const s = get();
+          const mp = s.played.find((p) => p.cardId === 'magnetic_pocket');
+          const pocket = mp ? (mp.pocketId ?? aimedPocket) : null;
+          const mods = deriveShotMods(
+            s.played.map((p) => p.cardId),
+            s.relics,
+            s.activeBoss,
+            pocket,
+          );
+          set({ phase: 'SIMULATING', shotsLeft: s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
+          return mods;
+        },
+
+        resolveShot(t, tableIds) {
+          const s = get();
+          const washIds = Object.keys(s.tempOverrides).map(Number);
+          const transformedIds = [...new Set([...s.played.filter((p) => CARD_BY_ID[p.cardId]?.archetype === 'transform').flatMap((p) => p.targets ?? []), ...washIds])];
+          const result = scoreShot({
+            pots: t.pots,
+            totalCushionHits: t.totalCushionHits,
+            totalCollisions: t.totalCollisions,
+            scratch: t.scratch,
+            earlyEightPotted: t.earlyEightPotted,
+            played: s.played.map((p) => p.cardId),
+            relics: s.relics,
+            streak: s.rackRunStreak,
+            glassPolishUsed: s.glassPolishUsed,
+            transformedIds,
+          });
+
+          let shotsLeft = s.shotsLeft;
+          if (result.mulliganed) shotsLeft += 1;
+          if (result.early8Bust) shotsLeft = Math.max(0, shotsLeft - 1);
+
+          const respotIds = result.early8Bust ? t.pots.filter((p) => p.earlyEight).map((p) => p.id) : [];
+          const remaining = [...tableIds, ...respotIds];
+
+          // Glass wear
+          const shatterIds: number[] = [];
+          const potted = new Set(t.pots.map((p) => p.id));
+          const runBalls = s.runBalls.map((b) => {
+            if (b.modifier !== 'glass' || potted.has(b.id) || !remaining.includes(b.id)) return b;
+            const struck = t.struckCount[b.id] ?? 0;
+            if (struck === 0) return b;
+            const glassHits = b.glassHits + 1;
+            if (struck >= 2 || glassHits >= 2) {
+              shatterIds.push(b.id);
+              return { ...b, glassHits, shatteredInVenue: true };
+            }
+            return { ...b, glassHits };
+          });
+
+          const nothing = t.pots.length === 0;
+          set({
+            phase: 'SCORING',
+            breakdown: result,
+            breakdownShown: 0,
+            currentScore: s.currentScore + result.total,
+            runScore: s.runScore + result.total,
+            chips: s.chips + result.chips,
+            rackChipsEarned: s.rackChipsEarned + result.chips,
+            rackRunStreak: result.nextStreak,
+            glassPolishUsed: result.glassPolishUsed,
+            bonusChalkNext: s.bonusChalkNext + result.bonusChalkNext,
+            pendingLock: s.activeBoss === 'tax_collector' && result.lockNextCard,
+            lastShotHadEight: t.pots.some((p) => p.suit === 'eight') && !result.early8Bust,
+            ballInHand: t.scratch,
+            shotsLeft,
+            runBalls,
+            tableIds: remaining.filter((id) => !shatterIds.includes(id)),
+          });
+          return {
+            result,
+            respotIds,
+            shatterIds,
+            ballInHand: t.scratch,
+            phantomSwap: s.activeBoss === 'phantom_8' && (t.scratch || nothing),
+          };
+        },
+
+        endScoring(tableIds) {
+          const s = get();
+          const discard = [...s.discard, ...s.played.map((p) => ({ uid: p.uid, cardId: p.cardId }))];
+          set({ tempOverrides: {}, played: [], discard, tableIds, breakdown: null });
+          let score = s.currentScore;
+          let runScore = s.runScore;
+          let clearBonus = 0;
+          const tableEmpty = tableIds.length === 0;
+          if (tableEmpty && score < s.targetScore) {
+            clearBonus = TABLE_CLEAR_BONUS * globalRack(s);
+            score += clearBonus;
+            runScore += clearBonus;
+          }
+          set({ currentScore: score, runScore, lastClearBonus: clearBonus });
+
+          if (score >= s.targetScore) {
+            const shots = RACK_CHIPS_PER_SHOT * s.shotsLeft;
+            const eightBonus = s.lastShotHadEight ? RACK_CHIPS_BASE + shots + s.rackChipsEarned : 0;
+            const payout: RackPayout = { base: RACK_CHIPS_BASE, shots, shotsLeft: s.shotsLeft, earnedDuringRack: s.rackChipsEarned, eightBonus, total: RACK_CHIPS_BASE + shots + eightBonus };
+            set({ chips: get().chips + payout.total, payout, bestRunScore: Math.max(s.bestRunScore, runScore) });
+            const lastVenue = s.venueIndex === VENUES.length - 1;
+            const lastRack = s.rackIndex === RACKS_PER_VENUE - 1;
+            if (lastVenue && lastRack) finishRun('VICTORY');
+            else if (lastRack) set({ phase: 'VENUE_CLEAR' });
+            else set({ phase: 'SHOP', shop: makeShop(s.relics) });
+            return { clearBonus, won: true, respawn: false };
+          }
+          if (s.shotsLeft <= 0) {
+            finishRun('GAME_OVER');
+            return { clearBonus, won: false, respawn: false };
+          }
+          if (tableEmpty) {
+            const ids = s.runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id);
+            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn' });
+          }
+          set(startTurn());
+          return { clearBonus, won: false, respawn: tableEmpty };
+        },
+
+        continueFromVenue() {
+          set({ phase: 'SHOP', shop: makeShop(get().relics) });
+        },
+
+        leaveShop() {
+          const s = get();
+          const nextRack = s.rackIndex + 1;
+          if (nextRack >= RACKS_PER_VENUE) setupRack(s.venueIndex + 1, 0, true);
+          else setupRack(s.venueIndex, nextRack, false);
+        },
+
+        buyCard(i) {
+          const s = get();
+          const offer = s.shop?.cards[i];
+          if (!s.shop || !offer || offer.sold || s.chips < offer.price) return;
+          const cards = s.shop.cards.map((c, k) => (k === i ? { ...c, sold: true } : c));
+          set({ chips: s.chips - offer.price, deck: [...s.deck, { uid: `c${s.uid}`, cardId: offer.cardId }], uid: s.uid + 1, shop: { ...s.shop, cards } });
+        },
+
+        buyRelic(i) {
+          const s = get();
+          const offer = s.shop?.relics[i];
+          if (!s.shop || !offer || offer.sold || s.chips < offer.price || s.relics.length >= MAX_RELICS) return;
+          const relics = s.shop.relics.map((r, k) => (k === i ? { ...r, sold: true } : r));
+          set({ chips: s.chips - offer.price, relics: [...s.relics, offer.relicId], shop: { ...s.shop, relics } });
+        },
+
+        buyModifier(ballId) {
+          const s = get();
+          const m = s.shop?.modifier;
+          if (!s.shop || !m || m.sold || s.chips < m.price) return;
+          set({
+            chips: s.chips - m.price,
+            runBalls: s.runBalls.map((b) => (b.id === ballId ? { ...b, modifier: m.modifier as Modifier, glassHits: 0 } : b)),
+            shop: { ...s.shop, modifier: { ...m, sold: true } },
+          });
+        },
+
+        repaint(ballId, op) {
+          const s = get();
+          if (!s.shop || s.shop.repaintUsed || s.chips < PRICES.repaint) return;
+          const ball = s.runBalls.find((b) => b.id === ballId);
+          if (!ball) return;
+          let next = { number: ball.number, suit: ball.suit };
+          if (op === 'flip') {
+            if (ball.suit === 'eight') return;
+            next = suitFlip(ball);
+          } else {
+            const n = shiftSkipEight(ball.number, op === 'up' ? 3 : -3);
+            if (n === ball.number) return;
+            next = { number: n, suit: suitForNumber(n) };
+          }
+          set({ chips: s.chips - PRICES.repaint, runBalls: s.runBalls.map((b) => (b.id === ballId ? { ...b, ...next } : b)), shop: { ...s.shop, repaintUsed: true } });
+        },
+
+        removeCard(uid) {
+          const s = get();
+          if (!s.shop || s.shop.removalUsed || s.chips < PRICES.removal) return;
+          if (s.deck.length + s.hand.length + s.discard.length <= 5) return;
+          set({
+            chips: s.chips - PRICES.removal,
+            deck: s.deck.filter((c) => c.uid !== uid),
+            hand: s.hand.filter((c) => c.uid !== uid),
+            discard: s.discard.filter((c) => c.uid !== uid),
+            shop: { ...s.shop, removalUsed: true },
+          });
+        },
+
+        reroll() {
+          const s = get();
+          if (!s.shop) return;
+          const cost = PRICES.reroll + s.shop.rerolls;
+          if (s.chips < cost) return;
+          const fresh = makeShop(s.relics);
+          set({ chips: s.chips - cost, shop: { ...fresh, repaintUsed: s.shop.repaintUsed, removalUsed: s.shop.removalUsed, rerolls: s.shop.rerolls + 1 } });
+        },
+
+        sellRelic(slot) {
+          const s = get();
+          if (s.phase !== 'SHOP') return;
+          const id = s.relics[slot];
+          if (!id) return;
+          set({ chips: s.chips + Math.floor((RELIC_BY_ID[id]?.price ?? 0) / 2), relics: s.relics.filter((_, i) => i !== slot) });
+        },
+
+        setTableIds(ids) {
+          set({ tableIds: ids });
+        },
+        setHover(h) {
+          const cur = get().hover;
+          if (cur?.ballId === h?.ballId && (cur === null) === (h === null)) return;
+          set({ hover: h });
+        },
+        setPreviewCard(id) {
+          if (get().previewCardId !== id) set({ previewCardId: id });
+        },
+        setSpin(spin) {
+          set({ spin });
+        },
+        setBallInHand(v) {
+          set({ ballInHand: v });
+        },
+        setBreakdownShown(n) {
+          set({ breakdownShown: n });
+        },
+        setFlashRelic(i) {
+          set({ flashRelic: i });
+        },
+        toggleMute() {
+          set({ muted: !get().muted });
+        },
+        toggleInspector(v) {
+          set({ inspectorOpen: v ?? !get().inspectorOpen });
+        },
+      };
+    },
+    {
+      name: 'chalked.v1',
+      version: 1,
+      storage: createJSONStorage(() => safeStorage),
+      partialize: (s) => {
+        const { targeting: _t, hover: _h, previewCardId: _p, breakdown: _b, breakdownShown: _bs, flashRelic: _f, inspectorOpen: _i, ...rest } = s;
+        return Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v !== 'function')) as Partial<GameStore>;
+      },
+    },
+  ),
+);
+
+// ── Selectors / derived helpers ─────────────────────────────────────
+
+export function effectiveOf(s: Pick<Data, 'runBalls' | 'tempOverrides'>, id: number) {
+  const b = s.runBalls.find((r) => r.id === id);
+  if (!b) return null;
+  const eff = effectiveIdent(b, s.tempOverrides);
+  return { ball: b, eff, mutated: isMutated(b, eff) };
+}
+
+export function bridgeActive(s: Pick<Data, 'played'>) {
+  return s.played.some((p) => p.cardId === 'bridge_shot');
+}

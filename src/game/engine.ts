@@ -1,0 +1,966 @@
+import { useGameStore, effectiveOf, bridgeActive, canTarget } from '../store/gameStore';
+import { sfx, unlockAudio } from './audio';
+import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
+import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg } from './physics';
+import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawShadow, paintStaticTable, paintVignette, type View } from './render';
+import { nextTargetNumbers } from './scoring';
+import type { LineItem, Phase } from './types';
+
+interface Particle {
+  kind: 'dust' | 'spark' | 'shard' | 'ring' | 'swirl';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  size: number;
+  color: string;
+  rot?: number;
+}
+
+interface Popup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  max: number;
+  size: number;
+}
+
+interface Mote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  a: number;
+  r: number;
+}
+
+interface ScoringSeq {
+  items: LineItem[];
+  i: number;
+  timer: number;
+  streakStep: number;
+  done: boolean;
+  hold: number;
+}
+
+const TABLE_KEY = 'chalked.table';
+const MAX_PULL = 42; // cm of drag for full power
+const DEADZONE = 0.05;
+
+const store = () => useGameStore.getState();
+
+export let engine: GameEngine | null = null;
+
+export class GameEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private staticLayer = document.createElement('canvas');
+  private view: View = { scale: 1, ox: 0, oy: 0, w: 1, h: 1 };
+  private dpr = 1;
+  world = new PhysicsWorld();
+  private particles: Particle[] = [];
+  private popups: Popup[] = [];
+  private motes: Mote[] = [];
+  private raf = 0;
+  private last = 0;
+  private acc = 0;
+  private time = 0;
+  private shake = 0;
+  private hitstop = 0;
+  private aim = { dirX: 1, dirY: 0, dragging: false, pressX: 0, pressY: 0, baseAngle: Math.PI, power: 0 };
+  private pointer = { x: HEAD_SPOT.x, y: HEAD_SPOT.y, inside: false };
+  private strike = 0; // cue-stick follow-through animation
+  private strikeDir = { x: 1, y: 0 };
+  private seq: ScoringSeq | null = null;
+  private appearance = new Map<number, string>();
+  private demoWait = 0;
+  private demoShots = 0;
+  private unsubs: (() => void)[] = [];
+  private ro: ResizeObserver;
+  private pred: AimPrediction | null = null;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    engine = this;
+    for (let i = 0; i < 28; i++) this.motes.push(this.newMote(true));
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(canvas.parentElement ?? canvas);
+    this.resize();
+
+    canvas.addEventListener('pointerdown', this.onDown);
+    canvas.addEventListener('pointermove', this.onMove);
+    canvas.addEventListener('pointerleave', this.onLeave);
+    window.addEventListener('pointerup', this.onUp);
+    canvas.addEventListener('contextmenu', this.onContext);
+    window.addEventListener('keydown', this.onKey);
+
+    this.unsubs.push(
+      useGameStore.subscribe((s, prev) => {
+        if (s.tableNonce !== prev.tableNonce) this.loadTable(s.tableLoadKind);
+        if (s.phase !== prev.phase) this.onPhase(s.phase, prev.phase);
+        if (s.runBalls !== prev.runBalls || s.tempOverrides !== prev.tempOverrides) this.diffAppearance();
+        if (s.sealedPockets !== prev.sealedPockets) this.world.sealed = new Set(s.sealedPockets);
+      }),
+    );
+
+    this.boot();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    this.canvas.removeEventListener('pointerdown', this.onDown);
+    this.canvas.removeEventListener('pointermove', this.onMove);
+    this.canvas.removeEventListener('pointerleave', this.onLeave);
+    window.removeEventListener('pointerup', this.onUp);
+    this.canvas.removeEventListener('contextmenu', this.onContext);
+    window.removeEventListener('keydown', this.onKey);
+    this.unsubs.forEach((u) => u());
+    if (engine === this) engine = null;
+  }
+
+  // ── Setup ─────────────────────────────────────────────────────────
+  private boot() {
+    const s = store();
+    s.recoverAfterReload();
+    const st = store();
+    if (st.hasRun && st.phase !== 'MENU') {
+      if (!this.restoreTable(st.tableNonce)) this.loadTable('rack');
+      this.world.sealed = new Set(st.sealedPockets);
+    } else {
+      this.demoRack();
+    }
+  }
+
+  private resize() {
+    const box = (this.canvas.parentElement ?? this.canvas).getBoundingClientRect();
+    const w = Math.max(200, box.width);
+    const h = Math.max(120, box.height);
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(w * this.dpr);
+    this.canvas.height = Math.round(h * this.dpr);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
+    const fullW = TABLE_W + RAIL * 2;
+    const fullH = TABLE_H + RAIL * 2;
+    const scale = Math.min((w - 16) / fullW, (h - 16) / fullH);
+    this.view = { scale, w, h, ox: (w - TABLE_W * scale) / 2, oy: (h - TABLE_H * scale) / 2 };
+    this.staticLayer.width = this.canvas.width;
+    this.staticLayer.height = this.canvas.height;
+    const sctx = this.staticLayer.getContext('2d')!;
+    sctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    paintStaticTable(sctx, this.view);
+  }
+
+  private toScreen(x: number, y: number) {
+    return { x: this.view.ox + x * this.view.scale, y: this.view.oy + y * this.view.scale };
+  }
+
+  private toTable(e: PointerEvent | MouseEvent) {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left - this.view.ox) / this.view.scale, y: (e.clientY - r.top - this.view.oy) / this.view.scale };
+  }
+
+  // ── Table state ───────────────────────────────────────────────────
+  private infoFor = (id: number) => {
+    const r = effectiveOf(store(), id);
+    if (!r) return { number: 0, suit: 'solid' as const, modifier: null, isMutated: false };
+    return { number: r.eff.number, suit: r.eff.suit, modifier: r.ball.modifier, isMutated: r.mutated };
+  };
+
+  loadTable(kind: 'rack' | 'respawn') {
+    const s = store();
+    const balls = s.runBalls.filter((b) => !b.shatteredInVenue);
+    const layout = layoutRack(balls.map((b) => ({ id: b.id, suit: b.suit })));
+    const oldCue = this.world.cue();
+    const objs = balls.map((b) => {
+      const p = layout.get(b.id)!;
+      return makeBall(b.id, p.x, p.y, b.modifier);
+    });
+    let cue = makeBall(0, HEAD_SPOT.x, HEAD_SPOT.y);
+    if (kind === 'respawn' && oldCue?.onTable && objs.every((o) => Math.hypot(o.x - oldCue.x, o.y - oldCue.y) > BALL_R * 2.2)) cue = makeBall(0, oldCue.x, oldCue.y);
+    this.world.balls = [cue, ...objs];
+    this.world.sealed = new Set(s.sealedPockets);
+    this.world.mods = defaultMods();
+    this.world.events = [];
+    this.snapshotAppearance();
+    store().setTableIds(objs.map((b) => b.id));
+    if (kind === 'respawn') {
+      this.popup(TABLE_W * 0.75, TABLE_H * 0.5 - 18, 'FRESH RACK', CHALK_BLUE, 26);
+      for (const o of objs) this.dust(o.x, o.y, 3, 'rgba(200,225,245,0.5)');
+    }
+    this.saveTable();
+  }
+
+  private demoRack() {
+    const balls = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, suit: (i + 1 === 8 ? 'eight' : i < 7 ? 'solid' : 'stripe') as 'eight' | 'solid' | 'stripe' }));
+    const layout = layoutRack(balls);
+    this.world.balls = [makeBall(0, HEAD_SPOT.x, HEAD_SPOT.y), ...balls.map((b) => makeBall(b.id, layout.get(b.id)!.x, layout.get(b.id)!.y))];
+    this.world.sealed = new Set();
+    this.demoShots = 0;
+    this.demoWait = 1.2;
+  }
+
+  private saveTable() {
+    try {
+      localStorage.setItem(TABLE_KEY, JSON.stringify({ nonce: store().tableNonce, balls: this.world.balls.filter((b) => b.onTable).map((b) => ({ id: b.id, x: b.x, y: b.y })) }));
+    } catch {
+      /* storage full or unavailable: table positions are a convenience only */
+    }
+  }
+
+  private restoreTable(nonce: number): boolean {
+    try {
+      const raw = localStorage.getItem(TABLE_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw) as { nonce: number; balls: { id: number; x: number; y: number }[] };
+      if (data.nonce !== nonce || !Array.isArray(data.balls)) return false;
+      const s = store();
+      const mods = new Map(s.runBalls.map((b) => [b.id, b.modifier]));
+      this.world.balls = data.balls.map((b) => makeBall(b.id, b.x, b.y, b.id === 0 ? null : (mods.get(b.id) ?? null)));
+      if (!this.world.cue()) {
+        const spot = this.world.findClearSpot(HEAD_SPOT.x, HEAD_SPOT.y);
+        this.world.balls.unshift(makeBall(0, spot.x, spot.y));
+      }
+      this.snapshotAppearance();
+      store().setTableIds(this.world.objectBalls().map((b) => b.id));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private appearanceKey(id: number) {
+    const r = effectiveOf(store(), id);
+    return r ? `${r.eff.number}|${r.eff.suit}|${r.ball.modifier}` : '';
+  }
+
+  private snapshotAppearance() {
+    this.appearance.clear();
+    for (const b of this.world.balls) if (b.id !== 0) this.appearance.set(b.id, this.appearanceKey(b.id));
+  }
+
+  /** Paint-swirl + chime when a ball on the table changes identity (cards, undo). */
+  private diffAppearance() {
+    let changed = 0;
+    const s = store();
+    for (const b of this.world.balls) {
+      if (b.id === 0 || !b.onTable) continue;
+      const key = this.appearanceKey(b.id);
+      const prev = this.appearance.get(b.id);
+      if (prev !== undefined && prev !== key && s.phase === 'AIMING') {
+        changed++;
+        this.paintSwirl(b.x, b.y);
+      }
+      this.appearance.set(b.id, key);
+      const rb = s.runBalls.find((r) => r.id === b.id);
+      if (rb) b.modifier = rb.modifier;
+    }
+    if (changed) sfx.transformChime();
+  }
+
+  private onPhase(phase: Phase, prev: Phase) {
+    if (phase === 'MENU') this.demoRack();
+    if (prev === 'MENU' && phase === 'AIMING' && !store().hasRun) this.demoRack();
+    if (phase === 'AIMING') this.aim.dragging = false;
+  }
+
+  // ── Loop ──────────────────────────────────────────────────────────
+  private frame = (now: number) => {
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 1 / 60;
+    this.last = now;
+    this.acc += dt;
+    const step = 1 / 60;
+    while (this.acc >= step) {
+      this.update(step);
+      this.acc -= step;
+    }
+    this.render();
+  };
+
+  private update(dt: number) {
+    this.time += dt;
+    const phase = store().phase;
+    if (this.hitstop > 0) {
+      this.hitstop--;
+    } else if (phase === 'SIMULATING' || phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') {
+      this.world.tick();
+      this.handleEvents(phase === 'SIMULATING');
+      if (phase === 'SIMULATING' && this.world.isSettled()) this.onSettled();
+    }
+    if (phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') this.updateDemo(dt);
+    if (this.seq) this.updateScoring(dt);
+
+    this.strike = Math.max(0, this.strike - dt * 3);
+    this.shake *= 0.86;
+    if (this.shake < 0.2) this.shake = 0;
+    for (const p of this.particles) {
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      const drag = p.kind === 'spark' ? 0.9 : 0.94;
+      p.vx *= drag;
+      p.vy *= drag;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+    for (const p of this.popups) {
+      p.life -= dt;
+      p.y -= dt * 9;
+    }
+    this.popups = this.popups.filter((p) => p.life > 0);
+    for (const m of this.motes) {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.x < -RAIL || m.x > TABLE_W + RAIL || m.y < -RAIL || m.y > TABLE_H + RAIL) Object.assign(m, this.newMote(false));
+    }
+  }
+
+  private updateDemo(dt: number) {
+    if (!this.world.isSettled()) return;
+    this.demoWait -= dt;
+    if (this.demoWait > 0) return;
+    const objs = this.world.objectBalls();
+    const cue = this.world.cue();
+    if (!cue?.onTable || objs.length < 4 || this.demoShots > 7) {
+      this.demoRack();
+      return;
+    }
+    const target = objs[Math.floor(Math.random() * objs.length)];
+    const first = this.demoShots === 0;
+    const tx = first ? objs.reduce((a, b) => (a.x < b.x ? a : b)).x : target.x;
+    const ty = first ? TABLE_H / 2 + (Math.random() - 0.5) * 2 : target.y;
+    this.world.beginShot(tx - cue.x, ty - cue.y, first ? 0.95 : 0.45 + Math.random() * 0.35, { x: 0, y: (Math.random() - 0.5) * 0.6 }, defaultMods(), () => ({ number: 1, suit: 'solid', modifier: null, isMutated: false }));
+    this.demoShots++;
+    this.demoWait = 1.6;
+  }
+
+  private handleEvents(audible: boolean) {
+    const ev = this.world.events;
+    this.world.events = [];
+    for (const e of ev) this.onEvent(e, audible);
+  }
+
+  private onEvent(e: PhysicsEvent, audible: boolean) {
+    switch (e.type) {
+      case 'clack':
+        if (audible) sfx.clack(e.speed);
+        if (e.speed > 220) this.dust(e.x, e.y, 2, 'rgba(225,235,245,0.4)');
+        break;
+      case 'cushion':
+        if (audible) sfx.rail(e.speed);
+        break;
+      case 'bumper':
+        if (audible) sfx.rail(e.speed * 1.3);
+        this.sparks(e.x, e.y, 5, '#f3d48a');
+        break;
+      case 'pot':
+        if (audible) sfx.pocket();
+        this.dust(e.x, e.y, 6, 'rgba(160,200,230,0.45)');
+        break;
+      case 'volatile':
+        if (audible) sfx.volatileBoom();
+        this.shake = Math.max(this.shake, 9);
+        this.hitstop = 3;
+        this.sparks(e.x, e.y, 26, '#ff7a3c');
+        this.particles.push({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, life: 0.45, max: 0.45, size: 36, color: '#ff8a4a' });
+        break;
+    }
+  }
+
+  // ── Shot lifecycle ────────────────────────────────────────────────
+  private shoot(power: number) {
+    const s = store();
+    const cue = this.world.cue();
+    if (!cue || s.phase !== 'AIMING') return;
+    const pred = this.prediction();
+    const mods = s.fireShot(aimedPocket(this.world, pred));
+    this.world.sealed = new Set(s.sealedPockets);
+    this.world.beginShot(this.aim.dirX, this.aim.dirY, power, s.spin, mods, this.infoFor);
+    this.snapshotAppearance();
+    sfx.cueCrack(power);
+    sfx.chalkBrush();
+    this.strike = 1;
+    this.strikeDir = { x: this.aim.dirX, y: this.aim.dirY };
+    this.dust(cue.x - this.aim.dirX * BALL_R * 1.4, cue.y - this.aim.dirY * BALL_R * 1.4, 7, 'rgba(120,170,215,0.6)');
+    if (power * mods.powerMultiplier > 0.8) {
+      this.hitstop = 3;
+      this.shake = 5 * power;
+    }
+  }
+
+  private onSettled() {
+    const tele = this.world.telemetry;
+    const tableIds = this.world.objectBalls().map((b) => b.id);
+    const res = store().resolveShot(tele, tableIds);
+
+    for (const id of res.respotIds) {
+      const b = this.world.balls.find((q) => q.id === id);
+      if (!b) continue;
+      const spot = this.world.findClearSpot();
+      Object.assign(b, { x: spot.x, y: spot.y, vx: 0, vy: 0, onTable: true });
+      this.popup(spot.x, spot.y - 8, 'RE-SPOT 8', '#ff8f6a', 18);
+    }
+    for (const id of res.shatterIds) {
+      const b = this.world.balls.find((q) => q.id === id);
+      if (!b) continue;
+      b.onTable = false;
+      sfx.glassShatter();
+      this.shake = Math.max(this.shake, 4);
+      for (let k = 0; k < 22; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = 20 + Math.random() * 60;
+        this.particles.push({ kind: 'shard', x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, max: 0.7, size: 1 + Math.random() * 1.6, color: '#d9f1ff', rot: a });
+      }
+      this.popup(b.x, b.y - 6, 'SHATTERED', '#bfe6ff', 18);
+    }
+    if (tele.scratch) {
+      const cue = this.world.cue();
+      if (cue) {
+        const spot = this.world.findClearSpot(HEAD_SPOT.x, HEAD_SPOT.y, 0);
+        Object.assign(cue, { x: spot.x, y: spot.y, vx: 0, vy: 0, onTable: true });
+      }
+    }
+    if (res.phantomSwap) this.phantomSwap();
+    store().setTableIds(this.world.objectBalls().map((b) => b.id));
+    this.saveTable();
+
+    const items = res.result.items;
+    this.seq = { items, i: 0, timer: 0.15, streakStep: 0, done: false, hold: 0 };
+    if (res.result.busted) sfx.bust();
+  }
+
+  private phantomSwap() {
+    const eights = this.world.objectBalls().filter((b) => this.infoFor(b.id).suit === 'eight');
+    const others = this.world.objectBalls().filter((b) => this.infoFor(b.id).suit !== 'eight');
+    if (!eights.length || !others.length) return;
+    const a = eights[Math.floor(Math.random() * eights.length)];
+    const b = others[Math.floor(Math.random() * others.length)];
+    [a.x, b.x] = [b.x, a.x];
+    [a.y, b.y] = [b.y, a.y];
+    for (const q of [a, b]) {
+      this.particles.push({ kind: 'ring', x: q.x, y: q.y, vx: 0, vy: 0, life: 0.6, max: 0.6, size: 10, color: '#9d7bff' });
+      this.dust(q.x, q.y, 5, 'rgba(160,130,255,0.45)');
+    }
+    this.popup(a.x, a.y - 7, 'PHANTOM 8', '#b9a2ff', 18);
+  }
+
+  private updateScoring(dt: number) {
+    const q = this.seq!;
+    if (q.done) {
+      q.hold -= dt;
+      if (q.hold <= 0) {
+        this.seq = null;
+        store().setFlashRelic(null);
+        const out = store().endScoring(this.world.objectBalls().map((b) => b.id));
+        if (out.clearBonus) {
+          this.popup(TABLE_W / 2, TABLE_H / 2, `TABLE CLEAR +${out.clearBonus}`, AMBER, 30);
+          sfx.comboChime(6);
+        }
+        if (out.won) sfx.win();
+        this.saveTable();
+      }
+      return;
+    }
+    q.timer -= dt;
+    if (q.timer > 0) return;
+    const it = q.items[q.i];
+    if (!it) {
+      q.done = true;
+      q.hold = 0.9;
+      return;
+    }
+    q.i++;
+    store().setBreakdownShown(q.i);
+    q.timer = Math.max(0.08, 0.2 - q.items.length * 0.006);
+    if (it.relicSlot !== undefined) store().setFlashRelic(it.relicSlot);
+    const px = it.x ?? TABLE_W / 2;
+    const py = it.y ?? TABLE_H / 2;
+    const inset = (v: number, max: number) => Math.min(max - 10, Math.max(10, v));
+    const x = inset(px, TABLE_W) + (q.i % 2 ? 9 : -9);
+    const y = inset(py, TABLE_H) - (q.i % 4) * 6;
+    if (it.label.startsWith('RUN ×')) {
+      q.streakStep++;
+      sfx.comboChime(q.streakStep + 1);
+      this.popup(x, y, `${it.label}!`, AMBER, 26);
+      this.sparks(x, y + 4, 18, AMBER);
+      return;
+    }
+    if (it.kind === 'bust') {
+      this.popup(TABLE_W / 2, TABLE_H / 2, it.label.split(' — ')[0], '#ff6b57', 34);
+      this.shake = Math.max(this.shake, 4);
+      return;
+    }
+    sfx.tally(q.i);
+    const text = it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${+it.value.toFixed(1)}×` : it.kind === 'chips' ? `+$${it.value}` : it.kind === 'info' ? it.label : `+${it.value}`;
+    const color = it.kind === 'mult' ? '#ff8f6a' : it.kind === 'chips' ? '#e8c35a' : it.source === 'card' ? '#7fd8ff' : '#f1e8d4';
+    this.popup(x + (it.kind === 'mult' ? 6 : 0), y, text, color, it.kind === 'base' ? 22 : 17);
+  }
+
+  // ── FX helpers ────────────────────────────────────────────────────
+  popup(x: number, y: number, text: string, color: string, size: number) {
+    this.popups.push({ x, y, text, color, size, life: 1.3, max: 1.3 });
+  }
+
+  private dust(x: number, y: number, n: number, color: string) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 4 + Math.random() * 14;
+      this.particles.push({ kind: 'dust', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.5, max: 1.1, size: 1.5 + Math.random() * 2.5, color });
+    }
+  }
+
+  private sparks(x: number, y: number, n: number, color: string) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 30 + Math.random() * 80;
+      this.particles.push({ kind: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35 + Math.random() * 0.35, max: 0.7, size: 1 + Math.random(), color });
+    }
+  }
+
+  private paintSwirl(x: number, y: number) {
+    this.particles.push({ kind: 'ring', x, y, vx: 0, vy: 0, life: 0.55, max: 0.55, size: 9, color: '#3fc1b0' });
+    for (let k = 0; k < 10; k++) {
+      this.particles.push({ kind: 'swirl', x, y, vx: 0, vy: 0, life: 0.7, max: 0.7, size: 1.2, color: k % 2 ? '#3fc1b0' : '#a78bfa', rot: (k / 10) * Math.PI * 2 });
+    }
+    this.dust(x, y, 5, 'rgba(200,230,245,0.5)');
+  }
+
+  /** Chalk puff off the cue tip when a card is played. */
+  cardPuff() {
+    const cue = this.world.cue();
+    if (!cue) return;
+    this.dust(cue.x - this.aim.dirX * BALL_R * 1.6, cue.y - this.aim.dirY * BALL_R * 1.6, 9, 'rgba(120,170,215,0.6)');
+  }
+
+  private newMote(anywhere: boolean): Mote {
+    return {
+      x: Math.random() * TABLE_W,
+      y: anywhere ? Math.random() * TABLE_H : -RAIL + Math.random() * 4,
+      vx: (Math.random() - 0.5) * 1.2,
+      vy: 0.4 + Math.random() * 1.1,
+      a: 0.08 + Math.random() * 0.16,
+      r: 0.3 + Math.random() * 0.6,
+    };
+  }
+
+  // ── Input ─────────────────────────────────────────────────────────
+  private canAim() {
+    const s = store();
+    return s.phase === 'AIMING' && !s.targeting && !s.ballInHand && !this.seq;
+  }
+
+  private onDown = (e: PointerEvent) => {
+    unlockAudio();
+    const s = store();
+    if (s.phase !== 'AIMING') return;
+    if (e.button === 2) return;
+    const p = this.toTable(e);
+    if (s.targeting) {
+      if (s.targeting.kind === 'balls') {
+        const hit = hitTestBall(this.world.objectBalls(), p.x, p.y);
+        if (hit && s.pickTarget(hit.id)) {
+          sfx.chalkBrush();
+          this.cardPuff();
+        }
+      } else if (s.targeting.kind === 'pocket') {
+        const pk = POCKETS.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 14);
+        if (pk && s.choosePocket(pk.id)) sfx.chalkBrush();
+      }
+      return;
+    }
+    if (s.ballInHand) {
+      if (this.world.isClear(p.x, p.y, 0)) {
+        const cue = this.world.cue();
+        if (cue) Object.assign(cue, { x: p.x, y: p.y, onTable: true });
+        s.setBallInHand(false);
+        this.saveTable();
+        sfx.feltThud();
+      }
+      return;
+    }
+    if (!this.canAim()) return;
+    this.updateAimDir(p);
+    this.aim.dragging = true;
+    this.aim.pressX = p.x;
+    this.aim.pressY = p.y;
+    this.aim.baseAngle = Math.atan2(this.aim.dirY, this.aim.dirX);
+    this.aim.power = 0;
+    store().setHover(null);
+    this.canvas.setPointerCapture?.(e.pointerId);
+  };
+
+  private onMove = (e: PointerEvent) => {
+    const p = this.toTable(e);
+    this.pointer = { x: p.x, y: p.y, inside: true };
+    const s = store();
+    if (this.aim.dragging) {
+      const ux = Math.cos(this.aim.baseAngle);
+      const uy = Math.sin(this.aim.baseAngle);
+      const ddx = this.aim.pressX - p.x;
+      const ddy = this.aim.pressY - p.y;
+      const along = ddx * ux + ddy * uy;
+      const perp = -ddx * uy + ddy * ux;
+      this.aim.power = Math.max(0, Math.min(1, along / MAX_PULL));
+      const a = this.aim.baseAngle + perp * 0.0035; // fine tune by sliding sideways
+      this.aim.dirX = Math.cos(a);
+      this.aim.dirY = Math.sin(a);
+      return;
+    }
+    if (this.canAim()) this.updateAimDir(p);
+    this.updateHover(p, s.phase);
+  };
+
+  private onLeave = () => {
+    this.pointer.inside = false;
+    store().setHover(null);
+  };
+
+  private onUp = (e: PointerEvent) => {
+    if (!this.aim.dragging || e.button === 2) return;
+    this.aim.dragging = false;
+    if (this.aim.power < DEADZONE) return; // released inside the deadzone: cancel
+    this.shoot(this.aim.power);
+    this.aim.power = 0;
+  };
+
+  private onContext = (e: MouseEvent) => {
+    e.preventDefault();
+    this.cancel();
+  };
+
+  private onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') this.cancel();
+  };
+
+  private cancel() {
+    const s = store();
+    if (this.aim.dragging) {
+      this.aim.dragging = false;
+      this.aim.power = 0;
+      return;
+    }
+    if (s.targeting) s.cancelTargeting();
+  }
+
+  private updateAimDir(p: { x: number; y: number }) {
+    const cue = this.world.cue();
+    if (!cue) return;
+    const dx = p.x - cue.x;
+    const dy = p.y - cue.y;
+    const l = Math.hypot(dx, dy);
+    if (l < 0.5) return;
+    this.aim.dirX = dx / l;
+    this.aim.dirY = dy / l;
+  }
+
+  private updateHover(p: { x: number; y: number }, phase: Phase) {
+    const s = store();
+    if (phase !== 'AIMING' || this.aim.dragging || s.ballInHand) {
+      s.setHover(null);
+      return;
+    }
+    const hit = hitTestBall(this.world.balls, p.x, p.y);
+    if (!hit) {
+      s.setHover(null);
+      return;
+    }
+    const sp = this.toScreen(hit.x, hit.y);
+    s.setHover({ ballId: hit.id, x: sp.x, y: sp.y, r: BALL_R * this.view.scale });
+  }
+
+  // ── Render ────────────────────────────────────────────────────────
+  private prediction(): AimPrediction {
+    const s = store();
+    const ids = s.played.map((p) => p.cardId);
+    const laser = ids.includes('laser_sight') || s.previewCardId === 'laser_sight';
+    const ghost = ids.includes('ghost_ball') || s.previewCardId === 'ghost_ball';
+    this.pred = predictAim(this.world, this.aim.dirX, this.aim.dirY, { bounces: laser ? 2 : 0, detailed: laser, skipFirstBall: ghost });
+    return this.pred;
+  }
+
+  private render() {
+    const { ctx, view: v } = this;
+    const s = store();
+    const S = v.scale;
+    const t = this.time;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, v.w, v.h);
+    ctx.save();
+    if (this.shake > 0) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
+    const X = (x: number) => v.ox + x * S;
+    const Y = (y: number) => v.oy + y * S;
+    const r = BALL_R * S;
+
+    // sealed pockets
+    for (const pid of this.world.sealed) drawBumper(ctx, X(POCKETS[pid].x), Y(POCKETS[pid].y), S, t);
+
+    const aiming = s.phase === 'AIMING' && !this.seq;
+    const playedIds = s.played.map((p) => p.cardId);
+
+    // Magnetic pocket: chosen pocket glow, or highlight all while previewing/targeting
+    const mp = s.played.find((p) => p.cardId === 'magnetic_pocket');
+    const magShow = aiming && (mp || s.previewCardId === 'magnetic_pocket' || s.targeting?.kind === 'pocket');
+    if (magShow) {
+      const aimed = aimedPocket(this.world, this.pred ?? this.prediction());
+      for (const p of POCKETS) {
+        if (this.world.sealed.has(p.id)) continue;
+        const chosen = mp ? (mp.pocketId ?? aimed) === p.id : false;
+        const hover = s.targeting?.kind === 'pocket' && Math.hypot(this.pointer.x - p.x, this.pointer.y - p.y) < 14;
+        if (mp && !chosen) continue;
+        const pulse = 0.5 + Math.sin(t * 4) * 0.5;
+        ctx.strokeStyle = chosen || hover ? `rgba(75,142,194,${0.6 + pulse * 0.4})` : `rgba(75,142,194,${0.25 + pulse * 0.25})`;
+        ctx.lineWidth = chosen || hover ? 2.5 : 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.lineDashOffset = -t * 20;
+        ctx.beginPath();
+        ctx.arc(X(p.x), Y(p.y), 30 * S * (chosen ? 1 : 0.5), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (!mp && p.id === aimed) {
+          ctx.fillStyle = 'rgba(75,142,194,0.18)';
+          ctx.beginPath();
+          ctx.arc(X(p.x), Y(p.y), 15 * S * 0.5 + 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Run-streak halos
+    const nexts = s.phase === 'AIMING' || s.phase === 'MENU' ? nextTargetNumbers(s.rackRunStreak, bridgeActive(s)) : [];
+    if (aiming && nexts.length) {
+      for (const b of this.world.objectBalls()) {
+        const info = this.infoFor(b.id);
+        if (!nexts.includes(info.number)) continue;
+        const pulse = 0.5 + Math.sin(t * 3.4) * 0.5;
+        const g = ctx.createRadialGradient(X(b.x), Y(b.y), r * 0.8, X(b.x), Y(b.y), r * (2.3 + pulse * 0.5));
+        g.addColorStop(0, `rgba(230,162,60,${0.5 + pulse * 0.2})`);
+        g.addColorStop(1, 'rgba(230,162,60,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(X(b.x), Y(b.y), r * 2.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Targeting rings
+    const tg = s.targeting;
+    if (aiming && tg?.kind === 'balls') {
+      for (const b of this.world.objectBalls()) {
+        const rb = s.runBalls.find((q) => q.id === b.id);
+        const picked = tg.picks.includes(b.id);
+        const eligible = tg.cardId === 'mirror_ball' ? !picked : canTarget(tg.cardId, rb, tg.picks, s.tableIds);
+        if (!eligible && !picked) continue;
+        ctx.strokeStyle = picked ? '#3fc1b0' : `rgba(235,245,250,${0.55 + Math.sin(t * 5 + b.id) * 0.25})`;
+        ctx.lineWidth = picked ? 2.5 : 1.6;
+        ctx.setLineDash(picked ? [] : [3, 3]);
+        ctx.lineDashOffset = t * 12;
+        ctx.beginPath();
+        ctx.arc(X(b.x), Y(b.y), r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (picked && tg.cardId === 'mirror_ball') {
+          ctx.fillStyle = '#3fc1b0';
+          ctx.font = `700 ${Math.max(10, r)}px "Barlow Condensed", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText('TARGET', X(b.x), Y(b.y) - r - 9);
+        }
+      }
+    }
+
+    // Balls
+    for (const b of this.world.balls) if (b.onTable) drawShadow(ctx, X(b.x), Y(b.y), r);
+    const menu = s.phase === 'MENU' || !s.hasRun;
+    for (const b of this.world.balls) {
+      if (!b.onTable) continue;
+      if (b.id === 0) {
+        drawBall(ctx, X(b.x), Y(b.y), r, 0, null, null, false, b.roll, t);
+        continue;
+      }
+      if (menu) {
+        drawBall(ctx, X(b.x), Y(b.y), r, b.id, { number: b.id, suit: b.id === 8 ? 'eight' : b.id < 8 ? 'solid' : 'stripe' }, null, false, b.roll, t);
+        continue;
+      }
+      const info = effectiveOf(s, b.id);
+      drawBall(ctx, X(b.x), Y(b.y), r, b.id, info?.eff ?? null, info?.ball.modifier ?? null, info?.mutated ?? false, b.roll, t);
+    }
+
+    // Aim overlay + cue stick
+    const cue = this.world.cue();
+    if (aiming && cue?.onTable && !s.targeting && !s.ballInHand && s.hasRun) this.drawAim(cue.x, cue.y, playedIds);
+    if (this.strike > 0 && cue?.onTable) {
+      const pull = -2 * (1 - this.strike);
+      drawCueStick(ctx, X(cue.x), Y(cue.y), this.strikeDir.x, this.strikeDir.y, S, r, pull, this.strike, playedIds.includes('heavy_cue'));
+    }
+
+    // Ball in hand
+    if (aiming && s.ballInHand && this.pointer.inside) {
+      const ok = this.world.isClear(this.pointer.x, this.pointer.y, 0);
+      ctx.globalAlpha = 0.65;
+      drawBall(ctx, X(this.pointer.x), Y(this.pointer.y), r, 0, null, null, false, 0, t);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = ok ? 'rgba(235,245,250,0.8)' : 'rgba(255,90,70,0.9)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(X(this.pointer.x), Y(this.pointer.y), r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Particles
+    for (const p of this.particles) {
+      const k = Math.max(0, p.life / p.max);
+      const px = X(p.x);
+      const py = Y(p.y);
+      if (p.kind === 'dust') {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = k * 0.9;
+        ctx.beginPath();
+        ctx.arc(px, py, p.size * S * 0.5 * (1.6 - k * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'spark') {
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = k;
+        ctx.lineWidth = p.size;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - p.vx * 0.03 * S, py - p.vy * 0.03 * S);
+        ctx.stroke();
+      } else if (p.kind === 'shard') {
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = k;
+        ctx.lineWidth = 1;
+        const a = (p.rot ?? 0) + t * 8;
+        ctx.beginPath();
+        ctx.moveTo(px - Math.cos(a) * p.size * S, py - Math.sin(a) * p.size * S);
+        ctx.lineTo(px + Math.cos(a) * p.size * S, py + Math.sin(a) * p.size * S);
+        ctx.stroke();
+      } else if (p.kind === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = k;
+        ctx.lineWidth = 2.5 * k + 0.5;
+        ctx.beginPath();
+        ctx.arc(px, py, p.size * S * (1 - k * 0.7) + r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'swirl') {
+        const a = (p.rot ?? 0) + (1 - k) * 7;
+        const rad = r * (1.2 + (1 - k) * 2.2);
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = k;
+        ctx.beginPath();
+        ctx.arc(px + Math.cos(a) * rad, py + Math.sin(a) * rad, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Floating chalk-stencil popups
+    for (const p of this.popups) {
+      const k = p.life / p.max;
+      const scaleIn = Math.min(1, (1 - k) * 8);
+      ctx.globalAlpha = Math.min(1, k * 2);
+      ctx.font = `${Math.round(p.size * (0.7 + scaleIn * 0.3) * Math.min(1.25, S / 3.6))}px "Bebas Neue", Impact, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(10,8,6,0.85)';
+      ctx.strokeText(p.text, X(p.x), Y(p.y));
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, X(p.x), Y(p.y));
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // Lamp vignette and chalk motes (unshaken)
+    paintVignette(ctx, v);
+    for (const m of this.motes) {
+      ctx.fillStyle = `rgba(220,232,240,${m.a})`;
+      ctx.beginPath();
+      ctx.arc(X(m.x), Y(m.y), m.r * S * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawAim(cx: number, cy: number, playedIds: string[]) {
+    const { ctx, view: v } = this;
+    const s = store();
+    const S = v.scale;
+    const X = (x: number) => v.ox + x * S;
+    const Y = (y: number) => v.oy + y * S;
+    const r = BALL_R * S;
+    const pred = this.prediction();
+    const laser = playedIds.includes('laser_sight') || s.previewCardId === 'laser_sight';
+    const heavy = playedIds.includes('heavy_cue') || s.previewCardId === 'heavy_cue';
+    const line = (segs: Seg[], color: string, width: number, dash: number[]) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      for (const g of segs) {
+        ctx.moveTo(X(g.x1), Y(g.y1));
+        ctx.lineTo(X(g.x2), Y(g.y2));
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+
+    if (heavy) {
+      ctx.save();
+      ctx.shadowColor = AMBER;
+      ctx.shadowBlur = 10;
+      line(pred.cuePath, 'rgba(230,162,60,0.55)', 4, []);
+      ctx.restore();
+    }
+    line(pred.cuePath, laser ? 'rgba(120,190,240,0.85)' : 'rgba(240,236,225,0.55)', laser ? 1.6 : 1.2, laser ? [] : [5, 5]);
+    if (pred.ghost) {
+      ctx.strokeStyle = 'rgba(240,236,225,0.7)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(X(pred.ghost.x), Y(pred.ghost.y), r, 0, Math.PI * 2);
+      ctx.stroke();
+      line(pred.targetPath, laser ? 'rgba(230,162,60,0.85)' : 'rgba(230,162,60,0.9)', laser ? 1.6 : 2, []);
+      const last = pred.targetPath.at(-1);
+      if (last) {
+        const ang = Math.atan2(last.y2 - last.y1, last.x2 - last.x1);
+        ctx.fillStyle = AMBER;
+        ctx.beginPath();
+        ctx.moveTo(X(last.x2), Y(last.y2));
+        ctx.lineTo(X(last.x2) - Math.cos(ang - 0.45) * 8, Y(last.y2) - Math.sin(ang - 0.45) * 8);
+        ctx.lineTo(X(last.x2) - Math.cos(ang + 0.45) * 8, Y(last.y2) - Math.sin(ang + 0.45) * 8);
+        ctx.closePath();
+        ctx.fill();
+      }
+      line(pred.cueAfter, laser ? 'rgba(120,190,240,0.45)' : 'rgba(240,236,225,0.25)', 1, [3, 4]);
+    }
+
+    // cue stick + power ring
+    const pull = this.aim.dragging ? this.aim.power * 22 : 1.5 + Math.sin(this.time * 2) * 0.4;
+    drawCueStick(ctx, X(cx), Y(cy), this.aim.dirX, this.aim.dirY, S, r, pull, 1, heavy);
+    if (this.aim.dragging) {
+      const p = this.aim.power;
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(X(cx), Y(cy), r + 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = p > 0.85 ? '#ff6b57' : p > 0.5 ? AMBER : CHALK_BLUE;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(X(cx), Y(cy), r + 9, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#f1e8d4';
+      ctx.font = `600 12px "Barlow Condensed", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(p < DEADZONE ? 'release to cancel' : `${Math.round(p * 100)}%`, X(cx), Y(cy) + r + 24);
+    }
+  }
+}

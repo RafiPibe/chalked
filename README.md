@@ -1,0 +1,38 @@
+# Chalked
+
+A single-player 8-ball pool roguelike deckbuilder. Stack the deck. Bend the felt.
+
+4 venues × 3 racks, 7 shots per rack. Pot balls in number order for Run Streak mult, play cards onto each shot, and permanently repaint your 15-ball roster as the run goes on. Everything runs in the browser; progress lives in `localStorage`.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # local dev server
+npm test           # scoring, streak, transforms, physics, undo, early-8 checks
+npm run build      # tsc --noEmit + vite build → dist/
+```
+
+Deploys to Vercel as a static Vite site with no extra config (build `npm run build`, output `dist`).
+
+## Controls
+
+- Move the mouse to aim. Press and pull back to set power, release to shoot. Slide sideways while pulling to fine-tune.
+- Right-click or `Esc` cancels a pull or a card's targeting.
+- Click a card to play it. Click a played card's chip to unplay it, or **Clear Selected Cards** to undo every play this shot.
+- Spin: click the cue-ball widget (bottom right). Double-click to centre.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `src/game/config.ts` | Table size, physics constants, target score curve, prices, ball colours |
+| `src/game/content.ts` | 20 cards, 12 relics, 4 ball modifiers, 4 boss twists |
+| `src/game/physics.ts` | Fixed-step (60 Hz × 10) circle physics, telemetry, aim raycast, rack layout |
+| `src/game/scoring.ts` | Pure shot scoring + Run Streak progression |
+| `src/game/transforms.ts` | Pure ball transform helpers (skip-8 math, twins, previews) |
+| `src/game/engine.ts` | rAF loop, input, canvas rendering, scoring playback |
+| `src/game/render.ts` | Canvas drawing for table, balls, cue |
+| `src/game/audio.ts` | Procedural Web Audio SFX |
+| `src/store/gameStore.ts` | Zustand run state, card plays + undo snapshot, shop, persistence |
+| `src/components/` | React UI (HUD, dock, tooltip, shop, inspector, overlays) |

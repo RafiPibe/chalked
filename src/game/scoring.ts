@@ -1,0 +1,240 @@
+import { ballValue, SCORE } from './config';
+import { RELIC_BY_ID } from './content';
+import type { LineItem, PottedBall, RunStreakState, ScoringInput, ScoringResult, StreakStep } from './types';
+
+export const EMPTY_STREAK: RunStreakState = { rackRunSequence: [], lastPottedNumber: null };
+
+/** Does `n` continue a streak whose last number is `last`? */
+export function continuesStreak(last: number | null, n: number, bridge: boolean): boolean {
+  if (last === null) return false;
+  return bridge ? n > last && n <= last + 3 : n === last + 1;
+}
+
+/** Numbers that would extend the current streak (for halos / tooltips). */
+export function nextTargetNumbers(streak: RunStreakState, bridge: boolean): number[] {
+  const last = streak.lastPottedNumber;
+  if (last === null) return [];
+  const span = bridge ? 3 : 1;
+  const out: number[] = [];
+  for (let k = 1; k <= span; k++) if (last + k <= 15) out.push(last + k);
+  return out;
+}
+
+export function runStepBonus(length: number): number {
+  return SCORE.runStep * (length - 1);
+}
+
+/**
+ * Advance the Run Streak through potted balls in chronological order.
+ * Pure: returns the new state and one step per pot.
+ */
+export function advanceStreak(start: RunStreakState, pots: Pick<PottedBall, 'id' | 'number' | 'suit'>[], bridge: boolean) {
+  let seq = start.rackRunSequence.slice();
+  let last = start.lastPottedNumber;
+  const steps: StreakStep[] = [];
+  for (const p of pots) {
+    if (continuesStreak(last, p.number, bridge)) {
+      seq.push({ number: p.number, suit: p.suit });
+      steps.push({ ballId: p.id, length: seq.length, bonus: runStepBonus(seq.length), extended: true });
+    } else {
+      seq = [{ number: p.number, suit: p.suit }];
+      steps.push({ ballId: p.id, length: 1, bonus: 0, extended: false });
+    }
+    last = p.number;
+  }
+  return { streak: { rackRunSequence: seq, lastPottedNumber: last } as RunStreakState, steps };
+}
+
+/**
+ * Shot Score = round((sumBallValues + flatBonuses) × totalMultiplier)
+ * Order: ball values → trick modifiers → cards (play order) → relics (slot order).
+ */
+export function scoreShot(input: ScoringInput): ScoringResult {
+  const { pots, played, relics } = input;
+  const has = (id: string) => played.includes(id);
+  const relic = (id: string) => relics.includes(id);
+  const bridge = has('bridge_shot');
+  const earlyEightCard = has('early_eight');
+  const mulligan = has('mulligan_chalk');
+
+  const items: LineItem[] = [];
+  let base = 0;
+  let mult = 1;
+  let chips = 0;
+  const addBase = (it: Omit<LineItem, 'kind'>, kind: 'base' | 'flat' = 'flat') => {
+    base += it.value;
+    items.push({ ...it, kind });
+  };
+  const addMult = (it: Omit<LineItem, 'kind'>) => {
+    mult += it.value;
+    items.push({ ...it, kind: 'mult' });
+  };
+  const addChips = (it: Omit<LineItem, 'kind'>) => {
+    chips += it.value;
+    items.push({ ...it, kind: 'chips' });
+  };
+
+  // 1. Ball values
+  const ballVals = new Map<number, number>();
+  for (const p of pots) {
+    let v = ballValue(p.number);
+    if (p.modifier === 'glass') v = Math.round(v * SCORE.glassMult);
+    ballVals.set(p.id, v);
+    const tag = p.suit === 'eight' ? '8-Ball' : `${p.suit === 'solid' ? 'Solid' : 'Stripe'} ${p.number}`;
+    addBase({ label: `${tag}${p.modifier === 'glass' ? ' ×2.5 glass' : ''}`, value: v, source: 'ball', ballId: p.id, x: p.x, y: p.y }, 'base');
+  }
+
+  // 2. Trick modifiers
+  const perBallTrickMult = new Map<number, number>();
+  const bumpTrick = (id: number, v: number) => perBallTrickMult.set(id, (perBallTrickMult.get(id) ?? 0) + v);
+  let cleanCount = 0;
+  let cleanFlat = 0;
+  let bankCount = 0;
+  for (const p of pots) {
+    if (p.bankShot) {
+      bankCount++;
+      bumpTrick(p.id, SCORE.bank);
+      addMult({ label: 'Bank Shot', value: SCORE.bank, source: 'trick', ballId: p.id, x: p.x, y: p.y });
+    } else {
+      cleanCount++;
+      cleanFlat += SCORE.clean;
+      addBase({ label: 'Clean Pocket', value: SCORE.clean, source: 'trick', ballId: p.id, x: p.x, y: p.y });
+    }
+    if (p.comboLinks > 0) {
+      const v = SCORE.combo * p.comboLinks;
+      bumpTrick(p.id, v);
+      addMult({ label: `Combination ×${p.comboLinks}`, value: v, source: 'trick', ballId: p.id, x: p.x, y: p.y });
+    }
+  }
+  if (pots.length > 1) addMult({ label: `Multi-Pot ×${pots.length}`, value: SCORE.multiPot * (pots.length - 1), source: 'trick' });
+
+  const { streak: advanced, steps } = advanceStreak(input.streak, pots, bridge);
+  for (const s of steps) {
+    if (!s.extended || s.bonus === 0) continue;
+    const p = pots.find((q) => q.id === s.ballId)!;
+    bumpTrick(p.id, s.bonus);
+    addMult({ label: `RUN ×${s.length}`, value: s.bonus, source: 'trick', ballId: p.id, x: p.x, y: p.y });
+  }
+
+  // 3. Cards, in play order (each card counted once)
+  const seen = new Set<string>();
+  for (const id of played) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (id === 'stripe_fever') {
+      for (const p of pots.filter((q) => q.suit === 'stripe')) {
+        addBase({ label: 'Stripe Fever: scores twice', value: ballVals.get(p.id)!, source: 'card', ballId: p.id, x: p.x, y: p.y });
+        addMult({ label: 'Stripe Fever', value: 1, source: 'card', ballId: p.id, x: p.x, y: p.y });
+      }
+    } else if (id === 'solid_surge') {
+      for (const p of pots.filter((q) => q.suit === 'solid')) {
+        addBase({ label: 'Solid Surge', value: 60, source: 'card', ballId: p.id, x: p.x, y: p.y });
+        addMult({ label: 'Solid Surge', value: 0.5, source: 'card', ballId: p.id, x: p.x, y: p.y });
+      }
+    } else if (id === 'rail_tax') {
+      if (input.totalCushionHits > 0) addBase({ label: `Rail Tax ×${input.totalCushionHits}`, value: 30 * input.totalCushionHits, source: 'card' });
+    } else if (id === 'clean_sweep') {
+      if (cleanCount > 0) {
+        addBase({ label: 'Clean Sweep: double clean', value: cleanFlat, source: 'card' });
+        addMult({ label: `Clean Sweep ×${cleanCount}`, value: 0.5 * cleanCount, source: 'card' });
+      }
+    } else if (id === 'early_eight') {
+      for (const p of pots.filter((q) => q.suit === 'eight')) addMult({ label: 'Early Eight', value: 3, source: 'card', ballId: p.id, x: p.x, y: p.y });
+    }
+  }
+
+  // 4. Relics, left to right
+  let glassPolishUsed = input.glassPolishUsed;
+  let bonusChalkNext = 0;
+  relics.forEach((rid, slot) => {
+    const name = RELIC_BY_ID[rid]?.name ?? rid;
+    const r = { source: 'relic' as const, relicSlot: slot };
+    switch (rid) {
+      case 'bankers_glove':
+        if (bankCount) addChips({ label: name, value: 3 * bankCount, ...r });
+        break;
+      case 'corner_lover':
+        for (const p of pots) {
+          if (p.pocketType === 'corner') addMult({ label: `${name}: corner`, value: 1.5, ...r, ballId: p.id, x: p.x, y: p.y });
+          else {
+            const lost = perBallTrickMult.get(p.id) ?? 0;
+            if (lost > 0) addMult({ label: `${name}: side pocket`, value: -lost, ...r, ballId: p.id, x: p.x, y: p.y });
+          }
+        }
+        break;
+      case 'heavy_felt':
+        if (pots.length) addBase({ label: `${name} ×${pots.length}`, value: 20 * pots.length, ...r });
+        break;
+      case 'chain_reaction':
+        if (input.totalCollisions >= 3) {
+          bonusChalkNext += 1;
+          items.push({ label: `${name}: +1 Chalk next shot`, kind: 'info', value: 1, ...r });
+        }
+        break;
+      case 'glass_polish': {
+        const first = glassPolishUsed ? undefined : pots.find((p) => p.suit === 'solid');
+        if (first) {
+          glassPolishUsed = true;
+          addBase({ label: name, value: ballVals.get(first.id)!, ...r, ballId: first.id, x: first.x, y: first.y });
+        }
+        break;
+      }
+      case 'velvet_cue':
+        if (cleanCount) addBase({ label: `${name} ×${cleanCount}`, value: 40 * cleanCount, ...r });
+        break;
+      case 'pocket_change':
+        if (pots.length) addChips({ label: name, value: pots.length, ...r });
+        break;
+      case 'chameleon_chalk': {
+        const hits = pots.filter((p) => input.transformedIds.includes(p.id));
+        if (hits.length) addMult({ label: `${name} ×${hits.length}`, value: 0.5 * hits.length, ...r });
+        break;
+      }
+      case 'house_painter': {
+        const m = pots.filter((p) => p.isMutated).length;
+        if (m) addBase({ label: `${name} ×${m}`, value: 35 * m, ...r });
+        break;
+      }
+      case 'straight_flush': {
+        let seq = input.streak.rackRunSequence.slice();
+        for (const p of pots) {
+          const s = steps.find((q) => q.ballId === p.id)!;
+          seq = s.extended ? [...seq, { number: p.number, suit: p.suit }] : [{ number: p.number, suit: p.suit }];
+          if (!s.extended || s.length < 3) continue;
+          addChips({ label: `${name}: run ×${s.length}`, value: 2, ...r });
+          const suit = seq[0].suit;
+          if (suit !== 'eight' && seq.every((q) => q.suit === suit)) {
+            addMult({ label: `${name}: same-suit run`, value: s.bonus, ...r, ballId: p.id, x: p.x, y: p.y });
+          }
+        }
+        break;
+      }
+    }
+  });
+
+  // Gold chips (ball modifier)
+  for (const p of pots.filter((q) => q.modifier === 'gold')) addChips({ label: 'Gold ball', value: 4, source: 'ball', ballId: p.id, x: p.x, y: p.y });
+
+  // 5. Rules: scratch / early-8 / streak resets
+  const early8Bust = input.earlyEightPotted && !earlyEightCard;
+  const mulliganed = input.scratch && mulligan;
+  if (mulliganed) items.push({ label: 'Mulligan Chalk: scratch refunded', kind: 'info', value: 0, source: 'rule' });
+  const busted: ScoringResult['busted'] = early8Bust ? 'early8' : input.scratch && !mulligan ? 'scratch' : null;
+
+  let nextStreak = advanced;
+  if (busted) nextStreak = EMPTY_STREAK;
+  else if (pots.length === 0 && !bridge && !relic('scorekeepers_tab')) nextStreak = EMPTY_STREAK;
+
+  const lockNextCard = pots.length === 0; // only consumed when Tax Collector is the boss
+
+  mult = Math.max(1, mult);
+  let total = Math.round(base * mult);
+  if (busted) {
+    items.push({ label: busted === 'scratch' ? 'SCRATCH — shot voided' : 'EARLY 8 — shot voided, −1 shot', kind: 'bust', value: 0, source: 'rule' });
+    total = 0;
+  }
+
+  return { total, base, mult, items, chips, nextStreak, steps, glassPolishUsed, busted, early8Bust, mulliganed, bonusChalkNext, lockNextCard };
+}
+
+export const formatNumber = (n: number) => (Number.isInteger(n) ? `${n}` : n.toFixed(1));

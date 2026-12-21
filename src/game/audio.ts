@@ -1,0 +1,172 @@
+/** Procedural Web Audio SFX. Every sound is synthesised; no asset files. */
+
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+let noiseBuf: AudioBuffer | null = null;
+let muted = false;
+let lastClack = 0;
+
+export function setMuted(m: boolean) {
+  muted = m;
+  if (master && ctx) master.gain.setTargetAtTime(m ? 0 : 0.8, ctx.currentTime, 0.02);
+}
+
+/** Call from the first pointer interaction (browser autoplay policy). */
+export function unlockAudio() {
+  if (!ctx) {
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 0.8;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 4;
+    master.connect(comp).connect(ctx.destination);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (ctx.state === 'suspended') void ctx.resume();
+}
+
+function ready(): AudioContext | null {
+  return ctx && master && !muted && ctx.state === 'running' ? ctx : null;
+}
+
+function env(c: AudioContext, gain: number, attack: number, decay: number, t0 = c.currentTime): GainNode {
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + attack + decay);
+  g.connect(master!);
+  return g;
+}
+
+function noise(c: AudioContext, out: AudioNode, type: BiquadFilterType, freq: number, q: number, dur: number, t0 = c.currentTime) {
+  const src = c.createBufferSource();
+  src.buffer = noiseBuf;
+  src.playbackRate.value = 0.7 + Math.random() * 0.6;
+  const f = c.createBiquadFilter();
+  f.type = type;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  src.connect(f).connect(out);
+  src.start(t0, Math.random() * 0.5);
+  src.stop(t0 + dur);
+}
+
+function tone(c: AudioContext, out: AudioNode, type: OscillatorType, f0: number, f1: number, dur: number, t0 = c.currentTime) {
+  const o = c.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t0);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+  o.connect(out);
+  o.start(t0);
+  o.stop(t0 + dur + 0.02);
+}
+
+export const sfx = {
+  cueCrack(power: number) {
+    const c = ready();
+    if (!c) return;
+    const g = env(c, 0.35 + power * 0.55, 0.002, 0.09 + power * 0.06);
+    noise(c, g, 'bandpass', 2600 + power * 1400, 1.4, 0.18);
+    tone(c, env(c, 0.25 * power + 0.1, 0.001, 0.05), 'triangle', 1800, 600, 0.06);
+  },
+  clack(speed: number) {
+    const c = ready();
+    if (!c) return;
+    const now = c.currentTime;
+    if (now - lastClack < 0.018) return;
+    lastClack = now;
+    const v = Math.min(1, speed / 400);
+    if (v < 0.03) return;
+    const g = env(c, 0.08 + v * 0.5, 0.001, 0.05 + v * 0.04);
+    tone(c, g, 'sine', 2900 + Math.random() * 500, 1900, 0.07);
+    noise(c, env(c, 0.06 + v * 0.25, 0.001, 0.03), 'highpass', 3500, 0.7, 0.05);
+  },
+  feltThud() {
+    const c = ready();
+    if (!c) return;
+    noise(c, env(c, 0.22, 0.004, 0.14), 'lowpass', 380, 0.8, 0.2);
+  },
+  rail(speed: number) {
+    const c = ready();
+    if (!c) return;
+    const v = Math.min(1, speed / 350);
+    if (v < 0.05) return;
+    tone(c, env(c, 0.12 + v * 0.35, 0.003, 0.12), 'sine', 140, 70, 0.14);
+    noise(c, env(c, 0.06 + v * 0.15, 0.002, 0.07), 'lowpass', 900, 0.6, 0.09);
+  },
+  pocket() {
+    const c = ready();
+    if (!c) return;
+    tone(c, env(c, 0.45, 0.004, 0.22), 'sine', 220, 90, 0.25);
+    const t = c.currentTime;
+    for (let i = 0; i < 3; i++) noise(c, env(c, 0.12 / (i + 1), 0.002, 0.05, t + 0.06 + i * 0.07), 'bandpass', 900 - i * 150, 2, 0.08, t + 0.06 + i * 0.07);
+  },
+  glassShatter() {
+    const c = ready();
+    if (!c) return;
+    noise(c, env(c, 0.4, 0.002, 0.4), 'highpass', 4200, 0.8, 0.5);
+    const t = c.currentTime;
+    for (let i = 0; i < 9; i++) {
+      const tt = t + Math.random() * 0.25;
+      tone(c, env(c, 0.08, 0.001, 0.18, tt), 'sine', 2600 + Math.random() * 3600, 2400, 0.2, tt);
+    }
+  },
+  volatileBoom() {
+    const c = ready();
+    if (!c) return;
+    tone(c, env(c, 0.8, 0.005, 0.5), 'sine', 120, 32, 0.55);
+    noise(c, env(c, 0.5, 0.003, 0.4), 'lowpass', 700, 0.7, 0.5);
+  },
+  chalkBrush() {
+    const c = ready();
+    if (!c) return;
+    const g = env(c, 0.18, 0.015, 0.11);
+    noise(c, g, 'bandpass', 5200, 0.9, 0.16);
+    noise(c, env(c, 0.08, 0.004, 0.05), 'highpass', 7000, 0.5, 0.07);
+  },
+  transformChime() {
+    const c = ready();
+    if (!c) return;
+    tone(c, env(c, 0.18, 0.01, 0.5), 'sine', 520, 1560, 0.45);
+    tone(c, env(c, 0.09, 0.02, 0.45), 'triangle', 780, 2340, 0.42);
+    noise(c, env(c, 0.05, 0.05, 0.3), 'bandpass', 6000, 3, 0.35);
+  },
+  comboChime(step: number) {
+    const c = ready();
+    if (!c) return;
+    const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+    const f = 440 * Math.pow(2, scale[Math.min(step, scale.length - 1)] / 12);
+    tone(c, env(c, 0.2, 0.005, 0.35), 'triangle', f, f, 0.36);
+    tone(c, env(c, 0.08, 0.005, 0.3), 'sine', f * 2, f * 2, 0.3);
+  },
+  tally(i: number) {
+    const c = ready();
+    if (!c) return;
+    const f = 660 + Math.min(i, 14) * 40;
+    tone(c, env(c, 0.07, 0.002, 0.06), 'square', f, f, 0.06);
+  },
+  bust() {
+    const c = ready();
+    if (!c) return;
+    tone(c, env(c, 0.25, 0.01, 0.45), 'sawtooth', 220, 70, 0.5);
+  },
+  win() {
+    const c = ready();
+    if (!c) return;
+    const t = c.currentTime;
+    [0, 4, 7, 12].forEach((s, i) => {
+      const f = 392 * Math.pow(2, s / 12);
+      tone(c, env(c, 0.16, 0.01, 0.5, t + i * 0.09), 'triangle', f, f, 0.5, t + i * 0.09);
+    });
+  },
+  click() {
+    const c = ready();
+    if (!c) return;
+    tone(c, env(c, 0.06, 0.001, 0.03), 'square', 1200, 900, 0.03);
+  },
+};
