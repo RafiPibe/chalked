@@ -26,6 +26,14 @@ export function ScoreToast() {
   const empty = breakdown.items.length === 0;
 
   return (
+    <>
+    {!empty && (
+      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+        <div key={shown} className={`rise-in font-display leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.7)] ${done ? 'text-[160px]' : 'text-[112px]'} ${breakdown.busted && done ? 'text-neg' : 'text-fg'}`}>
+          {done ? breakdown.total.toLocaleString() : `${base} × ${formatNumber(Math.max(1, mult))}`}
+        </div>
+      </div>
+    )}
     <div className="surface pointer-events-none absolute right-4 top-4 z-20 w-56 rounded-xl p-4 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
       <div className="text-[13px] text-fg-2">Shot breakdown</div>
       {empty && <div className="mt-1 text-[13px] text-fg-3">No pots, streak {breakdown.nextStreak.lastPottedNumber === null ? 'reset' : 'kept'}</div>}
@@ -48,5 +56,6 @@ export function ScoreToast() {
         </div>
       )}
     </div>
+    </>
   );
 }
