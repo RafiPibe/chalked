@@ -36,7 +36,7 @@ function flyToHud(el: HTMLDivElement | null) {
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
-  const { breakdown, shown, phase } = useGameStore(useShallow((s) => ({ breakdown: s.breakdown, shown: s.breakdownShown, phase: s.phase })));
+  const { breakdown, shown, phase, isBreak } = useGameStore(useShallow((s) => ({ breakdown: s.breakdown, shown: s.breakdownShown, phase: s.phase, isBreak: s.isBreak })));
   const taunt = useMemo(() => TAUNTS[Math.floor(Math.random() * TAUNTS.length)], [breakdown]);
   if (phase !== 'SCORING' || !breakdown) return null;
   const items = breakdown.items.slice(0, shown);
@@ -48,7 +48,7 @@ export function ScoreToast() {
   }
   const done = shown > breakdown.items.length;
   const empty = breakdown.items.length === 0;
-  const whiff = !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
+  const whiff = !isBreak && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
   const last = items[items.length - 1];
 
   return (
@@ -58,7 +58,7 @@ export function ScoreToast() {
         <div className="rise-in max-w-[80%] text-center font-display text-[112px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
       </div>
     )}
-    {!whiff && (
+    {!whiff && !empty && (
       <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
         <div key={shown} className="rise-in flex flex-col items-center gap-2 leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">
           {done ? (
@@ -76,7 +76,7 @@ export function ScoreToast() {
       </div>
     )}
     <div className="surface pointer-events-none absolute right-4 top-4 z-20 w-56 rounded-xl p-4 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
-      <div className="text-[13px] text-fg-2">Shot breakdown</div>
+      <div className="text-[13px] text-fg-2">{isBreak ? 'Break shot' : 'Shot breakdown'}</div>
       {empty && <div className="mt-1 text-[13px] text-fg-3">No pots, streak {breakdown.nextStreak.lastPottedNumber === null ? 'reset' : 'kept'}</div>}
       <ul className="mt-2 max-h-[38vh] space-y-1 overflow-hidden text-[13px] leading-5">
         {items.slice(-14).map((it, i) => (

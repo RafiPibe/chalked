@@ -203,6 +203,8 @@ interface Data {
   targetScore: number;
   currentScore: number;
   shotsLeft: number;
+  /** The first shot on a fresh rack: free (does not use a shot), and a whiff is not mocked. */
+  isBreak: boolean;
   chalk: number;
   chips: number;
   deck: CardInstance[];
@@ -290,6 +292,7 @@ const initialData = (): Data => ({
   targetScore: TARGET_SCORES[0][0],
   currentScore: 0,
   shotsLeft: SHOTS_PER_RACK,
+  isBreak: true,
   chalk: BASE_CHALK,
   chips: 0,
   deck: [],
@@ -403,6 +406,7 @@ export const useGameStore = create<GameStore>()(
           targetScore: TARGET_SCORES[venueIndex][rackIndex],
           currentScore: 0,
           shotsLeft: SHOTS_PER_RACK,
+          isBreak: true,
           rackRunStreak: EMPTY_STREAK,
           glassPolishUsed: false,
           rackChipsEarned: 0,
@@ -551,7 +555,7 @@ export const useGameStore = create<GameStore>()(
             s.activeBoss,
             pocket,
           );
-          set({ phase: 'SIMULATING', shotsLeft: s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
+          set({ phase: 'SIMULATING', shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
           return mods;
         },
 
@@ -573,7 +577,7 @@ export const useGameStore = create<GameStore>()(
           });
 
           let shotsLeft = s.shotsLeft;
-          if (result.mulliganed) shotsLeft += 1;
+          if (result.mulliganed && !s.isBreak) shotsLeft += 1; // the break was free already
           if (result.early8Bust) shotsLeft = Math.max(0, shotsLeft - 1);
 
           const respotIds = result.early8Bust ? t.pots.filter((p) => p.earlyEight).map((p) => p.id) : [];
@@ -625,7 +629,7 @@ export const useGameStore = create<GameStore>()(
         endScoring(tableIds) {
           const s = get();
           const discard = [...s.discard, ...s.played.map((p) => ({ uid: p.uid, cardId: p.cardId }))];
-          set({ tempOverrides: {}, played: [], discard, tableIds, breakdown: null });
+          set({ tempOverrides: {}, played: [], discard, tableIds, breakdown: null, isBreak: false });
           let score = s.currentScore;
           let runScore = s.runScore;
           let clearBonus = 0;
@@ -655,7 +659,7 @@ export const useGameStore = create<GameStore>()(
           }
           if (tableEmpty) {
             const ids = s.runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id);
-            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn' });
+            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true });
           }
           set(startTurn());
           return { clearBonus, won: false, respawn: tableEmpty };

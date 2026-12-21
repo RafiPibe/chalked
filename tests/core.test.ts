@@ -313,3 +313,20 @@ describe('undo rollback before shooting', () => {
     expect(useGameStore.getState().hand).toHaveLength(3);
   });
 });
+
+describe('break shot', () => {
+  it('is free, then later shots cost one each', () => {
+    const st = () => useGameStore.getState();
+    st().newRun();
+    const ids = Array.from({ length: 15 }, (_, i) => i + 1);
+    const none = { pots: [], cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: null };
+    expect(st().isBreak).toBe(true);
+    st().fireShot(0);
+    expect(st().shotsLeft).toBe(7);
+    st().resolveShot(none, ids);
+    st().endScoring(ids);
+    expect(st().isBreak).toBe(false);
+    st().fireShot(0);
+    expect(st().shotsLeft).toBe(6);
+  });
+});
