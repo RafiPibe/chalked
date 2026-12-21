@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/shallow';
 import { formatNumber } from '../game/scoring';
+import type { LineItem } from '../game/types';
 import { useGameStore } from '../store/gameStore';
 
 const KIND_COLOR: Record<string, string> = {
@@ -10,6 +11,10 @@ const KIND_COLOR: Record<string, string> = {
   info: 'text-fg-3',
   bust: 'text-neg',
 };
+
+/** The latest step, shown big in the centre: chips (+) in blue, mult (×) in red. */
+const step = (it: LineItem) =>
+  it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : it.kind === 'chips' ? `+$${it.value}` : '';
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
@@ -22,15 +27,26 @@ export function ScoreToast() {
     if (it.kind === 'base' || it.kind === 'flat') base += it.value;
     if (it.kind === 'mult') mult += it.value;
   }
-  const done = shown >= breakdown.items.length;
+  const done = shown > breakdown.items.length;
   const empty = breakdown.items.length === 0;
+  const last = items[items.length - 1];
 
   return (
     <>
     {!empty && (
       <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-        <div key={shown} className={`rise-in font-display leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.7)] ${done ? 'text-[160px]' : 'text-[112px]'} ${breakdown.busted && done ? 'text-neg' : 'text-fg'}`}>
-          {done ? breakdown.total.toLocaleString() : `${base} × ${formatNumber(Math.max(1, mult))}`}
+        <div key={shown} className="rise-in flex flex-col items-center gap-2 leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">
+          {done ? (
+            <div className={`font-display text-[160px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
+          ) : (
+            <>
+              {last && <div className="text-[20px] font-medium text-fg">{last.label}</div>}
+              {last && step(last) && <div className={`font-display text-[128px] ${last.kind === 'mult' ? 'text-neg' : 'text-chalk'}`}>{step(last)}</div>}
+              <div className="font-display text-[40px] text-fg-2">
+                <span className="text-chalk">{base}</span> × <span className="text-neg">{formatNumber(Math.max(1, mult))}</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
     )}

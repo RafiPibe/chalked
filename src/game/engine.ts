@@ -488,14 +488,15 @@ export class GameEngine {
     const it = q.items[q.i];
     if (!it) {
       q.done = true;
-      q.hold = 0.9;
+      q.hold = 1.2;
+      store().setBreakdownShown(q.items.length + 1); // one past the end: show the total
       const total = store().breakdown?.total ?? 0;
       if (total > 0) shakeScreen(4 + Math.log10(total) * 3);
       return;
     }
     q.i++;
     store().setBreakdownShown(q.i);
-    q.timer = Math.max(0.08, 0.2 - q.items.length * 0.006);
+    q.timer = Math.max(0.2, 0.45 - q.items.length * 0.015); // slow enough to read each step in the centre
     if (it.relicSlot !== undefined) store().setFlashRelic(it.relicSlot);
     const px = it.x ?? TABLE_W / 2;
     const py = it.y ?? TABLE_H / 2;
