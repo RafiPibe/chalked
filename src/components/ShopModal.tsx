@@ -54,7 +54,7 @@ function ShopSheet() {
   const buy = (fn: () => void) => {
     const before = useGameStore.getState().chips;
     fn();
-    if (useGameStore.getState().chips !== before) sfx.chalkBrush();
+    if (useGameStore.getState().chips !== before) sfx.kaching();
   };
 
   return (

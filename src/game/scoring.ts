@@ -131,6 +131,12 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         addBase({ label: 'Solid Surge', value: 60, source: 'card', ballId: p.id, x: p.x, y: p.y });
         addMult({ label: 'Solid Surge', value: 0.5, source: 'card', ballId: p.id, x: p.x, y: p.y });
       }
+    } else if (id === 'chalk_up') {
+      if (pots.length > 0) addBase({ label: 'Chalk Up', value: 10, source: 'card' });
+    } else if (id === 'little_extra') {
+      if (pots.length > 0) addMult({ label: 'Little Extra', value: 0.2, source: 'card' });
+    } else if (id === 'tip_jar') {
+      if (pots.length > 0) addChips({ label: 'Tip Jar', value: 1, source: 'card' });
     } else if (id === 'rail_tax') {
       if (input.totalCushionHits > 0) addBase({ label: `Rail Tax ×${input.totalCushionHits}`, value: 30 * input.totalCushionHits, source: 'card' });
     } else if (id === 'clean_sweep') {

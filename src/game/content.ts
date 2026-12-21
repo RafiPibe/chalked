@@ -7,6 +7,7 @@ export interface CardDef {
   archetype: Archetype;
   text: string;
   permanent?: boolean;
+  basic?: boolean;
   targeting?: { kind: TargetingKind; min: number; max: number; eligible?: (b: RunBall) => boolean };
 }
 
@@ -33,25 +34,16 @@ export const CARDS: CardDef[] = [
   { id: 'table_wash', name: 'Table Wash', cost: 2, archetype: 'transform', text: 'This shot: every non-8 ball on the table becomes All Solids or All Stripes.', targeting: { kind: 'choice', min: 0, max: 0 } },
   { id: 'wild_eight', name: 'Wild Eight', cost: 2, archetype: 'transform', permanent: true, text: 'Turn 1 ball into an 8-ball. An 8-ball becomes Stripe 15.', targeting: { kind: 'balls', min: 1, max: 1, eligible: anyBall } },
   { id: 'bridge_shot', name: 'Bridge Shot', cost: 1, archetype: 'rule', text: 'Run gaps of +1 to +3 keep your streak (7→9). Missing keeps it too.' },
+  // Starter basics: deliberately weak, never sold in the shop.
+  { id: 'chalk_up', name: 'Chalk Up', cost: 1, archetype: 'scoring', basic: true, text: '+10 base if you pot a ball.' },
+  { id: 'little_extra', name: 'Little Extra', cost: 1, archetype: 'scoring', basic: true, text: '+0.2× mult if you pot a ball.' },
+  { id: 'tip_jar', name: 'Tip Jar', cost: 1, archetype: 'rule', basic: true, text: '+$1 if you pot a ball.' },
   { id: 'dial_in', name: 'Dial In', cost: 1, archetype: 'transform', permanent: true, text: 'Set 1 ball to your next Run number. Keeps its modifier.', targeting: { kind: 'balls', min: 1, max: 1, eligible: anyBall } },
 ];
 
 export const CARD_BY_ID: Record<string, CardDef> = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 
-export const STARTER_DECK: string[] = [
-  'stripe_fever',
-  'solid_surge',
-  'suit_flip',
-  'power_break',
-  'bridge_shot',
-  'laser_sight',
-  'laser_sight',
-  'rail_tax',
-  'heavy_cue',
-  'chalk_reserve',
-  'clean_sweep',
-  'mulligan_chalk',
-];
+export const STARTER_DECK: string[] = ['chalk_up', 'little_extra', 'tip_jar'];
 
 export interface RelicDef {
   id: string;

@@ -47,6 +47,16 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
 }
 
 describe('scoring formula', () => {
+  it('starter basics add a little only when a ball is potted', () => {
+    const played = ['chalk_up', 'little_extra', 'tip_jar'];
+    const plain = scoreShot(input([pot(1, 0)]));
+    const r = scoreShot(input([pot(1, 0)], { played }));
+    expect(r.base).toBe(plain.base + 10);
+    expect(r.mult).toBeCloseTo(plain.mult + 0.2);
+    expect(r.chips).toBe(plain.chips + 1);
+    expect(scoreShot(input([], { played })).items).toHaveLength(0);
+  });
+
   it('clean 1 → 2 → 3 from idle scores 998', () => {
     const r = scoreShot(input([pot(1, 0), pot(2, 1), pot(3, 2)]));
     expect(r.base).toBe(285);

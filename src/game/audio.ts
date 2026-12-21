@@ -129,6 +129,19 @@ export const sfx = {
     noise(c, g, 'bandpass', 5200, 0.9, 0.16);
     noise(c, env(c, 0.08, 0.004, 0.05), 'highpass', 7000, 0.5, 0.07);
   },
+  /** Cash register: a metal clunk, then two bright bell dings. */
+  kaching() {
+    const c = ready();
+    if (!c) return;
+    const t = c.currentTime;
+    noise(c, env(c, 0.2, 0.002, 0.06, t), 'bandpass', 2400, 2, 0.07, t);
+    tone(c, env(c, 0.1, 0.002, 0.05, t), 'square', 180, 90, 0.05, t);
+    [0.08, 0.16].forEach((d, i) => {
+      const f = i ? 2637 : 2093;
+      tone(c, env(c, 0.16, 0.003, 0.6, t + d), 'sine', f, f, 0.6, t + d);
+      tone(c, env(c, 0.05, 0.003, 0.35, t + d), 'sine', f * 2.76, f * 2.76, 0.35, t + d); // inharmonic partial makes it ring like a bell
+    });
+  },
   transformChime() {
     const c = ready();
     if (!c) return;

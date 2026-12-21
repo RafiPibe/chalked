@@ -170,7 +170,7 @@ export function deriveShotMods(played: string[], relics: string[], boss: string 
 const randInt = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
 
 function makeShop(ownedRelics: string[]): ShopState {
-  const cards = shuffle(CARDS)
+  const cards = shuffle(CARDS.filter((c) => !c.basic))
     .slice(0, 3)
     .map((c) => ({ cardId: c.id, price: Math.min(PRICES.cardMax, Math.max(PRICES.cardMin, randInt(PRICES.cardMin, PRICES.cardMax) + (c.archetype === 'transform' ? 1 : 0))), sold: false }));
   const relics = shuffle(RELICS.filter((r) => !ownedRelics.includes(r.id)))

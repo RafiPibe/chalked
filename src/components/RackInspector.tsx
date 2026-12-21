@@ -1,9 +1,10 @@
 import { useShallow } from 'zustand/shallow';
-import { MODIFIER_BY_ID } from '../game/content';
+import { CARD_BY_ID, MODIFIER_BY_ID } from '../game/content';
 import { identLabel, isMutated } from '../game/transforms';
 import type { RunBall } from '../game/types';
 import { useGameStore } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
+import { CardView } from './CardView';
 
 /** 15-slot roster grid. Read-only, or selectable when `onSelect` is given (shop services). */
 export function BallGrid({ balls, selected, onSelect, tableIds }: { balls: RunBall[]; selected?: number | null; onSelect?: (id: number) => void; tableIds?: number[] }) {
@@ -42,14 +43,20 @@ export function BallGrid({ balls, selected, onSelect, tableIds }: { balls: RunBa
 }
 
 export function RackInspector() {
-  const { open, toggle, balls, tableIds, phase } = useGameStore(useShallow((s) => ({ open: s.inspectorOpen, toggle: s.toggleInspector, balls: s.runBalls, tableIds: s.tableIds, phase: s.phase })));
+  const { open, toggle, balls, tableIds, phase, deck, hand, discard, played } = useGameStore(
+    useShallow((s) => ({ open: s.inspectorOpen, toggle: s.toggleInspector, balls: s.runBalls, tableIds: s.tableIds, phase: s.phase, deck: s.deck, hand: s.hand, discard: s.discard, played: s.played })),
+  );
   if (!open) return null;
   const counts = { solid: 0, stripe: 0, eight: 0 };
   balls.forEach((b) => counts[b.suit]++);
   const mutated = balls.filter((b) => isMutated(b)).length;
+  const owned = [...deck, ...hand, ...discard, ...played];
+  const copies = new Map<string, number>();
+  owned.forEach((c) => copies.set(c.cardId, (copies.get(c.cardId) ?? 0) + 1));
+  const cardIds = [...copies.keys()].sort((a, b) => CARD_BY_ID[a].name.localeCompare(CARD_BY_ID[b].name));
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => toggle(false)}>
-      <div className="surface rise-in w-[800px] max-w-[94vw] rounded-2xl p-6 shadow-[0_16px_48px_rgba(0,0,0,0.5)]" onClick={(e) => e.stopPropagation()}>
+      <div className="surface rise-in w-[800px] max-w-[94vw] max-h-[92vh] overflow-auto rounded-2xl p-6 shadow-[0_16px_48px_rgba(0,0,0,0.5)]" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between">
           <div>
             <h2 className="text-[20px] font-medium leading-7">Rack inspector</h2>
@@ -62,6 +69,17 @@ export function RackInspector() {
           </button>
         </div>
         <BallGrid balls={balls} tableIds={phase === 'SHOP' ? undefined : tableIds} />
+        <h3 className="mb-3 mt-6 text-[15px] font-medium">
+          Your cards <span className="text-fg-3">· {owned.length}</span>
+        </h3>
+        <div className="flex flex-wrap gap-3">
+          {cardIds.map((id) => (
+            <div key={id} className="relative">
+              <CardView cardId={id} />
+              {copies.get(id)! > 1 && <span className="absolute -right-2 -top-2 rounded-full bg-fg px-2 py-0.5 text-[12px] font-semibold tabular-nums text-ink">×{copies.get(id)}</span>}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
