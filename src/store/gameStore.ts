@@ -649,8 +649,7 @@ export const useGameStore = create<GameStore>()(
             const lastVenue = s.venueIndex === VENUES.length - 1;
             const lastRack = s.rackIndex === RACKS_PER_VENUE - 1;
             if (lastVenue && lastRack) finishRun('VICTORY');
-            else if (lastRack) set({ phase: 'VENUE_CLEAR' });
-            else set({ phase: 'SHOP', shop: makeShop(s.relics) });
+            else set({ phase: 'VENUE_CLEAR' }); // rack summary, then the shop
             return { clearBonus, won: true, respawn: false };
           }
           if (s.shotsLeft <= 0) {

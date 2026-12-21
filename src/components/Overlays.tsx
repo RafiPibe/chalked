@@ -32,21 +32,32 @@ export function TitleScreen() {
   );
 }
 
+/** Summary after every won rack (a venue's last rack gets the venue title), then on to the shop. */
 export function VenueClear() {
-  const s = useGameStore(useShallow((st) => ({ phase: st.phase, venue: st.venueIndex, payout: st.payout, next: st.continueFromVenue, boss: st.activeBoss, score: st.runScore })));
+  const s = useGameStore(
+    useShallow((st) => ({ phase: st.phase, venue: st.venueIndex, rack: st.rackIndex, payout: st.payout, next: st.continueFromVenue, boss: st.activeBoss, score: st.runScore, rackScore: st.currentScore, target: st.targetScore })),
+  );
   if (s.phase !== 'VENUE_CLEAR') return null;
+  const venueDone = s.rack === 2;
   return (
     <Center>
-      <div className="text-[13px] text-fg-2">Venue cleared</div>
-      <h2 className="mt-1 font-display text-[64px] leading-none">{venueName(s.venue)}</h2>
+      <div className="text-[13px] text-fg-2">{venueDone ? 'Venue cleared' : `${venueName(s.venue)} · rack ${s.rack + 1} of 3`}</div>
+      <h2 className="mt-1 font-display text-[64px] leading-none">{venueDone ? venueName(s.venue) : `Rack ${s.rack + 1} cleared`}</h2>
       {s.boss && <p className="mt-2 text-[14px] text-fg-2">Beat the boss table, {BOSS_BY_ID[s.boss].name}</p>}
       <dl className="mt-6 flex gap-8 tabular-nums">
+        <Figure label="Rack score" value={`${s.rackScore.toLocaleString()} / ${s.target.toLocaleString()}`} />
+        {s.payout && <Figure label="Shots left" value={String(s.payout.shotsLeft)} />}
         {s.payout && <Figure label="Chips earned" value={`$${s.payout.total}`} />}
         <Figure label="Run score" value={s.score.toLocaleString()} />
       </dl>
-      <p className="mt-4 text-[13px] text-fg-3">Shattered glass balls come back for the next venue</p>
+      {s.payout && (
+        <p className="mt-4 text-[13px] text-fg-3">
+          ${s.payout.base} base + ${s.payout.shots} for shots left{s.payout.eightBonus ? ` + $${s.payout.eightBonus} for the 8-ball` : ''}
+        </p>
+      )}
+      {venueDone && <p className="mt-2 text-[13px] text-fg-3">Shattered glass balls come back for the next venue</p>}
       <button onClick={s.next} className="btn btn-primary btn-lg mt-8">
-        To the pro shop
+        Go to pro shop
       </button>
     </Center>
   );
