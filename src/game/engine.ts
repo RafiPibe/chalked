@@ -219,6 +219,7 @@ export class GameEngine {
     });
     let cue = makeBall(0, HEAD_SPOT.x, HEAD_SPOT.y);
     if (kind === 'respawn' && oldCue?.onTable && objs.every((o) => Math.hypot(o.x - oldCue.x, o.y - oldCue.y) > BALL_R * 2.2)) cue = makeBall(0, oldCue.x, oldCue.y);
+    if (kind === 'respawn' && s.ballInHand) cue.onTable = false;
     this.world.balls = [cue, ...objs];
     this.world.sealed = new Set(s.sealedPockets);
     this.world.mods = defaultMods();
@@ -287,7 +288,7 @@ export class GameEngine {
       this.world.balls = data.balls.map((b) => makeBall(b.id, b.x, b.y, b.id === 0 ? null : (mods.get(b.id) ?? null)));
       if (!this.world.cue()) {
         const spot = this.world.findClearSpot(HEAD_SPOT.x, HEAD_SPOT.y);
-        this.world.balls.unshift(makeBall(0, spot.x, spot.y));
+        this.world.balls.unshift({ ...makeBall(0, spot.x, spot.y), onTable: !s.ballInHand });
       }
       this.snapshotAppearance();
       store().setTableIds(this.world.objectBalls().map((b) => b.id));
@@ -429,7 +430,7 @@ export class GameEngine {
     }
     if (this.tidy) this.stepTidy(dt);
     if (this.intro) this.stepIntro(dt);
-    if (this.ballReturn.step(dt, store().hasRun ? store().pottedIds : [])) sfx.clack(200);
+    if (this.ballReturn.step(dt, this.returnIds())) sfx.clack(200);
     this.stepCamera(dt);
 
     this.strike = Math.max(0, this.strike - dt * 3);
@@ -454,6 +455,13 @@ export class GameEngine {
       m.y += m.vy * dt;
       if (m.x < -RAIL || m.x > TABLE_W + RAIL || m.y < -RAIL || m.y > TABLE_H + RAIL) Object.assign(m, this.newMote(false));
     }
+  }
+
+  /** Balls in the return, in tray order. A scratched cue ball waits at the end until it is placed. */
+  private returnIds(): number[] {
+    const s = store();
+    if (!s.hasRun) return [];
+    return this.world.cue()?.onTable === false ? [...s.pottedIds, 0] : s.pottedIds;
   }
 
   private updateDemo(dt: number) {
@@ -496,9 +504,9 @@ export class GameEngine {
         break;
       case 'pot':
         if (audible) sfx.pocket();
-        if (audible && e.id !== 0) {
+        if (audible) {
           if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.ballReturn.add(e.id, e.pocketId);
-          store().addPotted(e.id);
+          if (e.id !== 0) store().addPotted(e.id);
         }
         this.dust(e.x, e.y, 6, 'rgba(160,200,230,0.45)');
         break;
@@ -557,13 +565,6 @@ export class GameEngine {
         this.particles.push({ kind: 'shard', x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, max: 0.7, size: 1 + Math.random() * 1.6, color: '#d9f1ff', rot: a });
       }
       this.popup(b.x, b.y - 6, 'SHATTERED', '#bfe6ff', 18);
-    }
-    if (tele.scratch) {
-      const cue = this.world.cue();
-      if (cue) {
-        const spot = this.world.findClearSpot(HEAD_SPOT.x, HEAD_SPOT.y, 0);
-        Object.assign(cue, { x: spot.x, y: spot.y, vx: 0, vy: 0, onTable: true });
-      }
     }
     if (res.phantomSwap) this.phantomSwap();
     store().setTableIds(this.world.objectBalls().map((b) => b.id));
@@ -893,10 +894,10 @@ export class GameEngine {
     // ball return
     for (const b of this.ballReturn.balls) {
       const ball = s.runBalls.find((q) => q.id === b.id);
-      if (!ball || b.age <= 0) continue;
+      if ((!ball && b.id !== 0) || b.age <= 0) continue;
       const out = Math.min(1, 0.5 + b.age * 3); // rises out of the cup
       if (b.d === null) drawShadow(ctx, X(b.x), Y(b.y), r);
-      drawBall(ctx, X(b.x), Y(b.y), r * out, b.id, ball, ball.modifier, false, b.roll, t);
+      drawBall(ctx, X(b.x), Y(b.y), r * out, b.id, ball ?? null, ball?.modifier ?? null, false, b.roll, t);
     }
     for (const b of this.ballReturn.balls) {
       const plus = s.runBalls.find((q) => q.id === b.id)?.plus;
