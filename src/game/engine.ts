@@ -452,6 +452,7 @@ export class GameEngine {
     this.seq = { items, i: 0, timer: whiff ? 0.6 : 0.15, streakStep: 0, done: false, hold: 0 };
     if (whiff) {
       sfx.aww();
+      sfx.boom();
       shakeScreen(12);
     }
     else if (res.result.busted) sfx.bust();
