@@ -4,7 +4,7 @@ import { Slate } from './RackSummary';
 
 export function EndScreen() {
   const s = useGameStore(
-    useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, current: st.currentScore, target: st.targetScore, newRun: st.newRun, quit: st.quitToMenu })),
+    useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, current: st.currentScore, target: st.targetScore, newRun: st.newRun, endless: st.goEndless, quit: st.quitToMenu })),
   );
   if (s.phase !== 'GAME_OVER' && s.phase !== 'VICTORY') return null;
   const won = s.phase === 'VICTORY';
@@ -22,13 +22,19 @@ export function EndScreen() {
         <Figure label={best ? 'Run score, new best' : 'Run score'} value={s.score.toLocaleString()} />
         {!best && <Figure label="Best run" value={s.best.toLocaleString()} />}
       </dl>
-      <div className="mt-8 flex gap-3">
+      {won && <p className="mt-6 text-[14px] text-fg-2">Endless keeps your deck and relics. Each target is 1.5 times the last one.</p>}
+      <div className={`flex gap-3 ${won ? 'mt-4' : 'mt-8'}`}>
         <button onClick={s.quit} className="btn btn-secondary btn-lg">
           Menu
         </button>
-        <button onClick={s.newRun} className="btn btn-primary btn-lg">
+        <button onClick={s.newRun} className={`btn btn-lg ${won ? 'btn-secondary' : 'btn-primary'}`}>
           New run
         </button>
+        {won && (
+          <button onClick={s.endless} className="btn btn-primary btn-lg">
+            Go endless
+          </button>
+        )}
       </div>
     </Slate>
   );

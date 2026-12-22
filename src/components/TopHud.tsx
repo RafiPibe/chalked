@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { playMusic, setLevels } from '../game/audio';
+import { RACKS_PER_VENUE, VENUES } from '../game/config';
 import { BOSS_BY_ID } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
@@ -56,7 +57,7 @@ export function TopHud() {
 
       <Stat label="Shots" value={s.shots} warn={s.shots <= 2} />
       <Stat label="Chips" value={`$${s.chips}`} />
-      <Stat label="Rack" value={`${globalRack(s)}/12`} />
+      <Stat label="Rack" value={s.venueIndex < VENUES.length ? `${globalRack(s)}/${VENUES.length * RACKS_PER_VENUE}` : globalRack(s)} />
 
       {/* takes the slack, so the boss rule wraps instead of squeezing its neighbours */}
       <div className="min-w-0 flex-1">

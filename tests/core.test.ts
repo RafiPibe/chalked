@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BallReturn, traySlot } from '../src/game/ballReturn';
-import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W } from '../src/game/config';
+import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
 import { applyBallTransform, bumpUp, dialIn, dropAndCash, effectiveIdent, identLabel, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
@@ -581,6 +581,34 @@ describe('old saves', () => {
     expect(JSON.stringify({ ...next, relics: [] })).not.toContain('laser_sight');
     expect(laserCardToRelic({ ...old, relics: ['a', 'b', 'c', 'd', 'e'] }).relics).toHaveLength(5);
     expect(laserCardToRelic(s).relics).toEqual([]);
+  });
+});
+
+describe('endless', () => {
+  it('carries a won run on, with targets that keep multiplying', () => {
+    const st = () => useGameStore.getState();
+    st().newRun();
+    useGameStore.setState({ venueIndex: 3, rackIndex: 2, targetScore: TARGET_SCORES[3][2], currentScore: 99999, phase: 'SCORING' });
+    const relics = ['tip_jar'];
+    useGameStore.setState({ relics });
+    st().endScoring(st().tableIds);
+    expect(st().phase).toBe('VICTORY');
+    st().goEndless();
+    expect([st().phase, st().hasRun]).toEqual(['SHOP', true]);
+    let last = TARGET_SCORES[3][2];
+    for (let i = 0; i < 15; i++) {
+      st().leaveShop();
+      expect([st().venueIndex, st().rackIndex]).toEqual([4 + Math.floor(i / 3), i % 3]);
+      expect(st().targetScore / last).toBeCloseTo(1.5, 1);
+      expect(st().activeBoss).toBe(i % 3 === 2 ? st().bossTwists[(4 + Math.floor(i / 3)) % 4] : null);
+      last = st().targetScore;
+      useGameStore.setState({ currentScore: last, phase: 'SCORING' });
+      st().endScoring(st().tableIds);
+      expect(st().phase).toBe('VENUE_CLEAR'); // never a second victory
+      st().continueFromVenue();
+    }
+    expect(st().relics).toEqual(relics);
+    expect(targetFor(0, 0)).toBe(TARGET_SCORES[0][0]);
   });
 });
 

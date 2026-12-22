@@ -62,6 +62,15 @@ export const TARGET_SCORES: number[][] = [
   [3900, 5100, 6000],
   [6400, 7500, 8600],
 ];
+
+/** Endless, past the Grand Final: every rack asks for half as much again as the one before. */
+export const ENDLESS_GROWTH = 1.5;
+
+export function targetFor(venue: number, rack: number): number {
+  if (venue < VENUES.length) return TARGET_SCORES[venue][rack];
+  const past = (venue - VENUES.length) * RACKS_PER_VENUE + rack + 1;
+  return Math.round((TARGET_SCORES[VENUES.length - 1][RACKS_PER_VENUE - 1] * ENDLESS_GROWTH ** past) / 100) * 100;
+}
 export const SHOTS_PER_RACK = 7;
 export const HAND_SIZE = 5;
 export const BASE_CHALK = 3;

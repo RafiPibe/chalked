@@ -12,6 +12,7 @@ import {
   suitForNumber,
   TABLE_CLEAR_BONUS,
   TARGET_SCORES,
+  targetFor,
   VENUES,
 } from '../game/config';
 import { BOSSES, CARD_BY_ID, cardCost, CARDS, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
@@ -315,6 +316,7 @@ interface Actions {
   resolveShot(t: ShotTelemetry, tableIds: number[]): ShotResolution;
   endScoring(tableIds: number[]): EndScoringOutcome;
   continueFromVenue(): void;
+  goEndless(): void;
   leaveShop(): void;
   buyCard(i: number): void;
   buyRelic(i: number): void;
@@ -424,10 +426,13 @@ export const nextRackOf = (s: Pick<Data, 'venueIndex' | 'rackIndex' | 'bossTwist
   const last = s.rackIndex === RACKS_PER_VENUE - 1;
   const venue = last ? s.venueIndex + 1 : s.venueIndex;
   const rack = last ? 0 : s.rackIndex + 1;
-  return { venue, rack, target: TARGET_SCORES[venue][rack], boss: rack === RACKS_PER_VENUE - 1 ? (s.bossTwists[venue] ?? null) : null };
+  return { venue, rack, target: targetFor(venue, rack), boss: bossOf(s, venue, rack) };
 };
 
-export const venueName = (i: number) => VENUES[i] ?? VENUES[0];
+/** Each venue's last rack has a boss; endless goes round the same four again. */
+const bossOf = (s: Pick<Data, 'bossTwists'>, venue: number, rack: number) => (rack === RACKS_PER_VENUE - 1 ? (s.bossTwists[venue % VENUES.length] ?? null) : null);
+
+export const venueName = (i: number) => VENUES[i] ?? `Endless ${i - VENUES.length + 1}`;
 
 const slice = (s: Data): TurnSlice => ({
   runBalls: s.runBalls,
@@ -472,7 +477,7 @@ export const useGameStore = create<GameStore>()(
         const s = get();
         let runBalls = s.runBalls;
         if (freshVenue) runBalls = runBalls.map((b) => ({ ...b, shatteredInVenue: false, glassHits: 0 }));
-        const activeBoss = rackIndex === RACKS_PER_VENUE - 1 ? (s.bossTwists[venueIndex] ?? null) : null;
+        const activeBoss = bossOf(s, venueIndex, rackIndex);
         const sealedPockets = activeBoss === 'bouncer' ? shuffle([0, 1, 2, 3, 4, 5]).slice(0, 2) : [];
         const allCards = shuffle([...s.deck, ...s.hand, ...s.discard, ...s.played.map(toCard)]);
         set({
@@ -481,7 +486,7 @@ export const useGameStore = create<GameStore>()(
           runBalls,
           activeBoss,
           sealedPockets,
-          targetScore: TARGET_SCORES[venueIndex][rackIndex],
+          targetScore: targetFor(venueIndex, rackIndex),
           currentScore: 0,
           shotsLeft: SHOTS_PER_RACK,
           isBreak: true,
@@ -768,6 +773,13 @@ export const useGameStore = create<GameStore>()(
 
         continueFromVenue() {
           set({ phase: 'SHOP', shop: makeShop(get()) });
+        },
+
+        /** Carry a won run on past the Grand Final. */
+        goEndless() {
+          if (get().phase !== 'VICTORY') return;
+          set({ hasRun: true });
+          get().continueFromVenue();
         },
 
         leaveShop() {
