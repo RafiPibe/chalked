@@ -6,6 +6,7 @@ import { BOSS_BY_ID } from '../game/content';
 import { scoreHeat } from '../game/scoring';
 import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { Flames } from './Flames';
+import { BossIcon } from './RelicIcon';
 
 const COUNT_MS = 900; // score counts up
 const ROW_MS = 260; // gap between payout lines
@@ -83,11 +84,15 @@ function Summary() {
       </div>
       {s.boss && <p className="relative z-10 mt-1 text-[14px] text-fg-2">You beat the boss table, {BOSS_BY_ID[s.boss].name}</p>}
 
-      <div className="mt-4 flex items-baseline gap-3 tabular-nums">
+      <div className="mt-4 flex items-end justify-between gap-6 tabular-nums">
         <span className="relative isolate">
           {heat > 0 && <Flames heat={heat} width={String(score).length * 40} height={130} />}
           <span className="chalked block font-display text-[96px] leading-[0.85]">{score.toLocaleString()}</span>
         </span>
+        <p className="text-right text-[15px] text-fg-2">
+          Next: {venueDone ? `${venueName(next.venue)}, rack 1` : `rack ${next.rack + 1}`}
+          <span className="block font-display text-[32px] leading-none text-fg">Beat {next.target.toLocaleString()}</span>
+        </p>
       </div>
       <div className="relative mt-4 h-2 rounded-full bg-black/35">
         <div className="h-full rounded-full bg-chalk" style={{ width: `${(score / barMax) * 100}%` }} />
@@ -117,11 +122,18 @@ function Summary() {
       )}
 
       <div className="mt-5 flex items-center justify-between gap-6">
-        <p className="text-[13px] leading-5 text-fg-2">
-          Next: {venueDone ? `${venueName(next.venue)}, rack 1` : `rack ${next.rack + 1}`}, beat <span className="font-medium tabular-nums text-fg">{next.target.toLocaleString()}</span>
-          {next.boss && <span className="block text-[#ff7a76]">Boss table: {BOSS_BY_ID[next.boss].name}</span>}
-          {venueDone && s.glassBroke && <span className="block">Your shattered glass balls are back for it</span>}
-        </p>
+        <div className="text-[13px] leading-5 text-fg-2">
+          {next.boss && (
+            <p className="flex items-center gap-3 font-display text-[28px] leading-none text-[#ff5a52]">
+              <BossIcon className="size-11 shrink-0" />
+              <span>
+                <span className="sr-only">Next is a boss table: </span>
+                {BOSS_BY_ID[next.boss].name}
+              </span>
+            </p>
+          )}
+          {venueDone && s.glassBroke && 'Your shattered glass balls are back next rack'}
+        </div>
         <button onClick={s.next} className="btn btn-primary btn-lg">
           Go to pro shop
         </button>

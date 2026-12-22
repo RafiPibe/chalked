@@ -256,7 +256,7 @@ function Credits() {
   return (
     <dl className="space-y-4 text-[15px] leading-6 [&_a:hover]:decoration-2 [&_a]:underline [&_a]:underline-offset-2 [&_dt]:font-semibold">
       <div>
-        <dt>Relic icons</dt>
+        <dt>Icons</dt>
         <dd>
           Lorc, Delapouite and DarkZaitzev from <Link href="https://game-icons.net">game-icons.net</Link>, recoloured, <Link href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</Link>. Cue from{' '}
           <Link href="https://github.com/mdrakibshekh/uix-icons">UIX Icons</Link>, MIT.
