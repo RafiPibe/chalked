@@ -27,6 +27,7 @@ export function TitleScreen() {
         <p className="mt-12 max-w-[480px] text-[13px] leading-5 text-fg-3">
           4 venues, 3 racks each, 7 shots a rack. Pot balls in number order for Run mult, play cards onto your shot, and repaint your 15-ball roster as you go.
         </p>
+        <p className="mt-4 text-[12px] text-fg-3">Relic icons by Lorc, Delapouite and DarkZaitzev, game-icons.net (CC BY 3.0)</p>
       </div>
     </div>
   );

@@ -29,9 +29,9 @@ export function HandDock() {
   const pips = Math.max(3, s.chalk);
 
   return (
-    <footer className="relative z-10 flex h-52 shrink-0 items-stretch gap-8 border-t border-line bg-base px-6 py-4">
+    <footer className="relative z-10 flex h-52 shrink-0 items-stretch gap-8 border-t border-line bg-base px-6 py-4 max-[1100px]:gap-4 max-[1100px]:px-4">
       {/* Left: piles and chalk */}
-      <div className="flex w-48 shrink-0 flex-col justify-between">
+      <div className="flex w-48 shrink-0 flex-col justify-between max-[1100px]:w-36">
         <div className="space-y-2">
           <div className="flex gap-6 tabular-nums">
             <Count label="Deck" value={s.deck} />
@@ -81,7 +81,8 @@ export function HandDock() {
             <span className="text-[12px] text-fg-3">{aiming ? 'Play cards onto your shot, then aim' : ''}</span>
           )}
         </div>
-        <div className="mt-2 flex items-end justify-center gap-1" onMouseLeave={() => s.preview(null)}>
+        <div className="mt-2 flex w-full items-end justify-center" onMouseLeave={() => s.preview(null)}>
+          {/* slots shrink when space is tight, so cards fan over each other instead of running off */}
           {s.hand.map((c, i) => {
             const def = CARD_BY_ID[c.cardId];
             const locked = c.uid === s.locked;
@@ -102,7 +103,7 @@ export function HandDock() {
                     engine?.cardPuff();
                   }
                 }}
-                className={`rounded-xl transition-transform duration-150 ease-out ${playable ? 'hover:-translate-y-2' : ''} ${active ? '-translate-y-2' : ''}`}
+                className={`relative w-[132px] min-w-0 rounded-xl transition-transform duration-150 ease-out last:min-w-32 hover:z-10 ${playable ? 'hover:-translate-y-2' : ''} ${active ? '-translate-y-2' : ''}`}
                 style={{ rotate: active ? '0deg' : `${(i - mid) * 1.5}deg` }}
                 title={locked ? 'Locked by the Tax Collector' : !affordable ? 'Not enough Chalk' : def.text}
               >
@@ -115,7 +116,7 @@ export function HandDock() {
       </div>
 
       {/* Right: spin and clear */}
-      <div className="flex w-48 shrink-0 flex-col justify-between">
+      <div className="flex w-48 shrink-0 flex-col justify-between max-[1100px]:w-44">
         <SpinControl />
         <button
           disabled={!aiming || s.played.length === 0}

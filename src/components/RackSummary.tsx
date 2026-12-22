@@ -62,7 +62,6 @@ function Summary() {
   const beat = score >= s.target;
   const done = ms >= totalAt;
   const heat = scoreHeat(score, s.target);
-  const times = Math.floor(s.score / s.target);
   // the bar runs past the target, so clearing it is something you watch happen
   const barMax = Math.max(s.score, s.target * 1.1);
 
@@ -82,14 +81,13 @@ function Summary() {
         <h2 className="chalked font-display text-[52px] leading-none">{venueDone ? `${venueName(s.venueIndex)} cleared` : `Rack ${s.rackIndex + 1} cleared`}</h2>
         <RackProgress venue={venueName(s.venueIndex)} cleared={s.rackIndex + 1} />
       </div>
-      {s.boss && <p className="mt-1 text-[14px] text-fg-2">You beat the boss table, {BOSS_BY_ID[s.boss].name}</p>}
+      {s.boss && <p className="relative z-10 mt-1 text-[14px] text-fg-2">You beat the boss table, {BOSS_BY_ID[s.boss].name}</p>}
 
       <div className="mt-4 flex items-baseline gap-3 tabular-nums">
         <span className="relative isolate">
           {heat > 0 && <Flames heat={heat} width={String(score).length * 40} height={130} />}
           <span className="chalked block font-display text-[96px] leading-[0.85]">{score.toLocaleString()}</span>
         </span>
-        <span className={`relative text-[15px] transition-opacity duration-300 ${beat ? 'opacity-100' : 'opacity-0'}`}>{times >= 2 ? `${times}× the target` : 'Target beaten'}</span>
       </div>
       <div className="relative mt-4 h-2 rounded-full bg-black/35">
         <div className="h-full rounded-full bg-chalk" style={{ width: `${(score / barMax) * 100}%` }} />

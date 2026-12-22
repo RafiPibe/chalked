@@ -8,6 +8,8 @@ import type { Ident, RunBall } from '../game/types';
 import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
+import { RelicIcon } from './RelicIcon';
+import { RelicRack } from './RelicRack';
 
 type Service = 'modifier' | 'repaint' | 'remove' | null;
 /** Card removal is blocked at or below this deck size (see removeCard in the store). */
@@ -104,7 +106,7 @@ function ShopSheet() {
                 ))}
               </Shelf>
 
-              <Shelf title="Relics" note={relicsFull ? 'Your 5 slots are full. Sell one in the rack inspector' : `${s.relics.length} of ${MAX_RELICS} slots used`}>
+              <Shelf title="Relics" note={relicsFull ? 'Slots full, sell one to make room' : undefined} action={<RelicRack inShop />}>
                 {shop.relics.length === 0 && <p className="py-8 text-[14px] text-fg-2">You own every relic we stock</p>}
                 {shop.relics.map((o, i) => {
                   const def = RELIC_BY_ID[o.relicId];
@@ -120,8 +122,10 @@ function ShopSheet() {
                       onPreview={setPreview}
                       onBuy={() => buy(() => s.buyRelic(i))}
                     >
-                      <div className="flex w-[260px] items-end gap-3 pb-0.5">
-                        <span className="medallion">{def.glyph}</span>
+                      <div className="flex max-w-[260px] items-end gap-3 pb-0.5">
+                        <span className="medallion h-[60px] w-[60px]">
+                          <RelicIcon id={o.relicId} />
+                        </span>
                         <span>
                           <span className="block text-[15px] font-medium">{def.name}</span>
                           <span className="block text-[13px] leading-[18px] text-fg-2">{def.text}</span>
@@ -183,7 +187,7 @@ function Price({ chips, price }: { chips: number; price: number }) {
 function Shelf({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <div className="mb-2 flex h-8 items-center justify-between">
+      <div className="relative z-10 mb-2 flex h-9 items-center justify-between gap-4 whitespace-nowrap">
         <h3 className="text-[15px] font-medium">
           {title}
           {note && <span className="ml-3 text-[13px] font-normal text-fg-2">{note}</span>}
@@ -200,7 +204,7 @@ function Offer(p: { i: number; name: string; price: number; sold: boolean; chips
   const short = p.price - p.chips;
   const blocked = p.blocked ?? (short > 0 ? `$${short} short` : null);
   return (
-    <div className="flex flex-col items-center">
+    <div className="flex min-w-0 flex-col items-center">
       <div className="stock-in" style={{ animationDelay: `${p.i * 50}ms` }}>
         <div className={`transition-[opacity,transform] duration-300 ease-[var(--ease-out)] ${p.sold ? '-translate-y-6 scale-95 opacity-0' : ''}`} inert={p.sold}>
           {p.children}

@@ -50,22 +50,21 @@ export interface RelicDef {
   name: string;
   text: string;
   price: number;
-  glyph: string;
 }
 
 export const RELICS: RelicDef[] = [
-  { id: 'bankers_glove', name: "Banker's Glove", text: 'Each bank shot grants +$3.', price: 9, glyph: 'BG' },
-  { id: 'corner_lover', name: 'Corner Lover', text: 'Corner pots +1.5× mult. Side pots give no trick mult.', price: 10, glyph: 'CL' },
-  { id: 'heavy_felt', name: 'Heavy Felt', text: '+20% felt friction. +20 base per potted ball.', price: 8, glyph: 'HF' },
-  { id: 'chain_reaction', name: 'Chain Reaction', text: '3+ ball collisions in a shot: +1 Chalk next shot.', price: 9, glyph: 'CR' },
-  { id: 'glass_polish', name: 'Glass Polish', text: 'First Solid potted each rack doubles its base value.', price: 8, glyph: 'GP' },
-  { id: 'high_roller', name: 'High Roller', text: 'Start each rack with +1 Chalk while holding $15+.', price: 10, glyph: 'HR' },
-  { id: 'velvet_cue', name: 'Velvet Cue', text: 'Clean Pocket bonuses +40.', price: 9, glyph: 'VC' },
-  { id: 'pocket_change', name: 'Pocket Change', text: 'Every object ball potted grants +$1.', price: 8, glyph: 'PC' },
-  { id: 'chameleon_chalk', name: 'Chameleon Chalk', text: 'Transform cards grant +$2. Balls transformed this shot add +0.5× when potted.', price: 10, glyph: 'CC' },
-  { id: 'house_painter', name: 'House Painter', text: 'Mutated balls add +35 base when potted.', price: 9, glyph: 'HP' },
-  { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak.', price: 11, glyph: 'ST' },
-  { id: 'straight_flush', name: 'Straight Flush', text: 'Run steps of 3+ grant +$2, and double that step if the whole run shares a suit.', price: 12, glyph: 'SF' },
+  { id: 'bankers_glove', name: "Banker's Glove", text: 'Each bank shot grants +$3.', price: 9 },
+  { id: 'corner_lover', name: 'Corner Lover', text: 'Corner pots +1.5× mult. Side pots give no trick mult.', price: 10 },
+  { id: 'heavy_felt', name: 'Heavy Felt', text: '+20% felt friction. +20 base per potted ball.', price: 8 },
+  { id: 'chain_reaction', name: 'Chain Reaction', text: '3+ ball collisions in a shot: +1 Chalk next shot.', price: 9 },
+  { id: 'glass_polish', name: 'Glass Polish', text: 'First Solid potted each rack doubles its base value.', price: 8 },
+  { id: 'high_roller', name: 'High Roller', text: 'Start each rack with +1 Chalk while holding $15+.', price: 10 },
+  { id: 'velvet_cue', name: 'Velvet Cue', text: 'Clean Pocket bonuses +40.', price: 9 },
+  { id: 'pocket_change', name: 'Pocket Change', text: 'Every object ball potted grants +$1.', price: 8 },
+  { id: 'chameleon_chalk', name: 'Chameleon Chalk', text: 'Transform cards grant +$2. Balls transformed this shot add +0.5× when potted.', price: 10 },
+  { id: 'house_painter', name: 'House Painter', text: 'Mutated balls add +35 base when potted.', price: 9 },
+  { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak.', price: 11 },
+  { id: 'straight_flush', name: 'Straight Flush', text: 'Run steps of 3+ grant +$2, and double that step if the whole run shares a suit.', price: 12 },
 ];
 
 export const RELIC_BY_ID: Record<string, RelicDef> = Object.fromEntries(RELICS.map((r) => [r.id, r]));

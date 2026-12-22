@@ -36,3 +36,7 @@ Deploys to Vercel as a static Vite site with no extra config (build `npm run bui
 | `src/game/audio.ts` | Procedural Web Audio SFX |
 | `src/store/gameStore.ts` | Zustand run state, card plays + undo snapshot, shop, persistence |
 | `src/components/` | React UI (HUD, dock, tooltip, shop, inspector, overlays) |
+
+## Credits
+
+Relic icons are from [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): crossed chains and poker hand by Lorc; chameleon by DarkZaitzev; the rest by Delapouite. The cue is from [UIX Icons](https://github.com/mdrakibshekh/uix-icons) (MIT). Icons were recoloured.

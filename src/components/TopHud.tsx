@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { setMuted, sfx } from '../game/audio';
-import { MAX_RELICS } from '../game/config';
-import { BOSS_BY_ID, RELIC_BY_ID } from '../game/content';
+import { setMuted } from '../game/audio';
+import { BOSS_BY_ID } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
-import { bridgeActive, canSellRelic, globalRack, relicSellPrice, useGameStore, venueName } from '../store/gameStore';
-
-type Pending = { kind: 'sell'; slot: number } | { kind: 'quit' } | null;
+import { bridgeActive, globalRack, useGameStore, venueName } from '../store/gameStore';
 
 export function TopHud() {
   const s = useGameStore(
@@ -19,74 +16,27 @@ export function TopHud() {
       score: st.currentScore,
       shots: st.shotsLeft,
       chips: st.chips,
-      relics: st.relics,
       boss: st.activeBoss,
       muted: st.muted,
-      flash: st.flashRelic,
       streak: st.rackRunStreak,
       bridge: bridgeActive(st),
-      sell: st.sellRelic,
-      selling: canSellRelic(st),
       toggleMute: st.toggleMute,
       quit: st.quitToMenu,
     })),
   );
-  const [pending, setPending] = useState<Pending>(null);
+  const [quitting, setQuitting] = useState(false);
 
   useEffect(() => setMuted(s.muted), [s.muted]);
-  useEffect(() => setPending(null), [s.phase]);
+  useEffect(() => setQuitting(false), [s.phase]);
   if (s.phase === 'MENU') return null;
 
   const pct = Math.min(1, s.score / s.target);
   const boss = s.boss ? BOSS_BY_ID[s.boss] : null;
-  const selling = s.selling;
 
   return (
-    <header className="relative z-40 flex h-16 shrink-0 items-center gap-6 border-b border-line bg-base px-6">
-      {/* Relic rack */}
-      <div className="flex items-center gap-2">
-        {Array.from({ length: MAX_RELICS }, (_, i) => {
-          const id = s.relics[i];
-          const def = id ? RELIC_BY_ID[id] : null;
-          const lit = s.flash === i;
-          return (
-            <div key={i} className="group relative">
-              <button
-                disabled={!def || !selling}
-                onClick={() => def && setPending({ kind: 'sell', slot: i })}
-                aria-label={def ? def.name : 'Empty relic slot'}
-                className={`flex h-10 w-10 items-center justify-center rounded-lg border font-display text-lg leading-none transition-colors duration-150 disabled:cursor-default ${
-                  def ? (lit ? 'border-chalk bg-raised text-chalk' : 'border-line bg-card text-fg-2') : 'border-dashed border-line text-fg-3'
-                } ${selling && def ? 'hover:border-neg hover:text-fg' : ''}`}
-              >
-                {def?.glyph}
-              </button>
-              {def && pending?.kind !== 'sell' && (
-                <div className="pointer-events-none absolute left-0 top-12 z-50 w-60 rounded-xl border border-line bg-card p-3 opacity-0 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-opacity duration-150 group-hover:opacity-100">
-                  <div className="text-[14px] font-medium">{def.name}</div>
-                  <p className="mt-1 text-[13px] leading-5 text-fg-2">{def.text}</p>
-                  {selling && <p className="mt-2 text-[12px] text-fg-3">Click to sell for ${relicSellPrice(def.id)}</p>}
-                </div>
-              )}
-              {pending?.kind === 'sell' && pending.slot === i && def && (
-                <Confirm
-                  text={`Sell ${def.name} for $${relicSellPrice(def.id)}`}
-                  action="Sell"
-                  onYes={() => {
-                    s.sell(i);
-                    sfx.kaching();
-                    setPending(null);
-                  }}
-                  onNo={() => setPending(null)}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
+    <header className="relative z-40 flex h-16 shrink-0 items-center gap-6 border-b border-line bg-base px-6 max-[1100px]:gap-4 max-[1100px]:px-4">
       {/* Scoreboard */}
-      <div className="w-44">
+      <div className="min-w-44 shrink-0 whitespace-nowrap">
         <div className="text-[13px] text-fg-2">
           {venueName(s.venueIndex)} · Rack {s.rackIndex + 1} of 3
         </div>
@@ -103,18 +53,18 @@ export function TopHud() {
       <Stat label="Chips" value={`$${s.chips}`} />
       <Stat label="Rack" value={`${globalRack(s)}/12`} />
 
-      {boss && (
-        <div title={boss.text} className="max-w-56">
-          <div className="flex items-center gap-2 text-[12px] text-fg-3">
-            <span className="h-1.5 w-1.5 rounded-full bg-neg" />
-            Boss table
+      {/* takes the slack, so the boss rule wraps instead of squeezing its neighbours */}
+      <div className="min-w-0 flex-1">
+        {boss && (
+          <div title={boss.text}>
+            <div className="flex items-center gap-2 truncate text-[14px] font-medium leading-5">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-neg" />
+              {boss.name}
+            </div>
+            <div className="line-clamp-2 text-[12px] leading-4 text-fg-2">{boss.text}</div>
           </div>
-          <div className="text-[14px] font-medium leading-5">{boss.name}</div>
-          <div className="truncate text-[12px] text-fg-2">{boss.text}</div>
-        </div>
-      )}
-
-      <div className="flex-1" />
+        )}
+      </div>
       <StreakTracker streak={s.streak} bridge={s.bridge} />
 
       <div className="flex items-center gap-2">
@@ -122,19 +72,18 @@ export function TopHud() {
           <SpeakerIcon muted={s.muted} />
         </button>
         <div className="relative">
-          <button onClick={() => setPending({ kind: 'quit' })} className="btn btn-secondary btn-sm">
+          <button onClick={() => setQuitting(true)} className="btn btn-secondary btn-sm">
             Menu
           </button>
-          {pending?.kind === 'quit' && (
+          {quitting && (
             <Confirm
-              align="right"
               text="Abandon this run? Your best score is kept"
               action="Abandon"
               onYes={() => {
-                setPending(null);
+                setQuitting(false);
                 s.quit();
               }}
-              onNo={() => setPending(null)}
+              onNo={() => setQuitting(false)}
             />
           )}
         </div>
@@ -143,9 +92,9 @@ export function TopHud() {
   );
 }
 
-function Confirm({ text, action, onYes, onNo, align = 'left' }: { text: string; action: string; onYes: () => void; onNo: () => void; align?: 'left' | 'right' }) {
+function Confirm({ text, action, onYes, onNo }: { text: string; action: string; onYes: () => void; onNo: () => void }) {
   return (
-    <div className={`surface rise-in absolute top-12 z-50 w-60 rounded-xl p-3 shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${align === 'right' ? 'right-0' : 'left-0'}`}>
+    <div className={`surface rise-in absolute right-0 top-12 z-50 w-60 rounded-xl p-3 shadow-[0_8px_24px_rgba(0,0,0,0.45)]`}>
       <p className="text-[13px] leading-5 text-fg">{text}</p>
       <div className="mt-3 flex justify-end gap-2">
         <button onClick={onNo} className="btn btn-secondary btn-sm">
@@ -179,17 +128,17 @@ function StreakTracker({ streak, bridge }: { streak: RunStreakState; bridge: boo
   const nextLen = streak.rackRunSequence.length + 1;
   return (
     <div
-      className={`flex h-10 items-center gap-2 rounded-lg border px-3 transition-[opacity,border-color] duration-300 ${idle ? 'border-line opacity-50' : 'border-amber/40 opacity-100'}`}
+      className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 transition-[opacity,border-color] duration-300 ${idle ? 'border-line opacity-50' : 'border-amber/40 opacity-100'}`}
       title="Run streak: pot consecutive numbers (1 → 2 → 3) for escalating mult"
     >
       <span className="text-[13px] font-medium text-amber">Run</span>
       {idle ? (
-        <span className="text-[13px] text-fg-3">Pot any ball to start</span>
+        <span className="text-[13px] text-fg-3">Pot any ball</span>
       ) : (
         <>
-          {shown.length > seq.length && <span className="text-fg-3">…</span>}
+          {shown.length > 2 && <span className={`text-fg-3 ${shown.length > seq.length ? '' : 'min-[1101px]:hidden'}`}>…</span>}
           {seq.map((b, i) => (
-            <span key={i} className="flex items-center gap-1">
+            <span key={i} className={`flex items-center gap-1 ${i < seq.length - 2 ? 'max-[1100px]:hidden' : ''}`}>
               {i > 0 && <span className="text-fg-3">→</span>}
               <span className="flex h-6 min-w-6 items-center justify-center rounded border border-line bg-raised px-1 text-[13px] font-medium tabular-nums">{b.number}</span>
             </span>
