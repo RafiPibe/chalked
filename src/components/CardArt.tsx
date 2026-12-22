@@ -85,7 +85,31 @@ const coin = (x: number, y: number, r = 6) => (
   </g>
 );
 
-/** One picture per card, on a 128 × 64 cover. The top left corner stays clear for the cost. */
+/** Where each picture sits on the cover: its own point (x, y) goes to the middle, drawn at this scale. Pictures without one are drawn to the cover's size. */
+const FRAME: Record<string, [x: number, y: number, scale: number]> = {
+  chalk_up: [72, 32, 1.5],
+  little_extra: [72, 36, 1.5],
+  tip_jar: [72, 31, 1.45],
+  heavy_cue: [72, 39, 1.35],
+  ghost_ball: [72, 38, 1.5],
+  power_break: [74, 37, 1.5],
+  stripe_fever: [68, 32, 1.5],
+  solid_surge: [75, 34, 1.35],
+  clean_sweep: [68, 30, 1.4],
+  mulligan_chalk: [72, 35, 1.45],
+  early_eight: [72, 38, 1.35],
+  chalk_reserve: [76, 33, 1.45],
+  suit_flip: [73, 35, 1.5],
+  bump_up: [78, 32, 1.25],
+  drop_and_cash: [74, 32, 1.4],
+  mirror_ball: [74, 34, 1.6],
+  table_wash: [74, 35, 1.45],
+  wild_eight: [73, 31, 1.25],
+  bridge_shot: [72, 34, 1.3],
+  dial_in: [74, 34, 1.5],
+};
+
+/** One picture per card, filling the 128 × 129 cover. The name is printed over the bottom 24. */
 const ART: Record<string, ReactNode> = {
   chalk_up: (
     <>
@@ -131,20 +155,18 @@ const ART: Record<string, ReactNode> = {
   ),
   magnetic_pocket: (
     <>
-      <circle cx="98" cy="34" r="21" fill={K} />
-      <g fill="none" stroke={B} strokeWidth="1.8" strokeLinecap="round">
-        <path d="M66 14q-14 20 0 40M56 8q-20 26 0 52M46 3q-25 31 0 62" strokeDasharray="6 4" />
-      </g>
-      <g transform="rotate(-90 98 34)">
+      <circle cx="64" cy="42" r="37" fill={K} />
+      <g transform="translate(64 42) rotate(180) scale(1.5) translate(-98 -33)">
         <path d="M80 24v10a18 18 0 0 0 36 0V24h-11v10a7 7 0 0 1-14 0V24z" fill={A} />
         <path d="M80 14h11v11H80zM105 14h11v11h-11z" fill={W} />
       </g>
-      <Ball x={54} y={34} r={10} n={3} c={B} />
+      <path d="M40 78q-9 12 2 24M88 78q9 12-2 24M27 74q-12 17 1 32M101 74q12 17-1 32M14 68q-13 22 0 42M114 68q13 22 0 42" fill="none" stroke={B} strokeWidth="2.4" strokeLinecap="round" strokeDasharray="7 5" />
+      <Ball x={64} y={87} r={15} n={3} c={B} />
     </>
   ),
   heavy_cue: (
     <>
-      <path d="M0 58h128v6H0z" fill={B} />
+      <path d="M0 58h150v60H0z" fill={B} />
       <path d="M66 58l-4 6M72 58l3 6M58 58l-8 6" stroke={K} strokeWidth="1.6" />
       <path d="M22 41q46-15 92-2l-1 3.4q-45-12-90 2.4z" fill={W} />
       <path d="M22 41l22-6 1 4.4-22 5.4z" fill={K} />
@@ -182,7 +204,7 @@ const ART: Record<string, ReactNode> = {
   ),
   stripe_fever: (
     <>
-      <path d="M-10 64L30 -4h13L3 64zM18 64L58 -4h13L31 64zM46 64L86 -4h13L59 64zM74 64l40-68h13L87 64zM102 64l40-68h13L115 64z" fill={B} />
+      <path d={Array.from({ length: 8 }, (_, i) => `M${i * 28 - 60} 100l76-130h13l-76 130z`).join('')} fill={B} />
       <g transform="rotate(38 70 34)">
         <rect x="62" y="-14" width="16" height="48" rx="8" fill={W} stroke={K} strokeWidth="2.4" />
         <rect x="67" y="-2" width="6" height="42" rx="3" fill={A} />
@@ -202,23 +224,23 @@ const ART: Record<string, ReactNode> = {
   ),
   rail_tax: (
     <>
-      <path d="M0 12h128v40H0z" fill={B} />
-      <path d="M0 12h128v3H0zM0 49h128v3H0z" fill={K} opacity="0.5" />
+      <path d="M18 0h92v129H18z" fill={B} />
+      <path d="M18 0h5v129h-5zM105 0h5v129h-5z" fill={K} opacity="0.5" />
       <g fill={W}>
-        {[44, 72, 100].map((x) => (
-          <path key={x} d={`M${x} 2l3 4-3 4-3-4zM${x} 54l3 4-3 4-3-4z`} />
+        {[52, 78, 104].map((y) => (
+          <path key={y} d={`M9 ${y - 5}l4 5-4 5-4-5zM119 ${y - 5}l4 5-4 5-4-5z`} />
         ))}
       </g>
-      <path d="M30 46L52 19l24 27 24-27 14 16" fill="none" stroke={W} strokeWidth="2" strokeDasharray="5 3.4" />
-      {coin(52, 19, 8)}
-      {coin(76, 45, 8)}
-      {coin(100, 19, 8)}
-      <Ball x={30} y={43} r={7.5} c={W} />
+      <path d="M58 94L98 74 30 50 98 24 60 0" fill="none" stroke={W} strokeWidth="2.6" strokeDasharray="7 5" />
+      {coin(96, 74, 12)}
+      {coin(33, 50, 12)}
+      {coin(96, 24, 12)}
+      <Ball x={56} y={93} r={11} c={W} />
     </>
   ),
   clean_sweep: (
     <>
-      <path d="M0 54h128v10H0z" fill={B} />
+      <path d="M0 54h150v60H0z" fill={B} />
       <g transform="rotate(32 74 30)">
         <path d="M71 -30h6v50h-6z" fill={K} />
         <path d="M62 18h24v7H62z" fill={W} />
@@ -287,8 +309,8 @@ const ART: Record<string, ReactNode> = {
   ),
   bump_up: (
     <>
-      <path d="M26 64V54h22V44h22V34h22V24h36v40z" fill={B} />
-      <path d="M26 54h22M48 44h22M70 34h22M92 24h36" stroke={W} strokeWidth="2.4" />
+      <path d="M20 120V54h28V44h22V34h22V24h50v96z" fill={B} />
+      <path d="M20 54h28M48 44h22M70 34h22M92 24h50" stroke={W} strokeWidth="2.4" />
       <path d="M34 46q4-12 14-10M58 34q3-12 13-10" fill="none" stroke={W} strokeWidth="2" strokeDasharray="3.500 3" />
       <Ball x={83} y={22} r={11} n={7} c={A} />
       <path d="M112 20V9h-6l9-9 9 9h-6v11z" fill={W} />
@@ -309,7 +331,7 @@ const ART: Record<string, ReactNode> = {
   mirror_ball: (
     <>
       <Rays x={74} y={34} n={14} c={A} o={0.28} />
-      <path d="M73 -2h2v14h-2z" fill={W} />
+      <path d="M73 -20h2v32h-2z" fill={W} />
       <circle cx="74" cy="35" r="24" fill={B} />
       <g fill={W}>
         <path d="M62 17h7v6h-9zM77 24h8l1 7h-9zM56 32h8v7h-9zM68 40h8v7h-8zM87 33h9l1 6h-9zM80 49h7l-3 6h-5z" />
@@ -359,9 +381,9 @@ const ART: Record<string, ReactNode> = {
   bridge_shot: (
     <>
       <circle cx="74" cy="34" r="25" fill={B} />
-      <path d="M0 52h128v12H0z" fill={A} opacity="0.55" />
-      <path d="M14 34h114v10h-6v20h-10a16 16 0 0 0-32 0H68a16 16 0 0 0-32 0H24V44H14z" fill={A} />
-      <path d="M14 34h114" stroke={K} strokeWidth="2.400" />
+      <path d="M0 58h150v60H0z" fill={K} opacity="0.35" />
+      <path d="M10 34h130v10h-18v60h-10V64a16 16 0 0 0-32 0v40H68V64a16 16 0 0 0-32 0v40H24V44H10z" fill={A} />
+      <path d="M10 34h130" stroke={K} strokeWidth="2.400" />
       <path d="M40 24q15-22 32-4" fill="none" stroke={K} strokeWidth="2" strokeDasharray="4 3" />
       <Ball x={40} y={25} r={8} n={7} c={K} />
       <Ball x={86} y={23} r={10} n={9} c={K} stripe />
@@ -385,9 +407,10 @@ const ART: Record<string, ReactNode> = {
 };
 
 export function CardArt({ id }: { id: string }) {
+  const f = FRAME[id];
   return (
-    <svg viewBox="0 0 128 64" className="absolute inset-x-0 top-0 block w-full" aria-hidden>
-      {ART[id]}
+    <svg viewBox="0 0 128 129" className="absolute inset-x-0 top-0 block w-full" aria-hidden>
+      <g transform={f && `translate(64 54) scale(${f[2]}) translate(${-f[0]} ${-f[1]})`}>{ART[id]}</g>
     </svg>
   );
 }

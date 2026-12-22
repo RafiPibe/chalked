@@ -93,7 +93,7 @@ export function RackInspector() {
         </h3>
         <div className="flex flex-wrap gap-3">
           {cards.map(([key, { card, n }]) => (
-            <div key={key} className="relative">
+            <div key={key} tabIndex={0} className="card-peek relative rounded">
               <CardView cardId={card.cardId} finish={card.finish} />
               {n > 1 && <span className="absolute -right-2 -top-2 rounded-full bg-fg px-2 py-0.5 text-[12px] font-semibold tabular-nums text-ink">×{n}</span>}
             </div>

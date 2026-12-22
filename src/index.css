@@ -399,12 +399,72 @@ button:disabled {
     var(--g);
   box-shadow: 0 8px 16px rgb(0 0 0 / 0.5);
 }
-/* solid ground behind the text, so the print dots stay on the picture */
+/* Only the name shows, printed over the picture. The rest waits behind the striker until the card is hovered. */
 .matchbook-text {
   position: absolute;
-  inset: 62px 0 15px;
-  padding: 4px 6px 0 7px;
+  isolation: isolate;
+  inset: auto 0 15px;
+  padding: 4px 6px 6px 7px;
+  transform: translateY(calc(100% - 25px));
+  transition: transform 200ms var(--ease-out);
+}
+.matchbook-text::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--g);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.matchbook-text p {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.matchbook-name {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+  -webkit-text-stroke: 5px var(--g);
+  paint-order: stroke fill;
+}
+.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .matchbook-text {
+  transform: none;
+}
+.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .matchbook-text::before,
+.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .matchbook-text p {
+  opacity: 1;
+}
+/* the plain version of a card with a finish, held up above it */
+.card-original {
+  position: absolute;
+  bottom: calc(100% + 16px);
+  left: 0;
+  z-index: 50;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms;
+}
+.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .card-original {
+  visibility: visible;
+  opacity: 1;
+}
+.card-original .tape {
+  top: -9px;
+  padding: 2px 14px 0;
+  font-size: 16px;
+  line-height: 18px;
+}
+.tape-cost {
+  top: 4px;
+  width: 32px;
+  padding: 1px 0 0;
+  rotate: -8deg;
+  font-size: 17px;
+  line-height: 15px;
+  text-align: center;
 }
 .matchbook-on {
   outline: 2px solid var(--color-chalk);
@@ -427,7 +487,6 @@ button:disabled {
 /* on a card the finish shines over the picture, never over the words */
 .matchbook[class*='finish-']::before {
   z-index: 0;
-  height: 62px;
   opacity: 0.6;
 }
 .bench {
@@ -773,7 +832,8 @@ button:disabled {
   .finish-shadow::before {
     animation: none;
   }
-  .relic-tag {
+  .relic-tag,
+  .matchbook-text {
     transition: none;
   }
   .bulb {

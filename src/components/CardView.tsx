@@ -5,7 +5,10 @@ import type { Finish } from '../game/types';
 import { CardArt, cardInks } from './CardArt';
 import { BossIcon } from './RelicIcon';
 
-/** A pool-hall matchbook: printed cover, rule text, and a striker strip in the colour of its type. */
+/**
+ * A pool-hall matchbook: picture, name, and a striker strip in the colour of its type.
+ * Inside a `.card-peek`, hover or focus slides the rule text up, and shows the plain card next to one with a finish.
+ */
 export function CardView({ cardId, finish, dim, locked, selected }: { cardId: string; finish?: Finish; dim?: boolean; locked?: boolean; selected?: boolean }) {
   const def = CARD_BY_ID[cardId];
   const arch = ARCHETYPE_STYLE[def.archetype];
@@ -21,7 +24,7 @@ export function CardView({ cardId, finish, dim, locked, selected }: { cardId: st
           <ChalkCost cost={cardCost({ cardId, finish })} was={def.cost} />
         </div>
         <div className="matchbook-text">
-          <div className="whitespace-nowrap font-display text-[18px] leading-[18px]">{def.name}</div>
+          <div className="matchbook-name">{def.name}</div>
           <p className="text-[11px] font-medium leading-[13px]">{def.text}</p>
         </div>
         <div className="striker" style={{ backgroundColor: arch.strip }}>
@@ -34,6 +37,12 @@ export function CardView({ cardId, finish, dim, locked, selected }: { cardId: st
         <span className={`finish-sticker finish-${finish} absolute -top-2 left-2 rounded px-1.5 text-[11px] font-semibold leading-4 ${dim ? 'opacity-45' : ''}`} title={FINISH_BY_ID[finish].card}>
           {FINISH_BY_ID[finish].name} {FINISH_BY_ID[finish].sticker}
         </span>
+      )}
+      {finish && (
+        <div className="card-original" aria-hidden>
+          <CardView cardId={cardId} />
+          <span className="tape">Original</span>
+        </div>
       )}
     </div>
   );
@@ -82,22 +91,16 @@ function Chain({ angle, delay }: { angle: number; delay: number }) {
   );
 }
 
-/** The signature: a cube of cue chalk with the cost pressed into it. A discount leaves the old cost crossed out beside it. */
+/** The signature: a cube of cue chalk with the cost pressed into it. A discount is written on tape stuck over the old cost. */
 function ChalkCost({ cost, was }: { cost: number; was: number }) {
   const cut = cost < was;
   return (
     <span
-      className="flex h-6 min-w-6 shrink-0 items-center justify-center gap-1.5 rounded px-1.5 font-display text-base leading-none text-white"
+      className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded font-display text-base leading-none text-white"
       style={{ background: '#4b8ec2', boxShadow: 'inset 0 -2px 0 rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.3)' }}
       title={cut ? `${cost} Chalk, was ${was}` : `${cost} Chalk`}
     >
-      {cut && (
-        <s className="relative no-underline">
-          {was}
-          <span className="absolute -inset-x-[3px] top-1/2 h-[1.5px] -translate-y-1/2 -rotate-[30deg] bg-[#0b0d14]" />
-        </s>
-      )}
-      {cost}
+      {cut ? <span className="tape tape-cost">{cost}</span> : cost}
     </span>
   );
 }

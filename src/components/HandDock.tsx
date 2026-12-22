@@ -84,7 +84,6 @@ export function HandDock() {
         <div className="mt-2 flex w-full items-end justify-center" onMouseLeave={() => s.preview(null)}>
           {/* slots shrink when space is tight, so cards fan over each other instead of running off */}
           {s.hand.map((c, i) => {
-            const def = CARD_BY_ID[c.cardId];
             const locked = c.uid === s.locked;
             const affordable = cardCost(c) <= s.chalk;
             const active = s.targeting?.uid === c.uid;
@@ -103,9 +102,9 @@ export function HandDock() {
                     engine?.cardPuff();
                   }
                 }}
-                className={`relative w-[132px] min-w-0 rounded-xl transition-transform duration-150 ease-out last:min-w-32 hover:z-10 ${playable ? 'hover:-translate-y-2' : ''} ${active ? '-translate-y-2' : ''}`}
+                className={`card-peek relative w-[132px] min-w-0 rounded-xl transition-transform duration-150 ease-out last:min-w-32 hover:z-10 focus-visible:z-10 ${playable ? 'hover:-translate-y-2' : ''} ${active ? '-translate-y-2' : ''}`}
                 style={{ rotate: active ? '0deg' : `${(i - mid) * 1.5}deg` }}
-                title={locked ? 'Locked by the Tax Collector' : !affordable ? 'Not enough Chalk' : c.finish ? `${def.text} ${FINISH_BY_ID[c.finish].name}: ${FINISH_BY_ID[c.finish].card}` : def.text}
+                title={locked ? 'Locked by the Tax Collector' : !affordable ? 'Not enough Chalk' : c.finish && `${FINISH_BY_ID[c.finish].name}: ${FINISH_BY_ID[c.finish].card}`}
               >
                 <CardView cardId={c.cardId} finish={c.finish} dim={aiming && !affordable && !locked} locked={locked} selected={active} />
               </button>

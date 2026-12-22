@@ -229,7 +229,7 @@ function Offer(p: { i: number; name: string; price: number; sold: boolean; chips
   const short = p.price - p.chips;
   const blocked = p.blocked ?? (short > 0 ? `$${short} short` : null);
   return (
-    <div className="flex min-w-0 flex-col items-center">
+    <div className="card-peek flex min-w-0 flex-col items-center">
       <div className="stock-in" style={{ animationDelay: `${p.i * 50}ms` }}>
         <div className={`transition-[opacity,transform] duration-300 ease-[var(--ease-out)] ${p.sold ? '-translate-y-6 scale-95 opacity-0' : ''}`} inert={p.sold}>
           {p.children}
