@@ -219,7 +219,7 @@ interface Data {
   bossTwists: string[];
   activeBoss: string | null;
   sealedPockets: number[];
-  intro: 'block' | 'laugh' | null; // opening of a boss rack, run by the engine
+  intro: 'block' | 'laugh' | 'leave' | null; // opening of a boss rack, run by the engine
   tableIds: number[];
   turnSnapshot: TurnSlice | null;
   glassPolishUsed: boolean;

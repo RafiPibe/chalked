@@ -231,6 +231,23 @@ export const sfx = {
     sfx.stamp();
     for (const [f, len] of [[523, 0.9], [1247, 0.6], [2093, 0.35]]) tone(c, env(c, 0.12, 0.002, len), 'triangle', f, f * 0.98, len);
   },
+  /** Chain pulled across a card. */
+  chain() {
+    const c = ready();
+    if (!c) return;
+    for (let i = 0; i < 6; i++) {
+      const at = c.currentTime + i * 0.028 + Math.random() * 0.01;
+      noise(c, env(c, 0.16, 0.001, 0.035, at), 'bandpass', 3200 + Math.random() * 2600, 5, 0.05, at);
+    }
+  },
+  /** Padlock snapping shut. */
+  lock() {
+    const c = ready();
+    if (!c) return;
+    noise(c, env(c, 0.5, 0.001, 0.04), 'highpass', 2400, 1, 0.06);
+    tone(c, env(c, 0.35, 0.001, 0.09), 'square', 190, 90, 0.1);
+    tone(c, env(c, 0.12, 0.001, 0.3), 'triangle', 1650, 1600, 0.3);
+  },
   /** Demon laugh. `level` is how loud it is right now, 0..1, for the skull's jaw. */
   laugh() {
     const played = playSample('laugh', 0.9, 3.7, 4.3, 0);

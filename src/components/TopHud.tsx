@@ -19,6 +19,7 @@ export function TopHud() {
       shots: st.shotsLeft,
       chips: st.chips,
       boss: st.activeBoss,
+      intro: st.intro,
       muted: st.muted,
       sound: st.soundVolume,
       music: st.musicVolume,
@@ -62,7 +63,10 @@ export function TopHud() {
         {boss && (
           <div title={boss.text}>
             <div className="flex items-center gap-2 truncate text-[14px] font-medium leading-5">
-              <BossIcon className="size-5 shrink-0 text-[#ff5a52]" />
+              {/* the big skull lands here when the opening ends */}
+              <span id="hud-boss" className={`size-5 shrink-0 text-[#ff5a52] ${s.intro ? 'opacity-0' : 'pop-in'}`}>
+                <BossIcon />
+              </span>
               <span className="sr-only">Impending doom:</span>
               {boss.name}
             </div>

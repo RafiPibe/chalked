@@ -55,6 +55,7 @@ const SLAM_AT = 0.95; // camera is on the pocket, bumper lands
 const ZOOM = 2.6;
 const NEXT_AT = 1.6; // on to the next pocket
 const LAUGH_FOR = 4.3;
+const LEAVE_FOR = 0.7; // skull flies up to the top bar, see DoomIntro
 
 const store = () => useGameStore.getState();
 
@@ -335,7 +336,13 @@ export class GameEngine {
     store().setIntro(null);
   }
 
-  /** Zoom to each sealed pocket and slam its bumper in, pull back, then hold while the skull laughs. */
+  /** Cuts the laugh short, but still lets the skull fly to its place. */
+  skipIntro() {
+    if (this.intro && store().intro === 'laugh') this.intro.t = LAUGH_FOR;
+    else if (store().intro === 'block') this.endIntro();
+  }
+
+  /** Zoom to each sealed pocket and slam its bumper in, pull back, hold while the skull laughs, then while it leaves. */
   private stepIntro(dt: number) {
     const q = this.intro!;
     const before = q.t;
@@ -357,7 +364,14 @@ export class GameEngine {
       if (q.t < 0.45) return;
       store().setIntro('laugh');
       q.t = 0;
-    } else if (q.t >= LAUGH_FOR) this.endIntro();
+    } else if (store().intro === 'laugh') {
+      if (q.t < LAUGH_FOR) return;
+      store().setIntro('leave');
+      q.t = 0;
+    } else if (q.t >= LEAVE_FOR) {
+      sfx.stamp();
+      this.endIntro();
+    }
   }
 
   private stepCamera(dt: number) {
@@ -755,7 +769,7 @@ export class GameEngine {
 
   private cancel() {
     const s = store();
-    this.endIntro();
+    this.skipIntro();
     if (this.aim.dragging) {
       this.aim.dragging = false;
       this.aim.power = 0;

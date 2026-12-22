@@ -309,14 +309,66 @@ button:disabled {
   animation: stock-in 260ms var(--ease-out) backwards;
 }
 /* A boss rack opens: the table goes dark and red behind the laughing skull. */
-.doom {
+.doom-dark {
   background: radial-gradient(ellipse at 50% 42%, rgb(100 11 9 / 0.82), rgb(10 6 5 / 0.97) 65%);
+}
+.doom {
   animation: doom-in 260ms var(--ease-out);
 }
 @keyframes doom-in {
   from {
     opacity: 0;
     scale: 1.25;
+  }
+}
+/* A card gets locked: two chains whip across, then the padlock drops on and snaps shut. Sounds are timed in CardView. */
+.lock-veil {
+  background: rgb(18 17 15 / 0.5);
+  animation: veil-in 300ms 200ms backwards;
+}
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
+}
+.lock-chain {
+  animation: chain-in 200ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+@keyframes chain-in {
+  from {
+    translate: -190px 0;
+  }
+}
+.lock-body {
+  transform-origin: 64px 80px;
+  animation: lock-drop 240ms 620ms cubic-bezier(0.5, 0, 0.9, 0.6) backwards;
+}
+@keyframes lock-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-50px) scale(1.7);
+  }
+}
+.lock-shackle {
+  animation: shackle-shut 90ms 960ms ease-in backwards;
+}
+@keyframes shackle-shut {
+  from {
+    transform: translateY(-9px);
+  }
+}
+.card-locked {
+  animation: card-jolt 260ms 1040ms;
+}
+@keyframes card-jolt {
+  20% {
+    transform: translateY(5px) rotate(-2.5deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(1.5deg);
+  }
+  75% {
+    transform: rotate(-0.8deg);
   }
 }
 /* Cardboard tag tied to a relic. The hole sits level with the medallion: left of the text on the rail, above it in the shop. */
@@ -570,7 +622,12 @@ button:disabled {
   .stock-in,
   .pop-in,
   .rise-in,
-  .doom {
+  .doom,
+  .lock-veil,
+  .lock-chain,
+  .lock-body,
+  .lock-shackle,
+  .card-locked {
     animation: none;
   }
   .relic-tag {

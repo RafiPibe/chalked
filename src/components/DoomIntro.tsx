@@ -5,26 +5,42 @@ import { engine } from '../game/engine';
 import { useGameStore } from '../store/gameStore';
 import { BossIcon } from './RelicIcon';
 
-/** Covers the game while a boss rack opens: clear while the engine blocks pockets, then the skull laughs. Click to skip. */
+/** Covers the game while a boss rack opens: clear while the engine blocks pockets, then the skull laughs and flies up to the top bar. Click to skip. */
 export function DoomIntro() {
   const intro = useGameStore((s) => s.intro);
   if (!intro) return null;
   return (
-    <div className="absolute inset-0 z-30 cursor-pointer" onClick={() => engine?.endIntro()}>
-      {intro === 'laugh' && <Laugh />}
-      <p className="absolute inset-x-0 top-3 text-center text-[13px] text-fg-2">Click to skip</p>
+    // over the top bar while leaving, so the skull can fly into it
+    <div className={`absolute inset-0 ${intro === 'leave' ? 'pointer-events-none z-50' : 'z-30 cursor-pointer'}`} onClick={() => engine?.skipIntro()}>
+      {intro !== 'block' && <Laugh leaving={intro === 'leave'} />}
+      {intro !== 'leave' && <p className="absolute inset-x-0 top-3 text-center text-[13px] text-fg-2">Click to skip</p>}
     </div>
   );
 }
 
-function Laugh() {
+function Laugh({ leaving }: { leaving: boolean }) {
   const boss = useGameStore((s) => BOSS_BY_ID[s.activeBoss!]);
   const head = useRef<HTMLDivElement>(null);
   const jaw = useRef<SVGPathElement>(null);
 
   useEffect(() => {
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (leaving) {
+      const el = head.current!;
+      const pose = el.style.transform;
+      jaw.current!.style.transform = '';
+      el.style.transform = '';
+      const from = el.getBoundingClientRect();
+      const to = document.getElementById('hud-boss')?.getBoundingClientRect();
+      if (still || !to) return;
+      const dx = to.x + to.width / 2 - from.x - from.width / 2;
+      const dy = to.y + to.height / 2 - from.y - from.height / 2;
+      // crouch, then leap
+      el.animate([{ transform: pose || 'none', easing: 'ease-out' }, { transform: 'translateY(24px) scale(1.1, 0.94)', offset: 0.3, easing: 'cubic-bezier(0.6, 0, 0.5, 1)' }, { transform: `translate(${dx}px, ${dy}px) scale(${to.width / from.width})` }], { duration: 680, fill: 'forwards' });
+      return;
+    }
     const laugh = sfx.laugh();
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return laugh?.stop;
+    if (still) return laugh?.stop;
     let open = 0;
     let raf = requestAnimationFrame(function tick(now) {
       // the jaw follows the loudness of the laugh; with sound off it just chatters
@@ -38,16 +54,20 @@ function Laugh() {
       cancelAnimationFrame(raf);
       laugh?.stop();
     };
-  }, []);
+  }, [leaving]);
+  const fade = `transition-opacity duration-300 ${leaving ? 'opacity-0' : ''}`;
 
   return (
     <div className="doom absolute inset-0 flex flex-col items-center justify-center text-center" role="status">
-      <div ref={head} className="text-[#ff5a52]">
+      <div className={`doom-dark absolute inset-0 ${fade}`} />
+      <div ref={head} className="relative text-[#ff5a52]">
         <BossIcon className="block size-[min(300px,38vh)] overflow-visible" jawRef={jaw} />
       </div>
-      <p className="mt-14 text-[15px] text-fg-2">Impending doom</p>
-      <p className="font-display text-[64px] leading-none text-[#ff5a52]">{boss.name}</p>
-      <p className="mt-2 text-[16px]">{boss.text}</p>
+      <div className={`relative mt-14 ${fade}`}>
+        <p className="text-[15px] text-fg-2">Impending doom</p>
+        <p className="font-display text-[64px] leading-none text-[#ff5a52]">{boss.name}</p>
+        <p className="mt-2 text-[16px]">{boss.text}</p>
+      </div>
     </div>
   );
 }
