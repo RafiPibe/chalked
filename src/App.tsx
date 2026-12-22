@@ -4,6 +4,7 @@ import { EndScreen } from './components/Overlays';
 import { HandDock } from './components/HandDock';
 import { RackInspector } from './components/RackInspector';
 import { RelicRail } from './components/RelicRack';
+import { PottedRail } from './components/PottedRail';
 import { RackSummary } from './components/RackSummary';
 import { ShopModal } from './components/ShopModal';
 import { TableCanvas } from './components/TableCanvas';
@@ -17,8 +18,11 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1 flex-col">
         <main className="relative flex min-h-0 flex-1">
           <RelicRail />
-          <div className="min-w-0 flex-1">
-            <TableCanvas />
+          <div className="flex min-w-0 flex-1 flex-col items-center [container-type:size]">
+            <div className="min-h-0 w-full flex-1">
+              <TableCanvas />
+            </div>
+            <PottedRail />
           </div>
           <TitleScreen />
         </main>

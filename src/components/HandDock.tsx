@@ -78,7 +78,7 @@ export function HandDock() {
               ))}
             </>
           ) : (
-            <span className="text-[12px] text-fg-3">{aiming ? 'Play cards onto your shot, then aim' : ''}</span>
+            <span className="text-[12px] text-fg-3">{aiming ? 'Play cards, then aim and pull back to shoot. Esc cancels' : ''}</span>
           )}
         </div>
         <div className="mt-2 flex w-full items-end justify-center" onMouseLeave={() => s.preview(null)}>

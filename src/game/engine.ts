@@ -478,6 +478,7 @@ export class GameEngine {
         break;
       case 'pot':
         if (audible) sfx.pocket();
+        if (audible && e.id !== 0) store().addPotted(e.id);
         this.dust(e.x, e.y, 6, 'rgba(160,200,230,0.45)');
         break;
       case 'volatile':

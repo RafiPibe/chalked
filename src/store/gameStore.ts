@@ -221,6 +221,7 @@ interface Data {
   sealedPockets: number[];
   intro: 'block' | 'laugh' | 'leave' | null; // opening of a boss rack, run by the engine
   tableIds: number[];
+  pottedIds: number[]; // off the table this rack, in the order they dropped
   turnSnapshot: TurnSlice | null;
   glassPolishUsed: boolean;
   rackChipsEarned: number;
@@ -277,6 +278,7 @@ interface Actions {
   reroll(): void;
   sellRelic(slot: number): void;
   setTableIds(ids: number[]): void;
+  addPotted(id: number): void;
   setHover(h: HoverSnapshot | null): void;
   setPreviewCard(id: string | null): void;
   setSpin(s: Spin): void;
@@ -315,6 +317,7 @@ const initialData = (): Data => ({
   sealedPockets: [],
   intro: null,
   tableIds: [],
+  pottedIds: [],
   turnSnapshot: null,
   glassPolishUsed: false,
   rackChipsEarned: 0,
@@ -775,7 +778,14 @@ export const useGameStore = create<GameStore>()(
         },
 
         setTableIds(ids) {
-          set({ tableIds: ids });
+          const s = get();
+          const off = s.runBalls.filter((b) => !b.shatteredInVenue && !ids.includes(b.id)).map((b) => b.id);
+          // keeps the order they dropped in; re-spotted and re-racked balls leave the rail
+          set({ tableIds: ids, pottedIds: [...s.pottedIds.filter((id) => off.includes(id)), ...off.filter((id) => !s.pottedIds.includes(id))] });
+        },
+        addPotted(id) {
+          const s = get();
+          if (!s.pottedIds.includes(id)) set({ pottedIds: [...s.pottedIds, id] });
         },
         setHover(h) {
           const cur = get().hover;

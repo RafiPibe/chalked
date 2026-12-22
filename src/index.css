@@ -308,6 +308,22 @@ button:disabled {
 .stock-in {
   animation: stock-in 260ms var(--ease-out) backwards;
 }
+/* Wooden ball return, as wide as the table above it (284 x 157 units, 8px margins; the rail itself takes 44px). */
+.ball-return {
+  flex-shrink: 0;
+  width: min(100cqw - 16px, (100cqh - 60px) * 284 / 157);
+  height: 38px;
+  margin-bottom: 6px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 10px;
+  background: linear-gradient(#6b4127, #3f2312);
+  box-shadow: 0 4px 10px rgb(0 0 0 / 0.5);
+}
+.ball-return > div {
+  border-radius: 6px;
+  background: linear-gradient(#0d0a08, #211610);
+  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.8);
+}
 /* A boss rack opens: the table goes dark and red behind the laughing skull. */
 .doom-dark {
   background: radial-gradient(ellipse at 50% 42%, rgb(100 11 9 / 0.82), rgb(10 6 5 / 0.97) 65%);

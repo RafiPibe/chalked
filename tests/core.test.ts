@@ -353,3 +353,17 @@ describe('score fire', () => {
     expect(scoreHeat(9000, 200)).toBe(1);
   });
 });
+
+describe('potted rail', () => {
+  it('keeps the order balls dropped and gives back re-spotted and re-racked ones', () => {
+    const st = () => useGameStore.getState();
+    st().newRun();
+    const all = Array.from({ length: 15 }, (_, i) => i + 1);
+    st().setTableIds(all);
+    for (const id of [9, 8, 3]) st().addPotted(id);
+    st().setTableIds(all.filter((id) => ![9, 3].includes(id))); // the 8 was re-spotted
+    expect(st().pottedIds).toEqual([9, 3]);
+    st().setTableIds(all);
+    expect(st().pottedIds).toEqual([]);
+  });
+});

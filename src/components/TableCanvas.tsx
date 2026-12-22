@@ -58,16 +58,11 @@ function TargetingBar() {
         </div>
       );
     return (
-      <>
-      {s.isBreak && (
+      s.isBreak && (
         <div className="surface pointer-events-none absolute left-1/2 top-4 flex h-10 -translate-x-1/2 items-center rounded-xl px-4 text-[13px]">
           Break shot<span className="text-fg-3">&nbsp;· free, doesn't use one of your shots</span>
         </div>
-      )}
-      <div className="pointer-events-none absolute bottom-3 left-6 text-[12px] text-fg-3">
-        Aim with the mouse · press and pull back to shoot · Esc cancels
-      </div>
-      </>
+      )
     );
   }
 
