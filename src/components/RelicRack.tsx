@@ -21,7 +21,7 @@ export function RelicRail() {
 export function RelicRack({ inShop }: { inShop?: boolean }) {
   const { relics, finishes, slots, flash } = useGameStore(useShallow((s) => ({ relics: mine(s).relics, finishes: mine(s).relicFinishes, slots: relicSlots(mine(s)), flash: s.turn === 'you' ? s.flashRelic : null })));
   // Shadow relics add slots: on the rail they shrink to fit between the top bar and the hand
-  const size = inShop ? 36 : `var(--relic, min(60px, calc((var(--app-h) - 320px) / ${slots} - 10px)))`;
+  const size = inShop ? 36 : `var(--relic, min(60px, calc((var(--app-h) - 332px) / ${slots} - 10px)))`;
   const box = { width: size, height: size };
   return (
     <div className={`flex ${inShop ? 'gap-2' : 'flex-col gap-2.5 phone:flex-row'}`}>

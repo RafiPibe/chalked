@@ -7,6 +7,7 @@ import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
 import { bridgeActive, devils, globalRack, mine, useGameStore, venueName } from '../store/gameStore';
 import { PauseMenu } from './Menu';
+import { BallSwatch } from './BallSwatch';
 import { BossIcon } from './RelicIcon';
 
 export function TopHud() {
@@ -50,14 +51,15 @@ export function TopHud() {
   const boss = s.boss ? BOSS_BY_ID[s.boss] : null;
 
   return (
-    <header className="relative z-40 flex h-16 shrink-0 items-center gap-6 border-b border-line bg-base px-6 max-[1100px]:gap-4 max-[1100px]:px-4 phone:h-full phone:w-[104px] phone:flex-col phone:items-stretch phone:gap-2 phone:border-b-0 phone:border-r phone:p-2">
-      {/* Scoreboard */}
-      <div className="min-w-44 shrink-0 whitespace-nowrap phone:min-w-0">
-        <div className="text-[13px] text-fg-2 phone:whitespace-normal phone:text-[11px] phone:leading-[13px]">
-          {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${venueName(s.venueIndex)} · Rack ${s.rackIndex + 1} of 3`}
+    <header className="wood-rail relative z-40 flex h-[76px] shrink-0 items-center gap-4 px-4 max-[1100px]:gap-3 max-[1100px]:px-3 phone:h-full phone:w-[108px] phone:flex-col phone:items-stretch phone:gap-1.5 phone:p-1.5">
+      {/* Scoreboard: a slate let into the wood */}
+      <div className="score-slate flex shrink-0 items-center gap-6 max-[1100px]:gap-4 phone:flex-col phone:items-stretch phone:gap-1.5">
+      <div className="min-w-48 whitespace-nowrap max-[1100px]:min-w-40 phone:min-w-0">
+        <div className="text-[12px] leading-4 text-[#c9cfc8] phone:whitespace-normal phone:text-[11px] phone:leading-[13px]">
+          {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${venueName(s.venueIndex)}, rack ${s.rackIndex + 1} of 3`}
         </div>
         {classic ? (
-          <div className="font-display text-[32px] leading-none phone:text-[24px]">{s.turn === 'you' ? 'Your table' : "The bot's table"}</div>
+          <div className="chalked font-display text-[30px] leading-none phone:text-[22px]">{s.turn === 'you' ? 'Your table' : "The bot's table"}</div>
         ) : duel ? (
           <div className="flex items-baseline justify-between gap-6 tabular-nums phone:mt-1 phone:flex-col phone:gap-0.5">
             {/* the total of a shot flies to whoever took it */}
@@ -66,53 +68,50 @@ export function TopHud() {
           </div>
         ) : (
           <div className="flex items-baseline gap-2 tabular-nums phone:mt-1 phone:flex-col phone:gap-0">
-            <span id="hud-score" className="font-display text-[32px] leading-none">{s.score.toLocaleString()}</span>
-            <span className="text-[13px] text-fg-3">of {s.target.toLocaleString()}</span>
+            <span id="hud-score" className="chalked font-display text-[30px] leading-none">{s.score.toLocaleString()}</span>
+            <span className="text-[13px] leading-none text-[#c9cfc8]">of {s.target.toLocaleString()}</span>
           </div>
         )}
-        {!classic && (
-          <div className={`mt-1 w-full overflow-hidden rounded-full ${duel ? 'h-1 bg-[#ff5a52]' : 'h-0.5 bg-raised'}`}>
-            <div className="h-full bg-chalk transition-transform duration-300" style={{ transform: `scaleX(${pct})`, transformOrigin: 'left' }} />
-          </div>
-        )}
+        {!classic && <Beads pct={pct} duel={duel} />}
       </div>
 
-      <div className="contents phone:grid phone:grid-cols-2 phone:gap-x-1 phone:gap-y-1">
+      <div className="contents phone:grid phone:grid-cols-[1fr_auto] phone:gap-x-1 phone:gap-y-1">
       {!classic && <Stat label="Shots" value={s.shots} warn={s.shots <= 2} />}
       {duel && <Stat label="His shots" value={s.devilShots} />}
       {!classic && <Stat label="Chips" value={`$${s.chips}`} />}
       <div className="contents phone:hidden">{!classic && <Stat label="Rack" value={s.venueIndex < VENUES.length ? `${globalRack(s)}/${VENUES.length * RACKS_PER_VENUE}` : globalRack(s)} />}</div>
       </div>
+      </div>
 
       {/* takes the slack, so the boss rule wraps instead of squeezing its neighbours */}
-      <div className="flex min-w-0 flex-1 items-center gap-6 phone:min-h-0 phone:flex-col phone:items-stretch phone:gap-1 phone:overflow-hidden">
+      <div className={`flex min-w-0 flex-1 items-center gap-3 self-stretch phone:min-h-0 phone:flex-col phone:items-stretch phone:justify-center-safe phone:gap-1 phone:overflow-y-auto phone:[scrollbar-width:none] ${curse || boss ? '' : 'diamonds'}`}>
         {curse && (
-          <div title={curse.curse} className="min-w-0">
-            <div className="truncate text-[14px] font-medium leading-5 text-[#ff5a52]">{curse.name}</div>
-            <div className="line-clamp-2 text-[12px] leading-4 text-fg-2 phone:line-clamp-6 phone:text-[11px] phone:leading-[13px]">{curse.curse}</div>
+          <div title={curse.curse} className="house-note min-w-0">
+            <div className="truncate font-display text-[20px] leading-5 text-[#96201a] phone:whitespace-normal phone:text-[17px] phone:leading-4">{curse.name}</div>
+            <div className="line-clamp-2 text-[12px] leading-[14px] phone:line-clamp-none phone:text-[11px] phone:leading-[13px]">{curse.curse}</div>
           </div>
         )}
         {boss && (
-          <div title={boss.text} className="min-w-0">
-            <div className="flex items-center gap-2 truncate text-[14px] font-medium leading-5 phone:gap-1 phone:whitespace-normal phone:text-[13px] phone:leading-4">
+          <div title={boss.text} className="house-note min-w-0">
+            <div className="flex items-center gap-1.5 truncate font-display text-[20px] leading-5 phone:gap-1 phone:whitespace-normal phone:text-[17px] phone:leading-4">
               {/* the big skull lands here when the opening ends */}
-              <span id="hud-boss" className={`size-5 shrink-0 text-[#ff5a52] ${s.intro ? 'opacity-0' : 'pop-in'}`}>
+              <span id="hud-boss" className={`size-5 shrink-0 text-[#96201a] ${s.intro ? 'opacity-0' : 'pop-in'}`}>
                 <BossIcon />
               </span>
               <span className="sr-only">Impending doom:</span>
               {boss.name}
             </div>
-            <div className="line-clamp-2 text-[12px] leading-4 text-fg-2 phone:line-clamp-6 phone:text-[11px] phone:leading-[13px]">{boss.text}</div>
+            <div className="line-clamp-2 text-[12px] leading-[14px] phone:line-clamp-none phone:text-[11px] phone:leading-[13px]">{boss.text}</div>
           </div>
         )}
       </div>
       {!classic && <StreakTracker streak={s.streak} bridge={s.bridge} />}
 
       <div className="flex items-center gap-2 phone:justify-between phone:gap-1">
-        <button onClick={s.toggleMute} className="btn btn-secondary btn-sm w-8 px-0" aria-label={s.muted ? 'Unmute' : 'Mute'} title={s.muted ? 'Unmute' : 'Mute'}>
+        <button onClick={s.toggleMute} className="plaque w-11 px-0! phone:h-9! phone:w-9" aria-label={s.muted ? 'Unmute' : 'Mute'} title={s.muted ? 'Unmute' : 'Mute'}>
           <SpeakerIcon muted={s.muted} />
         </button>
-        <button onClick={() => setMenuOpen(true)} className="btn btn-secondary btn-sm phone:flex-1 phone:px-0">
+        <button onClick={() => setMenuOpen(true)} className="plaque phone:h-9! phone:flex-1 phone:px-0! phone:text-[17px]!">
           Menu
         </button>
         {menuOpen && <PauseMenu onClose={() => setMenuOpen(false)} />}
@@ -125,17 +124,30 @@ function DuelScore({ name, score, up, devil }: { name: string; score: number; up
   return (
     <span className={`flex items-baseline gap-1.5 transition-opacity duration-150 ${up ? '' : 'opacity-60'}`}>
       {devil && <BossIcon className="size-6 self-center text-[#ff5a52]" />}
-      <span className={devil ? 'sr-only' : 'text-[13px] text-fg-2'}>{name}</span>
-      <span id={up ? 'hud-score' : undefined} className={`font-display text-[32px] leading-none phone:text-[24px] ${devil ? 'text-[#ff5a52]' : ''}`}>{score.toLocaleString()}</span>
+      <span className={devil ? 'sr-only' : 'text-[13px] leading-none text-[#c9cfc8]'}>{name}</span>
+      <span id={up ? 'hud-score' : undefined} className={`chalked font-display text-[30px] leading-none phone:text-[24px] ${devil ? 'text-[#ff5a52]' : ''}`}>{score.toLocaleString()}</span>
     </span>
+  );
+}
+
+/** Score beads on a wire. They slide to the left as you score; against the Devil the ones on the right are his. */
+function Beads({ pct, duel }: { pct: number; duel: boolean }) {
+  // the last bead waits for the full target
+  const mine = duel ? Math.round(pct * 10) : Math.floor(pct * 10);
+  return (
+    <div className="beads" aria-hidden>
+      {Array.from({ length: 10 }, (_, i) => (
+        <span key={i} className={i < mine ? 'bead-mine' : duel ? 'bead-his' : ''} style={{ transitionDelay: `${i * 30}ms` }} />
+      ))}
+    </div>
   );
 }
 
 function Stat({ label, value, warn }: { label: string; value: string | number; warn?: boolean }) {
   return (
     <div>
-      <div className="text-[12px] text-fg-3 phone:whitespace-nowrap phone:text-[11px]">{label}</div>
-      <div className={`font-display text-[28px] leading-none tabular-nums phone:text-[24px] ${warn ? 'text-neg' : 'text-fg'}`}>{value}</div>
+      <div className="text-[12px] leading-4 text-[#c9cfc8] phone:whitespace-nowrap phone:text-[11px] phone:leading-3">{label}</div>
+      <div className={`chalked font-display text-[30px] leading-none tabular-nums phone:text-[24px] ${warn ? 'text-[#ff7a72]' : ''}`}>{value}</div>
     </div>
   );
 }
@@ -151,19 +163,18 @@ function StreakTracker({ streak, bridge }: { streak: RunStreakState; bridge: boo
   const nextLen = streak.rackRunSequence.length + 1;
   return (
     <div
-      className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 transition-[opacity,border-color] duration-300 phone:h-auto phone:flex-wrap phone:gap-1 phone:px-2 phone:py-1 ${idle ? 'border-line opacity-50 phone:hidden' : 'border-amber/40 opacity-100'}`}
+      className={`ball-trough flex h-11 shrink-0 items-center gap-2 whitespace-nowrap px-4 phone:h-auto phone:flex-wrap phone:justify-center phone:gap-1 phone:px-1.5 phone:py-1 ${idle ? 'phone:hidden' : ''}`}
       title="Run streak: pot consecutive numbers (1 → 2 → 3) for escalating mult"
     >
-      <span className="text-[13px] font-medium text-amber">Run</span>
+      <span className={`font-display text-[20px] leading-none text-amber phone:text-[17px] ${idle ? 'opacity-60' : ''}`}>Run</span>
       {idle ? (
         <span className="text-[13px] text-fg-3">Pot any ball</span>
       ) : (
         <>
-          {shown.length > 2 && <span className={`text-fg-3 ${shown.length > seq.length ? '' : 'min-[1101px]:hidden'}`}>…</span>}
+          {shown.length > 2 && <span className={`text-fg-3 phone:hidden ${shown.length > seq.length ? '' : 'min-[1101px]:hidden'}`}>…</span>}
           {seq.map((b, i) => (
-            <span key={i} className={`flex items-center gap-1 ${i < seq.length - 2 ? 'max-[1100px]:hidden' : ''}`}>
-              {i > 0 && <span className="text-fg-3">→</span>}
-              <span className="flex h-6 min-w-6 items-center justify-center rounded border border-line bg-raised px-1 text-[13px] font-medium tabular-nums">{b.number}</span>
+            <span key={i} className={`-mx-0.5 ${i < seq.length - 2 ? 'max-[1100px]:hidden' : ''}`}>
+              <span className="block phone:[zoom:0.82]"><BallSwatch ident={b} size={28} /></span>
             </span>
           ))}
           {nexts.length > 0 && (
