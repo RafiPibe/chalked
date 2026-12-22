@@ -1,37 +1,6 @@
 import { useShallow } from 'zustand/shallow';
-import { sfx, unlockAudio } from '../game/audio';
 import { globalRack, useGameStore, venueName } from '../store/gameStore';
 import { Slate } from './RackSummary';
-
-export function TitleScreen() {
-  const { phase, best, newRun } = useGameStore(useShallow((s) => ({ phase: s.phase, best: s.bestRunScore, newRun: s.newRun })));
-  if (phase !== 'MENU') return null;
-  return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[radial-gradient(ellipse_at_center,rgba(18,17,15,0.35),rgba(18,17,15,0.85))]">
-      <div className="rise-in flex flex-col items-center text-center">
-        <h1 className="font-display text-[144px] leading-[0.82] tracking-[-0.01em]" style={{ textShadow: '0 4px 24px rgba(0,0,0,0.6)' }}>
-          Chalked
-        </h1>
-        <p className="mt-3 text-[20px] leading-7 text-fg-2">Stack the deck. Bend the felt.</p>
-        <button
-          onClick={() => {
-            unlockAudio();
-            sfx.cueCrack(0.7);
-            newRun();
-          }}
-          className="btn btn-primary btn-lg mt-8 w-48"
-        >
-          Start run
-        </button>
-        {best > 0 && <p className="mt-4 text-[13px] tabular-nums text-fg-3">Best run {best.toLocaleString()}</p>}
-        <p className="mt-12 max-w-[480px] text-[13px] leading-5 text-fg-3">
-          4 venues, 3 racks each, 7 shots a rack. Pot balls in number order for Run mult, play cards onto your shot, and repaint your 15-ball roster as you go.
-        </p>
-        <p className="mt-4 text-[12px] text-fg-3">Relic icons by Lorc, Delapouite and DarkZaitzev, game-icons.net (CC BY 3.0)</p>
-      </div>
-    </div>
-  );
-}
 
 export function EndScreen() {
   const s = useGameStore(

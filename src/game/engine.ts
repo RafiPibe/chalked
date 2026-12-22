@@ -55,6 +55,7 @@ const store = () => useGameStore.getState();
 
 /** Shake the whole page (HUD, table and dock), strength in px. */
 export function shakeScreen(power: number) {
+  if (!store().screenShake) return;
   const el = document.getElementById('root');
   if (!el?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const p = Math.min(16, power);
@@ -750,7 +751,7 @@ export class GameEngine {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, v.w, v.h);
     ctx.save();
-    if (this.shake > 0) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    if (this.shake > 0 && store().screenShake) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
     const X = (x: number) => v.ox + x * S;
     const Y = (y: number) => v.oy + y * S;

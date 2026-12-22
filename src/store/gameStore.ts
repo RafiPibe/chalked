@@ -234,6 +234,9 @@ interface Data {
   runScore: number;
   bestRunScore: number;
   muted: boolean;
+  soundVolume: number; // 0..1
+  musicVolume: number; // 0..1
+  screenShake: boolean;
   spin: Spin;
   uid: number;
   hasRun: boolean;
@@ -280,6 +283,7 @@ interface Actions {
   setBreakdownShown(n: number): void;
   setFlashRelic(i: number | null): void;
   toggleMute(): void;
+  setSettings(patch: Partial<Pick<Data, 'muted' | 'soundVolume' | 'musicVolume' | 'screenShake'>>): void;
   toggleInspector(v?: boolean): void;
 }
 
@@ -322,6 +326,9 @@ const initialData = (): Data => ({
   runScore: 0,
   bestRunScore: 0,
   muted: false,
+  soundVolume: 1,
+  musicVolume: 0.5,
+  screenShake: true,
   spin: { x: 0, y: 0 },
   uid: 0,
   hasRun: false,
@@ -464,6 +471,9 @@ export const useGameStore = create<GameStore>()(
             ...initialData(),
             bestRunScore: prev.bestRunScore,
             muted: prev.muted,
+            soundVolume: prev.soundVolume,
+            musicVolume: prev.musicVolume,
+            screenShake: prev.screenShake,
             tableNonce: prev.tableNonce,
             uid,
             deck,
@@ -783,6 +793,9 @@ export const useGameStore = create<GameStore>()(
         },
         setFlashRelic(i) {
           set({ flashRelic: i });
+        },
+        setSettings(patch) {
+          set(patch);
         },
         toggleMute() {
           set({ muted: !get().muted });

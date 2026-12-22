@@ -1,17 +1,21 @@
 /** Procedural Web Audio SFX. Every sound is synthesised except the samples in public/sounds. */
 
 let ctx: AudioContext | null = null;
-let master: GainNode | null = null;
+let master: GainNode | null = null; // sound effects
+let musicBus: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
 const samples: Record<string, AudioBuffer> = {};
-let muted = false;
+let levels = { sound: 1, music: 0.5 };
 let lastClack = 0;
 let wantMusic = false;
 let music: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
-export function setMuted(m: boolean) {
-  muted = m;
-  if (master && ctx) master.gain.setTargetAtTime(m ? 0 : 0.8, ctx.currentTime, 0.02);
+/** Volumes 0..1. Muted is just both at 0. */
+export function setLevels(sound: number, music: number) {
+  levels = { sound, music };
+  if (!ctx) return;
+  master!.gain.setTargetAtTime(sound * 0.8, ctx.currentTime, 0.02);
+  musicBus!.gain.setTargetAtTime(music * 0.4, ctx.currentTime, 0.02);
 }
 
 /** Call from the first pointer interaction (browser autoplay policy). */
@@ -21,11 +25,14 @@ export function unlockAudio() {
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.8;
+    master.gain.value = levels.sound * 0.8;
+    musicBus = ctx.createGain();
+    musicBus.gain.value = levels.music * 0.4;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.ratio.value = 4;
     master.connect(comp).connect(ctx.destination);
+    musicBus.connect(comp);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -43,10 +50,10 @@ export function unlockAudio() {
   if (ctx.state === 'suspended') void ctx.resume();
 }
 
-/** Fade the looping shop tune in or out. Mute only silences it, so it is still going when unmuted. */
+/** Fade the looping shop tune in or out. Volume 0 only silences it, so it is still going when turned back up. */
 export function shopMusic(on: boolean) {
   wantMusic = on;
-  if (!ctx || !master) return;
+  if (!ctx || !musicBus) return;
   const t = ctx.currentTime;
   if (on && !music && samples.shop) {
     const src = ctx.createBufferSource();
@@ -57,8 +64,8 @@ export function shopMusic(on: boolean) {
     src.loopEnd = 88.4;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(0.25, t + 0.8);
-    src.connect(gain).connect(master);
+    gain.gain.linearRampToValueAtTime(1, t + 0.8);
+    src.connect(gain).connect(musicBus);
     src.start();
     music = { src, gain };
   } else if (!on && music) {
@@ -70,7 +77,7 @@ export function shopMusic(on: boolean) {
 }
 
 function ready(): AudioContext | null {
-  return ctx && master && !muted && ctx.state === 'running' ? ctx : null;
+  return ctx && master && levels.sound > 0 && ctx.state === 'running' ? ctx : null;
 }
 
 function env(c: AudioContext, gain: number, attack: number, decay: number, t0 = c.currentTime): GainNode {
@@ -141,6 +148,13 @@ export const sfx = {
     const g = env(c, 0.08 + v * 0.5, 0.001, 0.05 + v * 0.04);
     tone(c, g, 'sine', 2900 + Math.random() * 500, 1900, 0.07);
     noise(c, env(c, 0.06 + v * 0.25, 0.001, 0.03), 'highpass', 3500, 0.7, 0.05);
+  },
+  /** Rubber stamp hitting paper on a wooden table. */
+  stamp() {
+    const c = ready();
+    if (!c) return;
+    tone(c, env(c, 0.7, 0.002, 0.16), 'sine', 150, 48, 0.2);
+    noise(c, env(c, 0.4, 0.002, 0.06), 'lowpass', 1400, 0.6, 0.1);
   },
   feltThud() {
     const c = ready();

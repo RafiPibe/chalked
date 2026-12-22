@@ -176,14 +176,6 @@ function RackProgress({ venue, cleared }: { venue: string; cleared: number }) {
 export function Slate({ children, className = '', onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-auto bg-black/60 p-4" onClick={onClick}>
-      {/* grain that breaks up solid shapes like chalk on slate */}
-      <svg width="0" height="0" className="absolute" aria-hidden>
-        <filter id="chalk-grain" x="-2%" y="-2%" width="104%" height="104%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" />
-          <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -5 3.7" />
-          <feComposite in="SourceGraphic" operator="in" />
-        </filter>
-      </svg>
       <div className={`slate scale-up rise-in m-auto max-w-full px-10 py-7 ${className}`}>{children}</div>
     </div>
   );

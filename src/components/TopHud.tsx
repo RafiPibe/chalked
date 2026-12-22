@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { setMuted } from '../game/audio';
+import { setLevels } from '../game/audio';
 import { BOSS_BY_ID } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
 import { bridgeActive, globalRack, useGameStore, venueName } from '../store/gameStore';
+import { PauseMenu } from './Menu';
 
 export function TopHud() {
   const s = useGameStore(
@@ -18,16 +19,16 @@ export function TopHud() {
       chips: st.chips,
       boss: st.activeBoss,
       muted: st.muted,
+      sound: st.soundVolume,
+      music: st.musicVolume,
       streak: st.rackRunStreak,
       bridge: bridgeActive(st),
       toggleMute: st.toggleMute,
-      quit: st.quitToMenu,
     })),
   );
-  const [quitting, setQuitting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  useEffect(() => setMuted(s.muted), [s.muted]);
-  useEffect(() => setQuitting(false), [s.phase]);
+  useEffect(() => setLevels(s.muted ? 0 : s.sound, s.muted ? 0 : s.music), [s.muted, s.sound, s.music]);
   if (s.phase === 'MENU') return null;
 
   const pct = Math.min(1, s.score / s.target);
@@ -71,40 +72,12 @@ export function TopHud() {
         <button onClick={s.toggleMute} className="btn btn-secondary btn-sm w-8 px-0" aria-label={s.muted ? 'Unmute' : 'Mute'} title={s.muted ? 'Unmute' : 'Mute'}>
           <SpeakerIcon muted={s.muted} />
         </button>
-        <div className="relative">
-          <button onClick={() => setQuitting(true)} className="btn btn-secondary btn-sm">
-            Menu
-          </button>
-          {quitting && (
-            <Confirm
-              text="Abandon this run? Your best score is kept"
-              action="Abandon"
-              onYes={() => {
-                setQuitting(false);
-                s.quit();
-              }}
-              onNo={() => setQuitting(false)}
-            />
-          )}
-        </div>
+        <button onClick={() => setMenuOpen(true)} className="btn btn-secondary btn-sm">
+          Menu
+        </button>
+        {menuOpen && <PauseMenu onClose={() => setMenuOpen(false)} />}
       </div>
     </header>
-  );
-}
-
-function Confirm({ text, action, onYes, onNo }: { text: string; action: string; onYes: () => void; onNo: () => void }) {
-  return (
-    <div className={`surface rise-in absolute right-0 top-12 z-50 w-60 rounded-xl p-3 shadow-[0_8px_24px_rgba(0,0,0,0.45)]`}>
-      <p className="text-[13px] leading-5 text-fg">{text}</p>
-      <div className="mt-3 flex justify-end gap-2">
-        <button onClick={onNo} className="btn btn-secondary btn-sm">
-          Keep
-        </button>
-        <button onClick={onYes} className="btn btn-sm bg-neg text-ink hover:brightness-110">
-          {action}
-        </button>
-      </div>
-    </div>
   );
 }
 
