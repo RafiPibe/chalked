@@ -163,7 +163,7 @@ export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Le
   }, [picked]);
 
   return (
-    <div className="flex flex-col items-center gap-7">
+    <div className="wall flex flex-col items-center gap-7 phone:gap-5">
       <h2 className="chalked font-display text-[72px] leading-[0.8]">{picked === 'devil' ? 'How bad do you want it?' : picked ? 'How good is the bot?' : 'Pick a game'}</h2>
       {!bill || !picked ? (
         <div className="flex gap-7 max-[860px]:gap-3">
@@ -205,7 +205,7 @@ export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Le
                       )}
                     </span>
                   </span>
-                  <span className="mt-1 block text-[14px] leading-[18px]">{HOW[picked][i].text}</span>
+                  <span className="mt-1 block text-[14px] leading-[18px] phone:text-[17px] phone:leading-[20px]">{HOW[picked][i].text}</span>
                 </span>
               </button>
             ))}
@@ -213,7 +213,7 @@ export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Le
         </div>
       )}
       <button
-        className="plaque"
+        className="plaque phone:h-14! phone:px-10! phone:text-[28px]!"
         onClick={() => {
           sfx.click();
           if (picked) setPicked(null);
@@ -242,7 +242,7 @@ function Printed({ bill }: { bill: Bill }) {
           <span className="bill-name" style={{ fontSize: bill.name.length > 8 ? 47 : 76 }}>
             {bill.name}
           </span>
-          <span className="mt-1.5 block text-balance text-[14px] font-medium leading-[18px]">{bill.text}</span>
+          <span className="mt-1.5 block text-balance text-[14px] font-medium leading-[18px] phone:text-[16px] phone:leading-[19px]">{bill.text}</span>
         </span>
       </span>
       <span className="tape bill-tape" aria-hidden />

@@ -10,8 +10,8 @@ export function RelicRail() {
   const menu = useGameStore((s) => s.phase === 'MENU' || s.mode === 'classic');
   if (menu) return null;
   return (
-    <aside className="relative z-20 flex w-[84px] shrink-0 flex-col items-center gap-2 pt-3" aria-label="Your relics">
-      <h2 className="text-[12px] text-fg-2">Relics</h2>
+    <aside className="relative z-20 flex w-[84px] shrink-0 flex-col items-center gap-2 pt-3 phone:w-auto phone:flex-row phone:justify-center phone:pt-1" aria-label="Your relics">
+      <h2 className="text-[12px] text-fg-2 phone:sr-only">Relics</h2>
       <RelicRack />
     </aside>
   );
@@ -21,10 +21,10 @@ export function RelicRail() {
 export function RelicRack({ inShop }: { inShop?: boolean }) {
   const { relics, finishes, slots, flash } = useGameStore(useShallow((s) => ({ relics: mine(s).relics, finishes: mine(s).relicFinishes, slots: relicSlots(mine(s)), flash: s.turn === 'you' ? s.flashRelic : null })));
   // Shadow relics add slots: on the rail they shrink to fit between the top bar and the hand
-  const size = inShop ? 36 : `min(60px, calc((100vh - 320px) / ${slots} - 10px))`;
+  const size = inShop ? 36 : `var(--relic, min(60px, calc((var(--app-h) - 320px) / ${slots} - 10px)))`;
   const box = { width: size, height: size };
   return (
-    <div className={`flex ${inShop ? 'gap-2' : 'flex-col gap-2.5'}`}>
+    <div className={`flex ${inShop ? 'gap-2' : 'flex-col gap-2.5 phone:flex-row'}`}>
       {Array.from({ length: slots }, (_, i) => {
         const id = relics[i];
         if (!id) return <div key={i} style={box} className="rounded-full border border-dashed border-fg/20" role="img" aria-label="Empty relic slot" />;
@@ -34,10 +34,10 @@ export function RelicRack({ inShop }: { inShop?: boolean }) {
         return (
           // keyed by relic, so a double-click on Sell cannot hit the relic that slides into this slot
           <div key={id} className="group relative">
-            <button aria-label={`${name}: ${def.text}${finish ? ` ${FINISH_BY_ID[finish].relic}` : ''}`} style={box} className={`medallion cursor-default ${finish ? `finish-${finish}` : ''} ${flash === i ? 'medallion-lit' : ''}`}>
+            <button tabIndex={0} aria-label={`${name}: ${def.text}${finish ? ` ${FINISH_BY_ID[finish].relic}` : ''}`} style={box} className={`medallion cursor-default ${finish ? `finish-${finish}` : ''} ${flash === i ? 'medallion-lit' : ''}`}>
               <RelicIcon id={id} />
             </button>
-            <div className={`invisible absolute z-50 opacity-0 transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${inShop ? 'right-0 top-full pt-2' : 'left-full top-0 pl-2'}`}>
+            <div className={`invisible absolute z-50 opacity-0 transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${inShop ? 'right-0 top-full pt-2' : 'left-full top-0 pl-2 phone:left-1/2 phone:top-full phone:-translate-x-1/2 phone:pl-0 phone:pt-2'}`}>
               <div className={`relic-tag ${inShop ? 'relic-tag-below' : ''}`}>
                 <div className="relic-tag-text">
                   <div className="font-display text-[26px] leading-none">{def.name}</div>

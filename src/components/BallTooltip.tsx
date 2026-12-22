@@ -5,6 +5,7 @@ import { MODIFIER_BY_ID } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import { applyBallTransform, effectiveIdent, formatBeforeAfter, identLabel, isMutated, mirrorBall, previewLabel, scoredValue, suitName } from '../game/transforms';
 import { bridgeActive, useGameStore } from '../store/gameStore';
+import { touch } from '../viewport';
 import { BallSwatch } from './BallSwatch';
 
 export function BallTooltip({ width, height }: { width: number; height: number }) {
@@ -26,8 +27,8 @@ export function BallTooltip({ width, height }: { width: number; height: number }
 
   useLayoutEffect(() => {
     if (!ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    if (Math.abs(r.width - size.w) > 1 || Math.abs(r.height - size.h) > 1) setSize({ w: r.width, h: r.height });
+    const { offsetWidth: w, offsetHeight: h } = ref.current;
+    if (w !== size.w || h !== size.h) setSize({ w, h });
   });
 
   const { hover } = s;
@@ -35,7 +36,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
   if (!hover || (s.phase !== 'AIMING' && !inShop)) return null;
 
   // position: above the ball, flipping below/left/right near edges
-  const gap = hover.r + 10;
+  const gap = hover.r + (touch ? 26 : 10); // clear of the finger
   let top = hover.y - gap - size.h;
   if (top < 6) top = Math.min(height - size.h - 6, hover.y + gap);
   let left = hover.x - size.w / 2;
@@ -48,7 +49,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
           <BallSwatch ident={null} cue size={26} />
           <div>
             <div className="font-display text-[24px] leading-none">Cue ball</div>
-            <div className="text-[13px] leading-4">Set spin bottom right, pull back to shoot</div>
+            <div className="text-[13px] leading-4">{touch ? 'Drag to aim, pull the bar to shoot' : 'Set spin bottom right, pull back to shoot'}</div>
           </div>
         </div>
       );

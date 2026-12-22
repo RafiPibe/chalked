@@ -12,13 +12,13 @@ import { TopHud } from './components/TopHud';
 
 export default function App() {
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-base">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-base phone:flex-row">
       <TextureDefs />
       <TopHud />
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <main className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col phone:flex-row">
+        <main className="relative flex min-h-0 min-w-0 flex-1 phone:flex-col">
           <RelicRail />
-          <div className="min-w-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1">
             <TableCanvas />
           </div>
           <TitleScreen />

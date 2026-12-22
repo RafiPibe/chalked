@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* see viewport.ts */
+@custom-variant phone (&:where([data-phone] *));
+
 /* Pool hall after midnight: warm graphite chrome, the lit table carries the colour.
    One accent (cue chalk blue); amber belongs to the Run streak only. */
 @theme {
@@ -38,6 +41,11 @@ body,
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  touch-action: manipulation; /* a double tap plays a card, it must not zoom the page */
 }
 
 body {
@@ -447,7 +455,7 @@ button:disabled {
   position: fixed;
   inset: auto 16px 220px auto;
   width: 336px;
-  max-height: calc(100vh - 236px);
+  max-height: calc(var(--app-h) - 236px);
   overflow: auto;
   margin: 0;
   padding: 14px 18px 10px;
@@ -1265,4 +1273,114 @@ button:disabled {
   .bill * {
     animation: none !important;
   }
+}
+
+/* ── Phones and tablets (attributes and sizes from viewport.ts) ───── */
+[data-touch] body {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: var(--app-w);
+  height: var(--app-h);
+}
+/* Upright phone: the page lies on its side. Dialogs and popovers sit outside the page, so each is turned by itself. */
+[data-sideways] body {
+  left: 100vw;
+  transform-origin: 0 0;
+  transform: rotate(90deg);
+}
+[data-sideways] :is(dialog, [popover]) {
+  inset: 0 auto auto 100vw;
+  margin: 0;
+  transform-origin: 0 0;
+  rotate: 90deg;
+  transform: translate(calc(var(--app-w) / 2 - 50%), calc(var(--app-h) / 2 - 50%));
+}
+[data-sideways] .pause {
+  width: max-content;
+  max-width: none;
+  max-height: none;
+}
+[data-touch] .card-peek {
+  cursor: pointer; /* iOS only shows hover styles on things that look clickable */
+}
+/* nothing to hover with, so cards on sale say what they do right away */
+[data-touch] :is(.shelf, .cabinet) .card-peek .matchbook-text {
+  transform: none;
+}
+[data-touch] :is(.shelf, .cabinet) .card-peek .matchbook-text::before,
+[data-touch] :is(.shelf, .cabinet) .card-peek .matchbook-text p {
+  opacity: 1;
+}
+
+[data-phone] {
+  --relic: 30px;
+}
+[data-phone] .wall {
+  zoom: calc(var(--fit) * 0.94);
+}
+[data-phone] .paper {
+  zoom: calc(var(--fit) * 1.02);
+}
+[data-phone] .slate {
+  zoom: calc(var(--fit) * 0.88);
+}
+[data-phone] .slate-short {
+  zoom: calc(var(--fit) * 1.1);
+}
+/* the rail lies above the table, so its tags hang down */
+[data-phone] aside .relic-tag {
+  --hole-x: 124px;
+  --hole-y: 14px;
+}
+[data-phone] aside .relic-tag::after {
+  display: none;
+}
+[data-phone] aside .relic-tag-text {
+  padding: 26px 14px 10px;
+}
+[data-phone] .shop-floor {
+  zoom: var(--fit-w);
+}
+[data-phone] .awning {
+  margin-top: -18px;
+}
+[data-phone] .shop-floor :is(.tag, .plaque, .btn:not(.btn-lg)) {
+  height: 46px;
+  font-size: 18px;
+}
+[data-phone] .tape:not(.card-original *, .bill *, .tape-cost, .tape-price) {
+  top: 4px;
+  padding: 4px 14px 2px;
+  font-size: 15px;
+  line-height: 18px;
+}
+/* The hand is a column beside the table. The picked card grows out over the felt, big enough to read. */
+[data-phone] .hand-slot {
+  z-index: var(--under);
+  translate: none;
+  transform-origin: 100% var(--grow-from);
+  transition: scale 150ms var(--ease-out);
+}
+[data-phone] .hand-slot .matchbook {
+  zoom: 0.72;
+}
+[data-phone] .hand-slot.picked {
+  z-index: 20;
+  scale: 1.75;
+}
+[data-phone] .hand-slot .stub {
+  height: 26px;
+  font-size: 15px;
+}
+[data-phone] .hand-slot .coaster {
+  display: none; /* the finish is on the tape, and the inspector tells the rest */
+}
+[data-phone] .chalkboard {
+  inset: auto 116px 8px auto;
+  max-height: calc(var(--app-h) - 16px);
+}
+[data-phone][data-sideways] .chalkboard {
+  inset: 0 auto auto 100vw;
+  translate: none;
+  transform: translate(calc(var(--app-w) - 100% - 116px), calc(var(--app-h) - 100% - 8px));
 }

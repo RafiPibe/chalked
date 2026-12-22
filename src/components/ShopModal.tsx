@@ -71,10 +71,10 @@ function ShopSheet() {
       <div className={`pointer-events-none absolute inset-0 z-30 bg-black/50 transition-opacity duration-300 ${peek ? 'opacity-0' : ''}`} />
       <div
         inert={peek}
-        className={`sheet-in absolute inset-x-0 bottom-0 top-6 z-30 overflow-auto rounded-t-2xl bg-page shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
+        className={`sheet-in absolute inset-x-0 bottom-0 top-6 z-30 overflow-auto rounded-t-2xl bg-page phone:fixed phone:top-0 phone:z-40 phone:rounded-none shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
       >
         <div className="awning" aria-hidden />
-        <div className="scale-up mx-auto flex min-h-[calc(100%-34px)] max-w-[1240px] flex-col gap-4 px-8 pb-5 pt-2">
+        <div className="scale-up shop-floor mx-auto flex min-h-[calc(100%-34px)] max-w-[1240px] flex-col gap-4 px-8 pb-5 pt-2">
           <div className="flex items-center gap-6">
             <Marquee>Pro shop</Marquee>
             <p className="flex-1 font-display text-[28px] leading-none text-fg" aria-live="polite">
@@ -431,7 +431,7 @@ function CardRemover(p: { cards: CardInstance[]; price: number; was: number; chi
       onClose={p.onClose}
       onClick={(e) => e.target === e.currentTarget && p.onClose()}
       aria-label="Remove a card"
-      className="cabinet remover m-auto max-h-[94vh] w-[800px] max-w-[94vw] overflow-auto text-fg backdrop:bg-black/60"
+      className="cabinet remover m-auto max-h-[calc(var(--app-h)*0.94)] w-[800px] max-w-[calc(var(--app-w)*0.94)] overflow-auto text-fg backdrop:bg-black/60"
     >
       <div className="px-6 pb-6 pt-5">
         <div className="mb-9 flex items-center gap-4">

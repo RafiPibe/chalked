@@ -299,10 +299,10 @@ export function drawBall(
     const dy = drift * 0.35;
     ctx.fillStyle = IVORY;
     ctx.beginPath();
-    ctx.arc(x + dx, y + dy, r * 0.5, 0, Math.PI * 2);
+    ctx.arc(x + dx, y + dy, Math.max(r * 0.5, Math.min(r * 0.62, 3.8)), 0, Math.PI * 2); // a little bigger on a phone, so the number still fits
     ctx.fill();
     ctx.fillStyle = '#121212';
-    ctx.font = `600 ${Math.max(7, r * 0.7)}px "Instrument Sans", "Arial Narrow", sans-serif`;
+    ctx.font = `600 ${Math.max(r < 7 && eff.number > 9 ? 5.5 : 7, r * 0.7)}px "Instrument Sans", "Arial Narrow", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(eff.number), x + dx, y + dy + r * 0.04);

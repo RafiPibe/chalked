@@ -56,7 +56,7 @@ export function RackInspector() {
   const cards = [...stacks].sort(([a], [b]) => a.localeCompare(b));
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => toggle(false)}>
-      <div className="cabinet rise-in max-h-[94vh] w-[800px] max-w-[94vw] overflow-auto px-6 pb-6 pt-5" onClick={(e) => e.stopPropagation()}>
+      <div className="cabinet rise-in max-h-[94%] w-[800px] max-w-[94%] overflow-auto px-6 pb-6 pt-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <h2 className="brass-plate">Rack inspector</h2>

@@ -51,7 +51,7 @@ export function unlockAudio() {
         })
         .catch(() => {}); // a missing sample only silences that one sound
   }
-  if (ctx.state === 'suspended') void ctx.resume();
+  if (ctx.state !== 'running') void ctx.resume();
 }
 
 /** Crossfade to a looping tune, or to silence. Volume 0 only silences it, so it is still going when turned back up. */

@@ -58,8 +58,8 @@ export function DevilCards() {
   const played = useGameStore((s) => (s.turn === 'bot' && s.phase !== 'SCORING' ? s.played : null));
   if (!played?.length) return null;
   return (
-    <div className="absolute right-4 top-4 z-20 flex flex-col" aria-live="polite">
-      <p className="mb-3 flex items-center gap-2 text-[14px] text-[#ff5a52]">
+    <div className="absolute right-4 top-4 z-20 flex flex-col phone:[zoom:0.65]" aria-live="polite">
+      <p className="mb-3 flex items-center gap-2 text-[14px] text-[#ff5a52] phone:sr-only">
         <BossIcon className="size-6" />
         The Devil plays
       </p>
@@ -80,7 +80,7 @@ export function ClassicDock() {
     if (!s.over && s.group) sfx.chalkBrush();
   }, [s.group, s.over]);
   return (
-    <footer className="relative z-10 flex h-28 shrink-0 items-center justify-between gap-6 border-t border-line bg-base px-6">
+    <footer className="relative z-10 flex h-28 shrink-0 items-center justify-between gap-6 border-t border-line bg-base px-6 phone:h-full phone:w-[108px] phone:flex-col phone:items-center phone:gap-2 phone:border-l phone:border-t-0 phone:p-2">
       <Balls name="You" group={s.group} table={s.table} up={s.turn === 'you' && !s.over} />
       <SpinControl />
       <Balls name="The bot" group={otherGroup(s.group)} table={s.table} up={s.turn === 'bot' && !s.over} right />
@@ -92,12 +92,12 @@ function Balls({ name, group, table, up, right }: { name: string; group: Group |
   const own = group && Array.from({ length: 15 }, (_, i) => i + 1).filter((id) => suitForNumber(id) === group);
   const cleared = !!own && !own.some((id) => table.includes(id));
   return (
-    <div className={`w-[340px] min-w-0 ${right ? 'text-right' : ''}`}>
+    <div className={`w-[340px] min-w-0 phone:w-full phone:text-left ${right ? 'text-right phone:order-2' : ''}`}>
       <p className="text-[14px]">
         <span className={`font-display text-[26px] leading-none ${up ? 'text-chalk' : ''}`}>{name}</span>
-        <span className="ml-2 text-fg-2">{group ? (cleared ? 'on the 8' : `${group}s`) : 'open table'}</span>
+        <span className="ml-2 text-fg-2 phone:ml-0 phone:block phone:text-[12px]">{group ? (cleared ? 'on the 8' : `${group}s`) : 'open table'}</span>
       </p>
-      <div className={`mt-2 flex h-8 gap-1.5 ${right ? 'justify-end' : ''}`}>
+      <div className={`mt-2 flex h-8 gap-1.5 phone:h-[60px] phone:flex-wrap phone:content-start phone:justify-start phone:gap-1 phone:[zoom:0.62] ${right ? 'justify-end' : ''}`}>
         {own &&
           [...own, 8].map((id) => (
             <span key={id} className={`transition-opacity duration-300 ${table.includes(id) && (id !== 8 || cleared) ? '' : 'opacity-20'}`}>

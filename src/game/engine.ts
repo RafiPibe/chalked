@@ -8,6 +8,7 @@ import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWor
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawPlus, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { formatChips, nextTargetNumbers } from './scoring';
 import type { LineItem, Phase, Spin } from './types';
+import { pointIn, touch } from '../viewport';
 
 interface Particle {
   kind: 'dust' | 'spark' | 'shard' | 'ring' | 'swirl';
@@ -66,6 +67,7 @@ const COIN = { air: 1.15, hop: 1.45, read: 2.05, gone: 2.3, r: 10 };
 const TABLE_KEY = 'chalked.table';
 const MAX_PULL = 42; // cm of drag for full power
 const DEADZONE = 0.05;
+const GAUGE_W = 68; // px down the left edge kept free for the power bar on touch screens
 // boss rack opening, in seconds
 const SLAM_AT = 0.95; // camera is on the pocket, bumper lands
 const ZOOM = 2.6;
@@ -109,6 +111,8 @@ export class GameEngine {
   private shake = 0;
   private hitstop = 0;
   private aim = { dirX: 1, dirY: 0, dragging: false, pressX: 0, pressY: 0, baseAngle: Math.PI, power: 0 };
+  /** A finger on the table: pulling the power bar, turning the aim, or carrying the cue ball. */
+  private finger: { does: 'pull' | 'turn' | 'place'; x: number; y: number; angle: number; moved: boolean } | null = null;
   private pointer = { x: HEAD_SPOT.x, y: HEAD_SPOT.y, inside: false };
   private strike = 0; // cue-stick follow-through animation
   private strikeFrom = { x: 0, y: 0, dirX: 1, dirY: 0, follow: 0 }; // where the cue ball stood
@@ -144,6 +148,7 @@ export class GameEngine {
     canvas.addEventListener('pointermove', this.onMove);
     canvas.addEventListener('pointerleave', this.onLeave);
     window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onLost);
     canvas.addEventListener('contextmenu', this.onContext);
     window.addEventListener('keydown', this.onKey);
 
@@ -167,6 +172,7 @@ export class GameEngine {
     this.canvas.removeEventListener('pointermove', this.onMove);
     this.canvas.removeEventListener('pointerleave', this.onLeave);
     window.removeEventListener('pointerup', this.onUp);
+    window.removeEventListener('pointercancel', this.onLost);
     this.canvas.removeEventListener('contextmenu', this.onContext);
     window.removeEventListener('keydown', this.onKey);
     this.unsubs.forEach((u) => u());
@@ -187,18 +193,19 @@ export class GameEngine {
   }
 
   private resize() {
-    const box = (this.canvas.parentElement ?? this.canvas).getBoundingClientRect();
-    const w = Math.max(200, box.width);
-    const h = Math.max(120, box.height);
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    const box = this.canvas.parentElement ?? this.canvas;
+    const w = Math.max(200, box.clientWidth);
+    const h = Math.max(120, box.clientHeight);
+    this.dpr = Math.min(h < 500 ? 3 : 2, window.devicePixelRatio || 1); // balls are tiny on a phone
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     const { side, top, bottom } = RETURN_MARGIN;
     const fullH = TABLE_H + top + bottom;
-    const scale = Math.min(w / (TABLE_W + side * 2), h / fullH);
-    this.view = { scale, w, h, ox: (w - TABLE_W * scale) / 2, oy: (h - fullH * scale) / 2 + top * scale };
+    const bar = touch ? GAUGE_W : 0;
+    const scale = Math.min((w - bar) / (TABLE_W + side * 2), h / fullH);
+    this.view = { scale, w, h, ox: Math.max((w - TABLE_W * scale) / 2, bar + side * scale), oy: (h - fullH * scale) / 2 + top * scale };
     const res = Math.max(ZOOM, this.dpr); // sharp enough for the boss close-ups
     this.staticLayer.width = Math.round(w * res);
     this.staticLayer.height = Math.round(h * res);
@@ -212,8 +219,8 @@ export class GameEngine {
   }
 
   private toTable(e: PointerEvent | MouseEvent) {
-    const r = this.canvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left - this.view.ox) / this.view.scale, y: (e.clientY - r.top - this.view.oy) / this.view.scale };
+    const p = pointIn(this.canvas, e);
+    return { x: (p.x - this.view.ox) / this.view.scale, y: (p.y - this.view.oy) / this.view.scale };
   }
 
   // ── Table state ───────────────────────────────────────────────────
@@ -346,6 +353,7 @@ export class GameEngine {
   private onPhase(phase: Phase, prev: Phase) {
     if (phase === 'MENU') this.demoRack();
     if (prev === 'MENU' && phase === 'AIMING' && !store().hasRun) this.demoRack();
+    this.finger = null;
     if (phase === 'AIMING') this.aim.dragging = false;
     if ((prev === 'SHOP' || prev === 'DEAL') && phase === 'AIMING' && store().activeBoss) {
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -838,12 +846,18 @@ export class GameEngine {
   private onDown = (e: PointerEvent) => {
     unlockAudio();
     const s = store();
+    const finger = e.pointerType === 'touch';
+    if (finger && !e.isPrimary) return;
+    const p = this.toTable(e);
+    if (finger) {
+      (document.activeElement as HTMLElement | null)?.blur(); // puts away an open relic tag
+      this.updateHover(p, s.phase); // hold a ball to read it
+    }
     if (s.phase !== 'AIMING' || s.turn === 'bot') return;
     if (e.button === 2) return;
-    const p = this.toTable(e);
     if (s.targeting) {
       if (s.targeting.kind === 'balls') {
-        const hit = hitTestBall(this.world.objectBalls(), p.x, p.y);
+        const hit = hitTestBall(this.world.objectBalls(), p.x, p.y, finger ? 2.4 : undefined);
         if (hit && s.pickTarget(hit.id)) {
           sfx.chalkBrush();
           this.cardPuff();
@@ -855,16 +869,23 @@ export class GameEngine {
       return;
     }
     if (s.ballInHand) {
-      if (this.world.isClear(p.x, p.y, 0)) {
-        const cue = this.world.cue();
-        if (cue) Object.assign(cue, { x: p.x, y: p.y, onTable: true });
-        s.setBallInHand(false);
-        this.saveTable();
-        sfx.feltThud();
-      }
+      if (finger) {
+        // it follows the finger and goes down where the finger lifts
+        this.finger = { does: 'place', x: 0, y: 0, angle: 0, moved: false };
+        this.pointer = { x: p.x, y: p.y, inside: true };
+      } else this.placeCue(p);
       return;
     }
     if (!this.canAim()) return;
+    if (finger) {
+      const at = pointIn(this.canvas, e);
+      const does = at.x < GAUGE_W ? 'pull' : 'turn';
+      this.finger = { does, x: at.x, y: at.y, angle: 0, moved: false };
+      this.aim.dragging = does === 'pull';
+      this.aim.power = 0;
+      this.canvas.setPointerCapture?.(e.pointerId);
+      return;
+    }
     this.updateAimDir(p);
     this.aim.dragging = true;
     this.aim.pressX = p.x;
@@ -875,8 +896,47 @@ export class GameEngine {
     this.canvas.setPointerCapture?.(e.pointerId);
   };
 
+  private placeCue(p: { x: number; y: number }) {
+    if (!this.world.isClear(p.x, p.y, 0)) return;
+    const cue = this.world.cue();
+    if (cue) Object.assign(cue, { x: p.x, y: p.y, onTable: true });
+    store().setBallInHand(false);
+    this.saveTable();
+    sfx.feltThud();
+  }
+
+  /** A finger hides what it points at, so dragging turns the cue by half as much as the finger goes round the cue ball. */
+  private onFinger(e: PointerEvent, p: { x: number; y: number }) {
+    const f = this.finger;
+    if (!f || !e.isPrimary) return;
+    if (f.does === 'place') {
+      this.pointer = { x: p.x, y: p.y, inside: true };
+      return;
+    }
+    const at = pointIn(this.canvas, e);
+    if (f.does === 'pull') {
+      this.aim.power = Math.max(0, Math.min(1, (at.y - f.y) / (this.gaugeHeight() * 0.8)));
+      return;
+    }
+    const cue = this.world.cue();
+    if (!cue) return;
+    const angle = Math.atan2(p.y - cue.y, p.x - cue.x);
+    if (f.moved && Math.hypot(p.x - cue.x, p.y - cue.y) > BALL_R * 3) {
+      const turn = Math.atan2(Math.sin(angle - f.angle), Math.cos(angle - f.angle)) / 2;
+      const to = Math.atan2(this.aim.dirY, this.aim.dirX) + turn;
+      this.aim.dirX = Math.cos(to);
+      this.aim.dirY = Math.sin(to);
+    }
+    f.angle = angle;
+    if (!f.moved && Math.hypot(at.x - f.x, at.y - f.y) > 8) {
+      f.moved = true;
+      store().setHover(null);
+    }
+  }
+
   private onMove = (e: PointerEvent) => {
     const p = this.toTable(e);
+    if (e.pointerType === 'touch') return this.onFinger(e, p);
     this.pointer = { x: p.x, y: p.y, inside: true };
     const s = store();
     if (this.aim.dragging && !this.rival) {
@@ -897,7 +957,21 @@ export class GameEngine {
     store().setHover(null);
   };
 
+  private onLost = () => {
+    this.finger = null;
+    if (this.rival) return;
+    this.aim.dragging = false;
+    this.aim.power = 0;
+  };
+
   private onUp = (e: PointerEvent) => {
+    const f = this.finger;
+    if (f && e.isPrimary) {
+      this.finger = null;
+      const p = this.toTable(e);
+      if (f.does === 'place') this.placeCue(p);
+      if (f.does === 'turn' && !f.moved && this.canAim()) this.updateAimDir(p); // a tap points the cue there
+    }
     if (!this.aim.dragging || this.rival || e.button === 2) return;
     this.aim.dragging = false;
     if (this.aim.power < DEADZONE) return; // released inside the deadzone: cancel
@@ -1274,14 +1348,18 @@ export class GameEngine {
     // cue stick + power ring
     const pull = this.aim.dragging ? this.aim.power * 22 : 1.5 + Math.sin(this.time * 2) * 0.4;
     drawCueStick(ctx, X(cx), Y(cy), this.aim.dirX, this.aim.dirY, S, r, pull, 1, heavy);
-    if (this.aim.dragging && !this.rival) this.drawPowerGauge(heavy);
+    if (!this.rival && (this.aim.dragging || (touch && s.turn === 'you'))) this.drawPowerGauge(heavy);
   }
 
-  // Vertical cue + power bar on the left edge: green at 0%, red at 100%.
+  private gaugeHeight() {
+    return Math.min(300, this.view.h - 80);
+  }
+
+  // Vertical cue + power bar on the left edge: green at 0%, red at 100%. On touch screens it is always up, and is what you pull.
   private drawPowerGauge(heavy: boolean) {
     const { ctx, view: v } = this;
     const p = this.aim.power;
-    const h = Math.min(300, v.h - 80);
+    const h = this.gaugeHeight();
     const x0 = 20;
     const top = (v.h - h) / 2;
     const color = `hsl(${Math.round(120 * (1 - p))} 80% 48%)`;
@@ -1291,7 +1369,7 @@ export class GameEngine {
     ctx.fill();
     // cue points up at an imaginary ball above the track; pulls down with power
     drawCueStick(ctx, x0 + 12, top, 0, -1, (h - 30) / 125, 0, p * 24, 1, heavy);
-    ctx.fillStyle = 'rgba(239,233,222,0.08)';
+    ctx.fillStyle = `rgba(239,233,222,${touch ? 0.2 : 0.08})`;
     roundRect(ctx, x0 + 30, top, 10, h, 5);
     ctx.fill();
     ctx.fillStyle = color;
@@ -1300,7 +1378,7 @@ export class GameEngine {
     ctx.fillStyle = p < DEADZONE ? '#8a847a' : color;
     ctx.font = `600 15px "Instrument Sans", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(p < DEADZONE ? 'Cancel' : `${Math.round(p * 100)}%`, x0 + 24, top - 14);
+    ctx.fillText(!this.aim.dragging ? 'Pull' : p < DEADZONE ? 'Cancel' : `${Math.round(p * 100)}%`, x0 + 24, top - 14);
     ctx.restore();
   }
 }

@@ -18,7 +18,7 @@ export function Paper({ children }: { children: ReactNode }) {
     }, 170);
     return () => clearTimeout(hit);
   }, []);
-  return <div className="paper w-[440px] max-w-[92vw] px-12 pb-10 pt-9">{children}</div>;
+  return <div className="paper w-[440px] max-w-full px-12 pb-10 pt-9">{children}</div>;
 }
 
 /** Stamped in `order` after the headline, each with its own gunshot. */
@@ -73,7 +73,7 @@ export function TitleScreen() {
     newRun(mode, level);
   };
   return (
-    <div className="absolute inset-0 z-40 flex overflow-auto bg-[radial-gradient(ellipse_at_center,rgba(18,17,15,0.2),rgba(18,17,15,0.8))] p-6">
+    <div className="absolute inset-0 z-40 flex overflow-auto bg-[radial-gradient(ellipse_at_center,rgba(18,17,15,0.2),rgba(18,17,15,0.8))] p-6 phone:p-2">
       <div className="m-auto">
         {view === 'modes' ? <ModeWall onStart={start} onBack={() => setView('main')} /> : <Paper>
           {view === 'main' ? (

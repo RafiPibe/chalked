@@ -5,6 +5,7 @@ import { CARD_BY_ID } from '../game/content';
 import { GameEngine } from '../game/engine';
 import { identLabel } from '../game/transforms';
 import { useGameStore } from '../store/gameStore';
+import { TAP, touch } from '../viewport';
 import { BallTooltip } from './BallTooltip';
 import { DevilCards } from './Duel';
 import { ScoreToast } from './ScoreToast';
@@ -68,8 +69,8 @@ function TargetingBar() {
 
   if (!t) {
     if (s.ballInHand)
-      return <div className="tape">{call}Ball in hand, click a clear spot to place the cue ball</div>;
-    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot</div>;
+      return <div className="tape">{call}Ball in hand, {touch ? 'drag it to a clear spot and let go' : 'click a clear spot to place the cue ball'}</div>;
+    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}{touch && '. Drag to aim, pull the bar to shoot'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot</div>;
   }
 
   const def = CARD_BY_ID[t.cardId];
@@ -77,7 +78,7 @@ function TargetingBar() {
     t.kind === 'choice'
       ? 'Wash every non-8 ball for this shot'
       : t.kind === 'pocket'
-        ? 'Click a pocket to magnetise'
+        ? `${TAP} a pocket to magnetise`
         : t.cardId === 'mirror_ball'
           ? t.picks.length === 0
             ? 'Pick the ball to change'
@@ -87,7 +88,7 @@ function TargetingBar() {
             : 'Pick a ball';
 
   return (
-    <div className="surface rise-in absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl py-2 pl-4 pr-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+    <div className="surface rise-in absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl py-2 pl-4 pr-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] phone:top-1 phone:w-max phone:gap-2 phone:py-1">
       <span className="text-[14px] font-medium text-teal">{def.name}</span>
       <span className="text-[13px] text-fg-2">{hint}</span>
       {t.kind === 'choice' && (

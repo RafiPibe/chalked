@@ -31,12 +31,12 @@ const COMBOS: [sketch: ReactNode, name: string, how: string, pays: string][] = [
 export function ComboBoard() {
   return (
     <>
-      <button popoverTarget="combos" className="plaque w-full">
+      <button popoverTarget="combos" className="plaque w-full phone:order-5 phone:h-9! phone:w-[43px] phone:px-0!">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e0b871" strokeWidth="2.4" strokeLinejoin="round" aria-hidden>
           <path d="M2.500 4h19v13h-19zM7 21l2-4M17 21l-2-4" />
           <path d="M6.500 8.500h11M6.500 12.500h7" stroke="#f6e3bf" strokeWidth="1.800" />
         </svg>
-        Combos
+        <span className="phone:sr-only">Combos</span>
       </button>
       <div id="combos" popover="auto" className="chalkboard" aria-label="Combos">
         <h2 className="mb-2 font-display text-[28px] leading-none">Combos</h2>

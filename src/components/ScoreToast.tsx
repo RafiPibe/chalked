@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/shallow';
 import { formatChips, formatNumber, scoreHeat } from '../game/scoring';
 import type { LineItem } from '../game/types';
 import { useGameStore } from '../store/gameStore';
+import { pageStep } from '../viewport';
 import { Flames } from './Flames';
 
 const KIND_COLOR: Record<string, string> = {
@@ -28,10 +29,9 @@ function flyToHud(el: HTMLDivElement | null) {
   if (!el || !target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const a = el.getBoundingClientRect();
   const b = target.getBoundingClientRect();
-  const dx = b.left + b.width / 2 - (a.left + a.width / 2);
-  const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+  const { x: dx, y: dy } = pageStep(b.left + b.width / 2 - (a.left + a.width / 2), b.top + b.height / 2 - (a.top + a.height / 2));
   el.animate(
-    [{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px) scale(${b.height / a.height})`, opacity: 0.6 }],
+    [{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px) scale(${target.offsetHeight / el.offsetHeight})`, opacity: 0.6 }],
     { delay: 450, duration: 750, easing: 'cubic-bezier(0.55,0,0.45,1)', fill: 'forwards' },
   );
 }
@@ -61,25 +61,25 @@ export function ScoreToast() {
     <>
     {whiff && (
       <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
-        <div className="taunt max-w-[80%] text-center font-display text-[112px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
+        <div className="taunt max-w-[80%] text-center font-display text-[112px] phone:text-[72px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
       </div>
     )}
     {!whiff && !empty && !coinInAir && (
       <div className="pointer-events-none absolute inset-0 isolate z-50 flex items-center justify-center">
         {heat > 0 && (
           // outside the keyed step below, so the fire keeps burning between steps; it dies as the total flies off
-          <div className={`absolute left-1/2 top-1/2 h-40 -translate-y-1/2 transition-opacity duration-300 ${done ? 'opacity-0 delay-[450ms]' : ''}`}>
+          <div className={`absolute left-1/2 top-1/2 h-40 -translate-y-1/2 phone:[zoom:0.65] transition-opacity duration-300 ${done ? 'opacity-0 delay-[450ms]' : ''}`}>
             <Flames heat={heat} width={Math.min(640, 160 + String(counted).length * 70)} height={300} />
           </div>
         )}
         <div key={shown} className="rise-in flex flex-col items-center gap-2 leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">
           {done ? (
-            <div ref={breakdown.busted ? undefined : flyToHud} className={`font-display text-[160px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
+            <div ref={breakdown.busted ? undefined : flyToHud} className={`font-display text-[160px] phone:text-[104px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
           ) : (
             <>
               {last && <div className="text-[20px] font-medium text-fg">{last.label}</div>}
-              {last && step(last) && <div className={`font-display text-[128px] ${last.kind === 'mult' || last.kind === 'times' ? 'text-neg' : 'text-chalk'}`}>{step(last)}</div>}
-              <div className="font-display text-[40px] text-fg-2">
+              {last && step(last) && <div className={`font-display text-[128px] phone:text-[84px] ${last.kind === 'mult' || last.kind === 'times' ? 'text-neg' : 'text-chalk'}`}>{step(last)}</div>}
+              <div className="font-display text-[40px] text-fg-2 phone:text-[30px]">
                 <span className="text-chalk">{base}</span> × <span className="text-neg">{formatNumber(Math.max(1, mult))}</span>
               </div>
             </>
@@ -87,10 +87,10 @@ export function ScoreToast() {
         </div>
       </div>
     )}
-    <div className="surface pointer-events-none absolute right-4 top-4 z-20 w-56 rounded-xl p-4 shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+    <div className="surface pointer-events-none absolute right-4 top-4 z-20 w-56 rounded-xl p-4 shadow-[0_8px_24px_rgba(0,0,0,0.45)] phone:hidden">
       <div className="text-[13px] text-fg-2">{isBreak ? 'Break shot' : 'Shot breakdown'}</div>
       {empty && <div className="mt-1 text-[13px] text-fg-3">No pots, streak {breakdown.nextStreak.lastPottedNumber === null ? 'reset' : 'kept'}</div>}
-      <ul className="mt-2 max-h-[38vh] space-y-1 overflow-hidden text-[13px] leading-5">
+      <ul className="mt-2 max-h-[calc(var(--app-h)*0.38)] space-y-1 overflow-hidden text-[13px] leading-5">
         {items.slice(-14).map((it, i) => (
           <li key={i} className={`rise-in flex justify-between gap-2 ${it.label.startsWith('RUN') ? 'text-amber' : KIND_COLOR[it.kind]}`}>
             <span className="truncate">{it.label}</span>

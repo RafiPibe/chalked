@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { devils, globalRack, useGameStore, venueName } from '../store/gameStore';
+import { TAP } from '../viewport';
 import { LaughingSkull } from './DoomIntro';
 import { Slate } from './RackSummary';
 import { BossIcon } from './RelicIcon';
@@ -22,8 +23,8 @@ export function EndScreen() {
     <div className="doom absolute inset-0 z-30 flex cursor-pointer flex-col items-center justify-center text-center" role="status" onClick={() => setHeard(true)}>
       <div className="doom-dark absolute inset-0" />
       <LaughingSkull />
-      <p className="relative mt-14 font-display text-[84px] leading-none text-[#ff5a52]">The Devil wins</p>
-      <p className="surface absolute left-1/2 top-4 flex h-10 -translate-x-1/2 items-center rounded-xl px-4 text-[13px] text-fg-2">Click to skip</p>
+      <p className="relative mt-14 font-display text-[84px] phone:mt-6 phone:text-[56px] leading-none text-[#ff5a52]">The Devil wins</p>
+      <p className="surface absolute left-1/2 top-4 flex h-10 phone:top-1 phone:h-7 -translate-x-1/2 items-center rounded-xl px-4 text-[13px] text-fg-2">{TAP} to skip</p>
     </div>
   );
 }
@@ -38,7 +39,7 @@ function Result() {
   const duel = s.mode === 'devil';
   const best = !duel && s.score >= s.best && s.score > 0;
   return (
-    <Slate className="flex min-w-[420px] flex-col items-center text-center">
+    <Slate className="slate-short flex min-w-[420px] flex-col items-center text-center">
       {duel && <BossIcon className={`mb-2 size-20 text-[#ff5a52] ${won ? 'rotate-180 opacity-60' : ''}`} />}
       <div className={`text-[13px] ${won ? 'text-fg-2' : 'text-neg'}`}>{classic ? s.call : won ? 'Grand Final cleared' : 'Out of shots'}</div>
       <h2 className="mt-1 chalked font-display text-[64px] leading-none">{classic ? (won ? 'You win' : 'The bot wins') : duel ? (won ? 'You beat the Devil' : 'The Devil wins') : won ? 'House champion' : 'Last call'}</h2>
