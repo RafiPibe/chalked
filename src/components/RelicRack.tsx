@@ -34,9 +34,11 @@ export function RelicRack({ inShop }: { inShop?: boolean }) {
               <RelicIcon id={id} />
             </button>
             <div className={`invisible absolute z-50 opacity-0 transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${inShop ? 'right-0 top-full pt-2' : 'left-full top-0 pl-2'}`}>
-              <div className="w-60 whitespace-normal rounded-xl border border-line bg-card p-3 shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
-                <div className="text-[14px] font-medium">{def.name}</div>
-                <p className="mb-3 mt-1 text-[13px] leading-5 text-fg-2">{def.text}</p>
+              <div className={`relic-tag ${inShop ? 'relic-tag-below' : ''}`}>
+                <div className="relic-tag-text">
+                  <div className="font-display text-[26px] leading-none">{def.name}</div>
+                  <p className="mt-1 text-[14px] leading-5">{def.text}</p>
+                </div>
                 <SellButton slot={i} />
               </div>
             </div>

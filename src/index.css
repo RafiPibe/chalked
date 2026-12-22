@@ -308,6 +308,78 @@ button:disabled {
 .stock-in {
   animation: stock-in 260ms var(--ease-out) backwards;
 }
+/* Cardboard tag tied to a relic. The hole sits level with the medallion: left of the text on the rail, above it in the shop. */
+.relic-tag {
+  --hole-x: 18px;
+  --hole-y: 30px;
+  position: relative;
+  width: 248px;
+  white-space: normal;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #f3ead6, #dfcfae);
+  color: #2a1a0e;
+  box-shadow: 0 10px 22px rgb(0 0 0 / 0.55);
+  transform-origin: var(--hole-x) var(--hole-y);
+  rotate: 6deg;
+  transition: rotate 260ms var(--ease-out);
+}
+.relic-tag-below {
+  --hole-x: 230px;
+  --hole-y: 18px;
+  rotate: -6deg;
+}
+.group:hover .relic-tag,
+.group:focus-within .relic-tag {
+  rotate: 0deg;
+}
+.relic-tag-text {
+  padding: 14px 14px 12px 38px;
+}
+.relic-tag-below .relic-tag-text {
+  padding: 14px 38px 12px 14px;
+}
+/* brass eyelet */
+.relic-tag::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--hole-x) - 8px);
+  top: calc(var(--hole-y) - 8px);
+  width: 16px;
+  height: 16px;
+  border: 4px solid #a37a35;
+  border-radius: 50%;
+  background: #1c1210;
+}
+/* string back to the medallion */
+.relic-tag::after {
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: calc(var(--hole-y) - 1px);
+  width: calc(var(--hole-x) + 10px);
+  height: 2px;
+  border-radius: 1px;
+  background: #fff8e8;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.5);
+}
+.relic-tag-below::after {
+  left: calc(var(--hole-x) - 1px);
+  top: -10px;
+  width: 2px;
+  height: calc(var(--hole-y) + 10px);
+}
+/* tear-off stub */
+.relic-tag .btn {
+  width: 100%;
+  height: 40px;
+  border-top: 2px dashed #f3ead6;
+  border-radius: 0 0 6px 6px;
+  background: #a3211c;
+  color: #fff3dc;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 400;
+}
 @keyframes spend {
   from {
     opacity: 1;
@@ -488,6 +560,9 @@ button:disabled {
   .pop-in,
   .rise-in {
     animation: none;
+  }
+  .relic-tag {
+    transition: none;
   }
   .bulb {
     animation: none;
