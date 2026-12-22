@@ -293,6 +293,7 @@ interface Data {
   breakdown: ScoringResult | null;
   breakdownShown: number;
   flashRelic: number | null;
+  coinInAir: boolean;
   inspectorOpen: boolean;
   lastClearBonus: number;
 }
@@ -331,6 +332,7 @@ interface Actions {
   setBreakdownShown(n: number): void;
   setIntro(intro: Data['intro']): void;
   setFlashRelic(i: number | null): void;
+  setCoinInAir(v: boolean): void;
   toggleMute(): void;
   setSettings(patch: Partial<Pick<Data, 'muted' | 'soundVolume' | 'musicVolume' | 'screenShake'>>): void;
   toggleInspector(v?: boolean): void;
@@ -391,6 +393,7 @@ const initialData = (): Data => ({
   breakdown: null,
   breakdownShown: 0,
   flashRelic: null,
+  coinInAir: false,
   inspectorOpen: false,
   lastClearBonus: 0,
 });
@@ -700,6 +703,7 @@ export const useGameStore = create<GameStore>()(
             phase: 'SCORING',
             breakdown: result,
             breakdownShown: 0,
+            coinInAir: false,
             currentScore: s.currentScore + result.total,
             runScore: s.runScore + result.total,
             chips,
@@ -880,6 +884,9 @@ export const useGameStore = create<GameStore>()(
         setIntro(intro) {
           set({ intro });
         },
+        setCoinInAir(coinInAir) {
+          set({ coinInAir });
+        },
         setFlashRelic(i) {
           set({ flashRelic: i });
         },
@@ -900,7 +907,7 @@ export const useGameStore = create<GameStore>()(
       migrate: (old) => laserCardToRelic(old as Data) as GameStore,
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => {
-        const { targeting: _t, hover: _h, previewCardId: _p, breakdown: _b, breakdownShown: _bs, flashRelic: _f, inspectorOpen: _i, intro: _in, ...rest } = s;
+        const { targeting: _t, hover: _h, previewCardId: _p, breakdown: _b, breakdownShown: _bs, flashRelic: _f, coinInAir: _c, inspectorOpen: _i, intro: _in, ...rest } = s;
         return Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v !== 'function')) as Partial<GameStore>;
       },
     },

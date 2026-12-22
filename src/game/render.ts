@@ -350,6 +350,52 @@ export function drawBall(
 }
 
 /** The "+2" of a ball raised past 15. Drawn after all balls so a neighbour cannot cover it. */
+/** The Double or Nothing coin. It turns over its flat axis: `turn` 0 shows heads, half a turn shows tails. `lift` 0 is lying on the felt. */
+export function drawCoin(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, turn: number, lift: number, alpha: number) {
+  const face = Math.cos(turn * Math.PI * 2);
+  const heads = face > 0;
+  const R = r * (1 + lift * 1.1);
+  const flat = Math.max(0.02, Math.abs(face));
+  ctx.save();
+  ctx.globalAlpha = alpha * (0.5 - lift * 0.3);
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.ellipse(x + r * (0.12 + lift * 0.9), y + r * (0.16 + lift * 1.4), R, R * Math.max(0.25, flat), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y - r * lift * 3);
+  // the edge shows while it is tilted
+  const thick = R * 0.16 * Math.sqrt(1 - flat * flat);
+  ctx.fillStyle = '#7d5a1c';
+  for (const dy of [thick, 0]) {
+    ctx.beginPath();
+    ctx.ellipse(0, dy, R, R * flat, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillRect(-R, 0, R * 2, thick);
+  ctx.scale(1, flat);
+  const g = ctx.createLinearGradient(-R, -R, R, R);
+  g.addColorStop(0, heads ? '#ffe08a' : '#fff6df');
+  g.addColorStop(0.5, heads ? '#f0b63a' : '#e9d9b4');
+  g.addColorStop(1, heads ? '#b87d1c' : '#b9a57a');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.96, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ctx.fillStyle = '#4a1020';
+  ctx.lineWidth = R * 0.05;
+  ctx.setLineDash([R * 0.05, R * 0.11]);
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.82, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `${R * 0.95}px "Bebas Neue", Impact, sans-serif`;
+  if (!heads) ctx.rotate(Math.PI / 2);
+  ctx.fillText(heads ? '×2' : ':(', 0, R * 0.07);
+  ctx.restore();
+}
+
 export function drawPlus(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, plus: number) {
   ctx.save();
   ctx.font = `700 ${Math.max(10, r * 0.95)}px "Instrument Sans", "Arial Narrow", sans-serif`;

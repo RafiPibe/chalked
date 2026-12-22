@@ -38,7 +38,7 @@ function flyToHud(el: HTMLDivElement | null) {
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
-  const { breakdown, shown, phase, isBreak, score, target } = useGameStore(useShallow((s) => ({ score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, phase: s.phase, isBreak: s.isBreak })));
+  const { breakdown, shown, coinInAir, phase, isBreak, score, target } = useGameStore(useShallow((s) => ({ score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, coinInAir: s.coinInAir, phase: s.phase, isBreak: s.isBreak })));
   const taunt = useMemo(() => TAUNTS[Math.floor(Math.random() * TAUNTS.length)], [breakdown]);
   if (phase !== 'SCORING' || !breakdown) return null;
   const items = breakdown.items.slice(0, shown);
@@ -64,7 +64,7 @@ export function ScoreToast() {
         <div className="taunt max-w-[80%] text-center font-display text-[112px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
       </div>
     )}
-    {!whiff && !empty && (
+    {!whiff && !empty && !coinInAir && (
       <div className="pointer-events-none absolute inset-0 isolate z-50 flex items-center justify-center">
         {heat > 0 && (
           // outside the keyed step below, so the fire keeps burning between steps; it dies as the total flies off

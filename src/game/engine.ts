@@ -3,7 +3,7 @@ import { sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
 import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
-import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawPlus, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
+import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawPlus, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { formatChips, nextTargetNumbers } from './scoring';
 import type { LineItem, Phase } from './types';
 
@@ -46,7 +46,11 @@ interface ScoringSeq {
   streakStep: number;
   done: boolean;
   hold: number;
+  flipped?: boolean;
 }
+
+/** Coin flip, in seconds: up and down, a last hop, then lying still to be read. */
+const COIN = { air: 1.15, hop: 1.45, read: 2.05, gone: 2.3, r: 10 };
 
 const TABLE_KEY = 'chalked.table';
 const MAX_PULL = 42; // cm of drag for full power
@@ -98,6 +102,7 @@ export class GameEngine {
   private strike = 0; // cue-stick follow-through animation
   private strikeFrom = { x: 0, y: 0, dirX: 1, dirY: 0, follow: 0 }; // where the cue ball stood
   private seq: ScoringSeq | null = null;
+  private coin: { t: number; x: number; y: number; heads: boolean } | null = null;
   private tidy: { t: number; moves: { ball: SimBall; x0: number; y0: number; x1: number; y1: number }[] } | null = null;
   private intro: { pockets: number[]; i: number; t: number } | null = null;
   private cam = { x: TABLE_W / 2, y: TABLE_H / 2, zoom: 1 };
@@ -412,6 +417,16 @@ export class GameEngine {
     }
     if (phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') this.updateDemo(dt);
     if (this.seq) this.updateScoring(dt);
+    if (this.coin) {
+      const before = this.coin.t;
+      this.coin.t += dt;
+      for (const hit of [COIN.air, COIN.hop]) {
+        if (before >= hit || this.coin.t < hit) continue;
+        sfx.coin(true);
+        this.dust(this.coin.x, this.coin.y, 6, 'rgba(200,230,215,0.45)');
+      }
+      if (this.coin.t > COIN.gone) this.coin = null;
+    }
     if (this.tidy) this.stepTidy(dt);
     if (this.intro) this.stepIntro(dt);
     if (this.ballReturn.step(dt, store().hasRun ? store().pottedIds : [])) sfx.clack(200);
@@ -566,6 +581,22 @@ export class GameEngine {
     else if (res.result.busted) sfx.bust();
   }
 
+  /** Bare felt nearest the middle of the table, big enough for the coin. */
+  private coinSpot() {
+    const balls = this.world.balls.filter((b) => b.onTable);
+    let best = { x: TABLE_W / 2, y: TABLE_H / 2 };
+    let near = Infinity;
+    for (let x = 30; x <= TABLE_W - 30; x += 4)
+      for (let y = 40; y <= TABLE_H - 20; y += 4) {
+        const d = Math.hypot(x - TABLE_W / 2, y - TABLE_H / 2);
+        if (d < near && balls.every((b) => Math.hypot(b.x - x, b.y - y) > COIN.r + BALL_R + 1)) {
+          near = d;
+          best = { x, y };
+        }
+      }
+    return best;
+  }
+
   private phantomSwap() {
     const eights = this.world.objectBalls().filter((b) => this.infoFor(b.id).suit === 'eight');
     const others = this.world.objectBalls().filter((b) => this.infoFor(b.id).suit !== 'eight');
@@ -612,6 +643,19 @@ export class GameEngine {
       }
       return;
     }
+    if (it.coin && !store().breakdown?.busted) {
+      if (!q.flipped) {
+        q.flipped = true;
+        const t = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? COIN.hop : 0; // already landed
+        this.coin = { t, ...this.coinSpot(), heads: it.coin === 'heads' };
+        q.timer = COIN.read - t;
+        store().setCoinInAir(true);
+        sfx.coin(false);
+        return;
+      }
+      store().setCoinInAir(false);
+      if (it.coin === 'heads' && this.coin) this.sparks(this.coin.x, this.coin.y, 26, AMBER);
+    }
     q.i++;
     store().setBreakdownShown(q.i);
     q.timer = Math.max(0.2, 0.45 - q.items.length * 0.015); // slow enough to read each step in the centre
@@ -637,6 +681,7 @@ export class GameEngine {
     sfx.tally(q.i);
     if (it.kind === 'base' || it.kind === 'flat') shakeScreen(2 + Math.min(4, it.value / 50));
     else if (it.kind === 'mult' || it.kind === 'times') shakeScreen(3 + Math.min(5, Math.abs(it.value) * 2));
+    if (it.coin === 'tails') return; // the coin has said it
     const text = it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${+it.value.toFixed(1)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'chips' ? formatChips(it.value) : it.kind === 'info' ? it.label : `+${it.value}`;
     const color = it.kind === 'mult' || it.kind === 'times' ? '#ff8f6a' : it.kind === 'chips' ? '#e8c35a' : it.source === 'card' ? '#7fd8ff' : '#f1e8d4';
     this.popup(x + (it.kind === 'mult' ? 6 : 0), y, text, color, it.kind === 'base' ? 22 : 17);
@@ -1038,6 +1083,16 @@ export class GameEngine {
       }
     }
     ctx.globalAlpha = 1;
+
+    if (this.coin) {
+      const c = this.coin;
+      const air = Math.min(1, c.t / COIN.air);
+      const hop = Math.min(1, Math.max(0, (c.t - COIN.air) / (COIN.hop - COIN.air)));
+      // six turns in the air, one more in the hop, ending on its face
+      const turn = air * 6 + hop + (c.heads ? 0 : 0.5);
+      const lift = 4 * air * (1 - air) + 0.5 * hop * (1 - hop);
+      drawCoin(ctx, X(c.x), Y(c.y), COIN.r * S, turn, lift, Math.min(1, (COIN.gone - c.t) / (COIN.gone - COIN.read)));
+    }
 
     // Floating chalk-stencil popups
     for (const p of this.popups) {

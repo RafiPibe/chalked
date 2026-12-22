@@ -226,6 +226,15 @@ export const sfx = {
       noise(c, env(c, 0.1, 0.002, 0.03, at), 'highpass', 2600, 1, 0.05, at);
     }
   },
+  /** Coin ringing off a thumbnail, or lower and shorter as it hits the table. */
+  coin(landed: boolean) {
+    const c = ready();
+    if (!c) return;
+    const [f, len] = landed ? [2350, 0.22] : [3150, 0.6];
+    tone(c, env(c, 0.16, 0.001, len), 'triangle', f, f * 0.99, len);
+    tone(c, env(c, 0.08, 0.001, len * 0.7), 'sine', f * 1.51, f * 1.5, len * 0.7);
+    if (landed) noise(c, env(c, 0.2, 0.002, 0.07), 'lowpass', 900, 0.7, 0.09);
+  },
   boom() {
     playSample('boom', 0.7, 0.6, 1.0, 0);
   },

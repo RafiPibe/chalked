@@ -116,6 +116,7 @@ export interface LineItem {
   ballId?: number;
   x?: number;
   y?: number;
+  coin?: 'heads' | 'tails'; // flipped on the table before this line counts
 }
 
 export interface ScoringInput {

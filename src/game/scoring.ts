@@ -248,8 +248,8 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     if (has('hold_my_beer') && pots.length > 1) times({ label: 'Hold My Beer', value: 2, source: 'card' });
     if (has('last_call') && input.lastShot) times({ label: 'Last Call', value: 3, source: 'card' });
     if (has('double_or_nothing')) {
-      if (input.coinHeads) times({ label: 'Double or Nothing: heads', value: 2, source: 'card' });
-      else items.push({ label: 'Double or Nothing: tails', kind: 'info', value: 0, source: 'card' });
+      if (input.coinHeads) times({ label: 'Double or Nothing: heads', value: 2, source: 'card', coin: 'heads' });
+      else items.push({ label: 'Double or Nothing: tails', kind: 'info', value: 0, source: 'card', coin: 'tails' });
     }
     const high = pots.find((p) => p.number > 9);
     if (high && relic('cloud_nine')) times({ label: RELIC_BY_ID.cloud_nine.name, value: 2, source: 'relic', relicSlot: relics.indexOf('cloud_nine'), ballId: high.id, x: high.x, y: high.y });

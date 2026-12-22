@@ -169,6 +169,8 @@ describe('Cloud 9 and friends', () => {
     const coin = { played: ['double_or_nothing'] };
     expect(total([pot(1, 0)], { ...coin, coinHeads: true })).toBe(2 * total([pot(1, 0)]));
     expect(total([pot(1, 0)], coin)).toBe(total([pot(1, 0)]));
+    expect(scoreShot(input([pot(1, 0)], coin)).items.at(-1)?.coin).toBe('tails');
+    expect(scoreShot(input([], coin)).items).toEqual([]); // nothing to double, no flip
   });
 
   it('Lowballing cuts every shop price from the moment it is bought', () => {
