@@ -9,6 +9,7 @@ const KIND_COLOR: Record<string, string> = {
   base: 'text-fg',
   flat: 'text-fg-2',
   mult: 'text-fg',
+  times: 'text-amber',
   chips: 'text-fg-2',
   info: 'text-fg-3',
   bust: 'text-neg',
@@ -17,9 +18,9 @@ const KIND_COLOR: Record<string, string> = {
 /** Shown big and red when a shot pots nothing. */
 const TAUNTS = ['skill issue?', 'ahh almost', 'wtf was that?', 'ballright', 'the pockets are over there', 'did you mean to do that?', 'my grandma breaks harder', 'nice try i guess'];
 
-/** The latest step, shown big in the centre: chips (+) in blue, mult (×) in red. */
+/** What a step adds. Shown big in the centre: base (+) in blue, mult (×) in red. */
 const step = (it: LineItem) =>
-  it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : it.kind === 'chips' ? `+$${it.value}` : '';
+  it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : it.kind === 'chips' ? `+$${it.value}` : '';
 
 /** Fly the final total up into the HUD score; 450+750ms matches the engine's 1.2s hold, so it lands as endScoring updates that number. */
 function flyToHud(el: HTMLDivElement | null) {
@@ -46,6 +47,7 @@ export function ScoreToast() {
   for (const it of items) {
     if (it.kind === 'base' || it.kind === 'flat') base += it.value;
     if (it.kind === 'mult') mult += it.value;
+    if (it.kind === 'times') mult = Math.max(1, mult) * it.value;
   }
   const done = shown > breakdown.items.length;
   const empty = breakdown.items.length === 0;
@@ -76,7 +78,7 @@ export function ScoreToast() {
           ) : (
             <>
               {last && <div className="text-[20px] font-medium text-fg">{last.label}</div>}
-              {last && step(last) && <div className={`font-display text-[128px] ${last.kind === 'mult' ? 'text-neg' : 'text-chalk'}`}>{step(last)}</div>}
+              {last && step(last) && <div className={`font-display text-[128px] ${last.kind === 'mult' || last.kind === 'times' ? 'text-neg' : 'text-chalk'}`}>{step(last)}</div>}
               <div className="font-display text-[40px] text-fg-2">
                 <span className="text-chalk">{base}</span> × <span className="text-neg">{formatNumber(Math.max(1, mult))}</span>
               </div>
@@ -92,9 +94,7 @@ export function ScoreToast() {
         {items.slice(-14).map((it, i) => (
           <li key={i} className={`rise-in flex justify-between gap-2 ${it.label.startsWith('RUN') ? 'text-amber' : KIND_COLOR[it.kind]}`}>
             <span className="truncate">{it.label}</span>
-            <span className="shrink-0 tabular-nums">
-              {it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'chips' ? `+$${it.value}` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : ''}
-            </span>
+            <span className="shrink-0 tabular-nums">{step(it)}</span>
           </li>
         ))}
       </ul>

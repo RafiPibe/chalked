@@ -14,12 +14,13 @@ import {
   TARGET_SCORES,
   VENUES,
 } from '../game/config';
-import { BOSSES, CARD_BY_ID, CARDS, MODIFIERS, RELIC_BY_ID, RELICS, STARTER_DECK } from '../game/content';
+import { BOSSES, CARD_BY_ID, cardCost, CARDS, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
 import { applyBallTransform, effectiveIdent, isMutated, mirrorBall, shiftSkipEight, suitFlip, tableWash } from '../game/transforms';
 import type {
   CardInstance,
+  Finish,
   HoverSnapshot,
   Modifier,
   Phase,
@@ -92,13 +93,13 @@ export function canTarget(cardId: string, ball: RunBall | undefined, picks: numb
 export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): TurnSlice | null {
   const def = CARD_BY_ID[play.cardId];
   const inHand = s.hand.find((c) => c.uid === play.uid);
-  if (!def || !inHand || play.uid === ctx.lockedCardUid || s.chalk < def.cost) return null;
+  if (!def || !inHand || play.uid === ctx.lockedCardUid || s.chalk < cardCost(inHand)) return null;
 
   let next: TurnSlice = {
     ...s,
     hand: s.hand.filter((c) => c.uid !== play.uid),
-    played: [...s.played, play],
-    chalk: s.chalk - def.cost,
+    played: [...s.played, { ...play, finish: inHand.finish }],
+    chalk: s.chalk - cardCost(inHand),
   };
   if (def.archetype === 'transform' && ctx.relics.includes('chameleon_chalk')) next.chips += 2;
 
@@ -146,6 +147,8 @@ export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): Tur
   return next;
 }
 
+const toCard = ({ uid, cardId, finish }: PlayedCard): CardInstance => ({ uid, cardId, finish });
+
 /** Rewind to the snapshot and re-apply the given plays in order (dropping any that became illegal). */
 export function replayPlays(snapshot: TurnSlice, plays: PlayedCard[], ctx: PlayContext): TurnSlice {
   let s: TurnSlice = { ...snapshot, played: [] };
@@ -169,13 +172,28 @@ export function deriveShotMods(played: string[], relics: string[], boss: string 
 
 const randInt = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
 
+/** Most stock is plain. A Shadow card would be wasted on one that is already free. */
+function rollFinish(cost = 1): Finish | undefined {
+  let roll = Math.random();
+  const hit = FINISHES.find((f) => (roll -= f.chance) < 0)?.id;
+  return hit === 'shadow' && cost === 0 ? undefined : hit;
+}
+const finishPrice = (f?: Finish) => (f ? FINISH_BY_ID[f].price : 0);
+
 function makeShop(ownedRelics: string[]): ShopState {
   const cards = shuffle(CARDS.filter((c) => !c.basic))
     .slice(0, 3)
-    .map((c) => ({ cardId: c.id, price: Math.min(PRICES.cardMax, Math.max(PRICES.cardMin, randInt(PRICES.cardMin, PRICES.cardMax) + (c.archetype === 'transform' ? 1 : 0))), sold: false }));
+    .map((c) => {
+      const finish = rollFinish(c.cost);
+      const price = Math.min(PRICES.cardMax, randInt(PRICES.cardMin, PRICES.cardMax) + (c.archetype === 'transform' ? 1 : 0));
+      return { cardId: c.id, finish, price: price + finishPrice(finish), sold: false };
+    });
   const relics = shuffle(RELICS.filter((r) => !ownedRelics.includes(r.id)))
     .slice(0, 2)
-    .map((r) => ({ relicId: r.id, price: r.price, sold: false }));
+    .map((r) => {
+      const finish = rollFinish();
+      return { relicId: r.id, finish, price: r.price + finishPrice(finish), sold: false };
+    });
   const mod = MODIFIERS[randInt(0, MODIFIERS.length - 1)].id;
   return { cards, relics, modifier: { modifier: mod, price: PRICES.modifier, sold: false }, repaintUsed: false, removalUsed: false, rerolls: 0 };
 }
@@ -229,6 +247,7 @@ interface Data {
   tempOverrides: TempOverrides;
   rackRunStreak: RunStreakState;
   relics: string[];
+  relicFinishes: Record<string, Finish>; // by relic id, only the special ones
   bossTwists: string[];
   activeBoss: string | null;
   sealedPockets: number[];
@@ -325,6 +344,7 @@ const initialData = (): Data => ({
   tempOverrides: {},
   rackRunStreak: EMPTY_STREAK,
   relics: [],
+  relicFinishes: {},
   bossTwists: [],
   activeBoss: null,
   sealedPockets: [],
@@ -375,7 +395,10 @@ const safeStorage: StateStorage = {
 };
 
 /** Relics sell back for half their shop price, between shots or in the shop. */
-export const relicSellPrice = (id: string) => Math.floor((RELIC_BY_ID[id]?.price ?? 0) / 2);
+export const relicSellPrice = (id: string, finish?: Finish) => Math.floor(((RELIC_BY_ID[id]?.price ?? 0) + finishPrice(finish)) / 2);
+/** Every Shadow relic brings its own slot. */
+export const relicSlots = (s: Pick<Data, 'relics' | 'relicFinishes'>) => MAX_RELICS + s.relics.filter((id) => s.relicFinishes[id] === 'shadow').length;
+export const hasRelicRoom = (s: Pick<Data, 'relics' | 'relicFinishes'>, finish?: Finish) => finish === 'shadow' || s.relics.length < relicSlots(s);
 export const canSellRelic = (s: Pick<Data, 'phase'>) => s.phase === 'SHOP' || s.phase === 'AIMING';
 
 export const globalRack = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => s.venueIndex * RACKS_PER_VENUE + s.rackIndex + 1;
@@ -434,7 +457,7 @@ export const useGameStore = create<GameStore>()(
         if (freshVenue) runBalls = runBalls.map((b) => ({ ...b, shatteredInVenue: false, glassHits: 0 }));
         const activeBoss = rackIndex === RACKS_PER_VENUE - 1 ? (s.bossTwists[venueIndex] ?? null) : null;
         const sealedPockets = activeBoss === 'bouncer' ? shuffle([0, 1, 2, 3, 4, 5]).slice(0, 2) : [];
-        const allCards = shuffle([...s.deck, ...s.hand, ...s.discard, ...s.played.map((p) => ({ uid: p.uid, cardId: p.cardId }))]);
+        const allCards = shuffle([...s.deck, ...s.hand, ...s.discard, ...s.played.map(toCard)]);
         set({
           venueIndex,
           rackIndex,
@@ -516,7 +539,7 @@ export const useGameStore = create<GameStore>()(
           set({ targeting: null, hover: null, breakdown: null, previewCardId: null, inspectorOpen: false });
           if (s.phase === 'SIMULATING' || s.phase === 'SCORING') {
             // a shot was interrupted by the reload: settle the turn without its result
-            set({ discard: [...s.discard, ...s.played.map((p) => ({ uid: p.uid, cardId: p.cardId }))], played: [], tempOverrides: {} });
+            set({ discard: [...s.discard, ...s.played.map(toCard)], played: [], tempOverrides: {} });
             if (get().shotsLeft <= 0) finishRun('GAME_OVER');
             else set(startTurn());
           }
@@ -528,7 +551,7 @@ export const useGameStore = create<GameStore>()(
           const card = s.hand.find((c) => c.uid === uid);
           if (!card || uid === s.lockedCardUid) return false;
           const def = CARD_BY_ID[card.cardId];
-          if (s.chalk < def.cost) return false;
+          if (s.chalk < cardCost(card)) return false;
           if (def.targeting) {
             set({ targeting: { uid, cardId: def.id, kind: def.targeting.kind, picks: [], min: def.targeting.min, max: def.targeting.max } });
             return true;
@@ -612,6 +635,10 @@ export const useGameStore = create<GameStore>()(
             earlyEightPotted: t.earlyEightPotted,
             played: s.played.map((p) => p.cardId),
             relics: s.relics,
+            finishes: [
+              ...s.played.map((p) => ({ finish: p.finish, name: CARD_BY_ID[p.cardId].name })),
+              ...s.relics.map((id, relicSlot) => ({ finish: s.relicFinishes[id], name: RELIC_BY_ID[id].name, relicSlot })),
+            ].flatMap(({ finish, ...f }) => (finish ? [{ finish, ...f }] : [])),
             streak: s.rackRunStreak,
             glassPolishUsed: s.glassPolishUsed,
             transformedIds,
@@ -669,7 +696,7 @@ export const useGameStore = create<GameStore>()(
 
         endScoring(tableIds) {
           const s = get();
-          const discard = [...s.discard, ...s.played.map((p) => ({ uid: p.uid, cardId: p.cardId }))];
+          const discard = [...s.discard, ...s.played.map(toCard)];
           set({ tempOverrides: {}, played: [], discard, tableIds, breakdown: null, isBreak: false });
           let score = s.currentScore;
           let runScore = s.runScore;
@@ -721,15 +748,16 @@ export const useGameStore = create<GameStore>()(
           const offer = s.shop?.cards[i];
           if (!s.shop || !offer || offer.sold || s.chips < offer.price) return;
           const cards = s.shop.cards.map((c, k) => (k === i ? { ...c, sold: true } : c));
-          set({ chips: s.chips - offer.price, deck: [...s.deck, { uid: `c${s.uid}`, cardId: offer.cardId }], uid: s.uid + 1, shop: { ...s.shop, cards } });
+          set({ chips: s.chips - offer.price, deck: [...s.deck, { uid: `c${s.uid}`, cardId: offer.cardId, finish: offer.finish }], uid: s.uid + 1, shop: { ...s.shop, cards } });
         },
 
         buyRelic(i) {
           const s = get();
           const offer = s.shop?.relics[i];
-          if (!s.shop || !offer || offer.sold || s.chips < offer.price || s.relics.length >= MAX_RELICS) return;
+          if (!s.shop || !offer || offer.sold || s.chips < offer.price || !hasRelicRoom(s, offer.finish)) return;
           const relics = s.shop.relics.map((r, k) => (k === i ? { ...r, sold: true } : r));
-          set({ chips: s.chips - offer.price, relics: [...s.relics, offer.relicId], shop: { ...s.shop, relics } });
+          const relicFinishes = offer.finish ? { ...s.relicFinishes, [offer.relicId]: offer.finish } : s.relicFinishes;
+          set({ chips: s.chips - offer.price, relicFinishes, relics: [...s.relics, offer.relicId], shop: { ...s.shop, relics } });
         },
 
         buyModifier(ballId) {
@@ -787,7 +815,8 @@ export const useGameStore = create<GameStore>()(
           if (!canSellRelic(s)) return;
           const id = s.relics[slot];
           if (!id) return;
-          set({ chips: s.chips + relicSellPrice(id), relics: s.relics.filter((_, i) => i !== slot) });
+          const { [id]: finish, ...relicFinishes } = s.relicFinishes;
+          set({ chips: s.chips + relicSellPrice(id, finish), relicFinishes, relics: s.relics.filter((_, i) => i !== slot) });
         },
 
         setTableIds(ids) {

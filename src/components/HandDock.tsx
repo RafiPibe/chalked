@@ -1,6 +1,6 @@
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
-import { CARD_BY_ID } from '../game/content';
+import { CARD_BY_ID, cardCost, FINISH_BY_ID, finishName } from '../game/content';
 import { engine } from '../game/engine';
 import { useGameStore } from '../store/gameStore';
 import { CardView } from './CardView';
@@ -71,7 +71,7 @@ export function HandDock() {
                   className="flex h-6 items-center gap-1 rounded border border-chalk/50 bg-raised px-2 text-[12px] font-medium transition-colors duration-150 hover:border-neg"
                   title="Unplay: refunds Chalk and reverts its changes"
                 >
-                  {CARD_BY_ID[p.cardId].name}
+                  {finishName(CARD_BY_ID[p.cardId].name, p.finish)}
                   {p.choice ? ` (${p.choice === 'solid' ? 'solids' : 'stripes'})` : ''}
                   <span className="text-fg-3">×</span>
                 </button>
@@ -86,7 +86,7 @@ export function HandDock() {
           {s.hand.map((c, i) => {
             const def = CARD_BY_ID[c.cardId];
             const locked = c.uid === s.locked;
-            const affordable = def.cost <= s.chalk;
+            const affordable = cardCost(c) <= s.chalk;
             const active = s.targeting?.uid === c.uid;
             const playable = aiming && !locked && affordable && !s.targeting;
             const mid = (s.hand.length - 1) / 2;
@@ -105,9 +105,9 @@ export function HandDock() {
                 }}
                 className={`relative w-[132px] min-w-0 rounded-xl transition-transform duration-150 ease-out last:min-w-32 hover:z-10 ${playable ? 'hover:-translate-y-2' : ''} ${active ? '-translate-y-2' : ''}`}
                 style={{ rotate: active ? '0deg' : `${(i - mid) * 1.5}deg` }}
-                title={locked ? 'Locked by the Tax Collector' : !affordable ? 'Not enough Chalk' : def.text}
+                title={locked ? 'Locked by the Tax Collector' : !affordable ? 'Not enough Chalk' : c.finish ? `${def.text} ${FINISH_BY_ID[c.finish].name}: ${FINISH_BY_ID[c.finish].card}` : def.text}
               >
-                <CardView cardId={c.cardId} dim={aiming && !affordable && !locked} locked={locked} selected={active} />
+                <CardView cardId={c.cardId} finish={c.finish} dim={aiming && !affordable && !locked} locked={locked} selected={active} />
               </button>
             );
           })}

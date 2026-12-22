@@ -273,6 +273,7 @@ button:disabled {
   background: #b9ae99;
 }
 .medallion {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -291,6 +292,81 @@ button:disabled {
   border-color: #fff3dc;
   box-shadow: 0 0 16px 4px rgb(255 205 110 / 0.75);
   transform: scale(1.12);
+}
+/* Finishes: special prints of a card or relic. The moving light is a layer behind the text, moved by transform only. */
+.finish-foil,
+.finish-shiny,
+.finish-shadow {
+  isolation: isolate;
+  overflow: hidden;
+}
+.finish-foil::before,
+.finish-shiny::before,
+.finish-shadow::before {
+  content: '';
+  position: absolute;
+  inset: 0 -100%;
+  z-index: -1;
+}
+.finish-foil::before {
+  background:
+    linear-gradient(115deg, transparent 42%, rgb(255 255 255 / 0.95) 50%, transparent 58%),
+    rgb(150 175 200 / 0.5);
+  animation: finish-sweep 3.6s ease-in-out infinite;
+}
+.finish-shiny::before {
+  background: repeating-linear-gradient(115deg, #ffb3c1 0, #ffe2a0 11.1%, #b9f2c0 22.2%, #a9dcff 33.3%, #d6bcff 44.4%, #ffb3c1 50%);
+  opacity: 0.85;
+  animation: finish-drift 5s ease-in-out infinite alternate;
+}
+.finish-shadow::before {
+  background: linear-gradient(115deg, transparent 40%, rgb(167 139 250 / 0.35) 50%, transparent 60%);
+  animation: finish-sweep 5s ease-in-out infinite;
+}
+@keyframes finish-sweep {
+  from {
+    transform: translateX(-33%);
+  }
+  60%,
+  to {
+    transform: translateX(33%);
+  }
+}
+@keyframes finish-drift {
+  from {
+    transform: translateX(-16%);
+  }
+  to {
+    transform: translateX(16%);
+  }
+}
+.medallion.finish-foil {
+  border-color: #6d7f90;
+  background: #c9d6e2;
+}
+.medallion.finish-shiny {
+  border-color: #fff3dc;
+}
+.medallion.finish-shadow {
+  border-color: #6f5aa8;
+  background: radial-gradient(circle at 35% 28%, #3a3348, #17141d 65%);
+  color: #d9ccff;
+}
+.finish-sticker {
+  position: relative;
+  color: #1f1b16;
+  background: #dfe8f0;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+}
+.finish-sticker.absolute {
+  position: absolute;
+}
+.finish-sticker::before {
+  animation: none;
+}
+.finish-sticker.finish-shadow {
+  color: #e6dcff;
+  background: #3a3348;
 }
 .bench {
   border-radius: 12px;
@@ -628,6 +704,11 @@ button:disabled {
   .lock-body,
   .lock-shackle,
   .card-locked {
+    animation: none;
+  }
+  .finish-foil::before,
+  .finish-shiny::before,
+  .finish-shadow::before {
     animation: none;
   }
   .relic-tag {

@@ -1,4 +1,4 @@
-import type { Archetype, Modifier, RunBall, TargetingKind } from './types';
+import type { Archetype, Finish, Modifier, RunBall, TargetingKind } from './types';
 
 export interface CardDef {
   id: string;
@@ -84,6 +84,27 @@ export const MODIFIERS: ModifierDef[] = [
 ];
 
 export const MODIFIER_BY_ID = Object.fromEntries(MODIFIERS.map((m) => [m.id, m])) as Record<Modifier, ModifierDef>;
+
+export interface FinishDef {
+  id: Finish;
+  name: string;
+  card: string;
+  relic: string;
+  sticker: string; // short form printed on a card
+  price: number; // added to the shop price
+  chance: number; // per item on the shop shelves
+}
+
+export const FINISHES: FinishDef[] = [
+  { id: 'foil', name: 'Foil', card: '+50 base if you pot a ball.', relic: '+50 base if you pot a ball.', sticker: '+50', price: 2, chance: 0.13 },
+  { id: 'shadow', name: 'Shadow', card: 'Costs 1 less Chalk.', relic: '+1 relic slot.', sticker: '−1 chalk', price: 3, chance: 0.06 },
+  { id: 'shiny', name: 'Shiny', card: '×2 mult.', relic: '×2 mult.', sticker: '×2', price: 5, chance: 0.06 },
+];
+
+export const FINISH_BY_ID = Object.fromEntries(FINISHES.map((f) => [f.id, f])) as Record<Finish, FinishDef>;
+
+export const finishName = (name: string, finish?: Finish) => (finish ? `${FINISH_BY_ID[finish].name} ${name}` : name);
+export const cardCost = (c: { cardId: string; finish?: Finish }) => Math.max(0, CARD_BY_ID[c.cardId].cost - (c.finish === 'shadow' ? 1 : 0));
 
 export interface BossDef {
   id: string;

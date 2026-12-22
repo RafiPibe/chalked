@@ -1,5 +1,7 @@
 export type Suit = 'solid' | 'stripe' | 'eight';
 export type Modifier = 'gold' | 'bouncy' | 'volatile' | 'glass';
+/** A special print of a card or relic. */
+export type Finish = 'foil' | 'shiny' | 'shadow';
 export type Archetype = 'physics' | 'chaos' | 'scoring' | 'rule' | 'transform';
 export type PocketType = 'corner' | 'side';
 
@@ -46,11 +48,13 @@ export interface Spin {
 export interface CardInstance {
   uid: string;
   cardId: string;
+  finish?: Finish;
 }
 
 export interface PlayedCard {
   uid: string;
   cardId: string;
+  finish?: Finish; // copied from the card in hand when the play is applied
   targets?: number[]; // ball ids, in pick order
   choice?: 'solid' | 'stripe';
   pocketId?: number | null; // Magnetic Pocket (null = auto aimed pocket)
@@ -101,7 +105,7 @@ export interface ShotTelemetry {
 
 export interface LineItem {
   label: string;
-  kind: 'base' | 'flat' | 'mult' | 'chips' | 'info' | 'bust';
+  kind: 'base' | 'flat' | 'mult' | 'times' | 'chips' | 'info' | 'bust';
   value: number;
   source: 'ball' | 'trick' | 'card' | 'relic' | 'rule';
   relicSlot?: number;
@@ -118,6 +122,7 @@ export interface ScoringInput {
   earlyEightPotted: boolean;
   played: string[]; // card ids in play order
   relics: string[]; // relic ids in slot order
+  finishes: { finish: Finish; name: string; relicSlot?: number }[]; // on the played cards, then on the relics
   streak: RunStreakState;
   glassPolishUsed: boolean;
   transformedIds: number[];
@@ -166,11 +171,13 @@ export interface HoverSnapshot {
 
 export interface ShopCardOffer {
   cardId: string;
+  finish?: Finish;
   price: number;
   sold: boolean;
 }
 export interface ShopRelicOffer {
   relicId: string;
+  finish?: Finish;
   price: number;
   sold: boolean;
 }

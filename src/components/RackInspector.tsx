@@ -1,13 +1,12 @@
 import { useShallow } from 'zustand/shallow';
-import { MAX_RELICS } from '../game/config';
 import { CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
 import { identLabel, isMutated } from '../game/transforms';
-import type { RunBall } from '../game/types';
-import { canSellRelic, useGameStore } from '../store/gameStore';
+import type { CardInstance, RunBall } from '../game/types';
+import { canSellRelic, relicSlots, useGameStore } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 import { RelicIcon } from './RelicIcon';
-import { SellButton } from './RelicRack';
+import { FinishLine, SellButton } from './RelicRack';
 
 /** 15-slot roster grid. */
 function BallGrid({ balls, tableIds }: { balls: RunBall[]; tableIds?: number[] }) {
@@ -38,17 +37,20 @@ function BallGrid({ balls, tableIds }: { balls: RunBall[]; tableIds?: number[] }
 }
 
 export function RackInspector() {
-  const { open, toggle, balls, tableIds, phase, deck, hand, discard, played, relics, sellable } = useGameStore(
-    useShallow((s) => ({ open: s.inspectorOpen, toggle: s.toggleInspector, balls: s.runBalls, tableIds: s.tableIds, phase: s.phase, deck: s.deck, hand: s.hand, discard: s.discard, played: s.played, relics: s.relics, sellable: canSellRelic(s) })),
+  const { open, toggle, balls, tableIds, phase, deck, hand, discard, played, relics, finishes, slots, sellable } = useGameStore(
+    useShallow((s) => ({ open: s.inspectorOpen, toggle: s.toggleInspector, balls: s.runBalls, tableIds: s.tableIds, phase: s.phase, deck: s.deck, hand: s.hand, discard: s.discard, played: s.played, relics: s.relics, finishes: s.relicFinishes, slots: relicSlots(s), sellable: canSellRelic(s) })),
   );
   if (!open) return null;
   const counts = { solid: 0, stripe: 0, eight: 0 };
   balls.forEach((b) => counts[b.suit]++);
   const mutated = balls.filter((b) => isMutated(b)).length;
   const owned = [...deck, ...hand, ...discard, ...played];
-  const copies = new Map<string, number>();
-  owned.forEach((c) => copies.set(c.cardId, (copies.get(c.cardId) ?? 0) + 1));
-  const cardIds = [...copies.keys()].sort((a, b) => CARD_BY_ID[a].name.localeCompare(CARD_BY_ID[b].name));
+  const stacks = new Map<string, { card: CardInstance; n: number }>(); // same card, same finish
+  owned.forEach((card) => {
+    const key = `${CARD_BY_ID[card.cardId].name} ${card.finish ?? ''}`;
+    stacks.set(key, { card, n: (stacks.get(key)?.n ?? 0) + 1 });
+  });
+  const cards = [...stacks].sort(([a], [b]) => a.localeCompare(b));
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => toggle(false)}>
       <div className="surface rise-in w-[800px] max-w-[94vw] max-h-[92vh] overflow-auto rounded-2xl p-6 shadow-[0_16px_48px_rgba(0,0,0,0.5)]" onClick={(e) => e.stopPropagation()}>
@@ -65,7 +67,7 @@ export function RackInspector() {
         </div>
         <BallGrid balls={balls} tableIds={phase === 'SHOP' ? undefined : tableIds} />
         <h3 className="mb-3 mt-6 text-[15px] font-medium">
-          Your relics <span className="text-fg-3">· {relics.length} of {MAX_RELICS}</span>
+          Your relics <span className="text-fg-3">· {relics.length} of {slots}</span>
           {relics.length > 0 && <span className="ml-2 text-[13px] font-normal text-fg-3">{sellable ? 'Sell one back for half what it cost' : 'Sell between shots'}</span>}
         </h3>
         {relics.length === 0 && <p className="text-[13px] text-fg-3">No relics yet. The pro shop sells them.</p>}
@@ -74,12 +76,13 @@ export function RackInspector() {
             const def = RELIC_BY_ID[id];
             return (
               <div key={id} className="flex items-center gap-3 rounded-xl border border-line bg-card p-3">
-                <span className="medallion h-12 w-12">
+                <span className={`medallion h-12 w-12 ${finishes[id] ? `finish-${finishes[id]}` : ''}`}>
                   <RelicIcon id={id} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[14px] font-medium">{def.name}</div>
                   <div className="text-[12px] leading-4 text-fg-2">{def.text}</div>
+                  <FinishLine finish={finishes[id]} />
                 </div>
                 <SellButton slot={slot} />
               </div>
@@ -90,10 +93,10 @@ export function RackInspector() {
           Your cards <span className="text-fg-3">· {owned.length}</span>
         </h3>
         <div className="flex flex-wrap gap-3">
-          {cardIds.map((id) => (
-            <div key={id} className="relative">
-              <CardView cardId={id} />
-              {copies.get(id)! > 1 && <span className="absolute -right-2 -top-2 rounded-full bg-fg px-2 py-0.5 text-[12px] font-semibold tabular-nums text-ink">×{copies.get(id)}</span>}
+          {cards.map(([key, { card, n }]) => (
+            <div key={key} className="relative">
+              <CardView cardId={card.cardId} finish={card.finish} />
+              {n > 1 && <span className="absolute -right-2 -top-2 rounded-full bg-fg px-2 py-0.5 text-[12px] font-semibold tabular-nums text-ink">×{n}</span>}
             </div>
           ))}
         </div>

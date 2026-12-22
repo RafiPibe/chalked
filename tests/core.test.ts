@@ -5,7 +5,7 @@ import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallI
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
 import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
-import { freshRunBalls, laserCardToRelic, useGameStore } from '../src/store/gameStore';
+import { freshRunBalls, laserCardToRelic, relicSlots, useGameStore } from '../src/store/gameStore';
 
 const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
 
@@ -40,6 +40,7 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
     earlyEightPotted: pots.some((p) => p.earlyEight),
     played: [],
     relics: [],
+    finishes: [],
     streak: EMPTY_STREAK,
     glassPolishUsed: false,
     transformedIds: [],
@@ -366,6 +367,53 @@ describe('potted rail', () => {
     expect(st().pottedIds).toEqual([9, 3]);
     st().setTableIds(all);
     expect(st().pottedIds).toEqual([]);
+  });
+});
+
+describe('finishes', () => {
+  const st = () => useGameStore.getState();
+
+  it('adds every +50 before any ×2, and nothing on a shot that pots nothing', () => {
+    const plain = scoreShot(input([pot(1, 0)]));
+    const finishes = [{ finish: 'shiny' as const, name: 'A', relicSlot: 0 }, { finish: 'foil' as const, name: 'B' }, { finish: 'shiny' as const, name: 'C' }, { finish: 'shadow' as const, name: 'D' }];
+    const r = scoreShot(input([pot(1, 0)], { finishes }));
+    expect(r.base).toBe(plain.base + 50);
+    expect(r.mult).toBeCloseTo(plain.mult * 4);
+    expect(r.total).toBe(Math.round((plain.base + 50) * plain.mult * 4));
+    expect(scoreShot(input([], { finishes })).items).toEqual([]);
+  });
+
+  it('a card keeps its finish through play, unplay and the discard pile, and Shadow makes it cheaper', () => {
+    st().newRun();
+    const card = { uid: 'x', cardId: 'heavy_cue', finish: 'shadow' as const };
+    useGameStore.setState({ hand: [card], deck: [], discard: [], turnSnapshot: { ...st().turnSnapshot!, hand: [card], deck: [], discard: [] } });
+    const chalk = st().chalk;
+    expect(st().playCard('x')).toBe(true);
+    expect(st().chalk).toBe(chalk);
+    st().unplayCard('x');
+    expect(st().hand).toEqual([card]);
+    st().playCard('x');
+    st().fireShot(0);
+    st().resolveShot({ pots: [], cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: null }, st().tableIds);
+    st().endScoring(st().tableIds);
+    expect([...st().hand, ...st().deck, ...st().discard]).toEqual([card]);
+  });
+
+  it('a Shadow relic fits when the slots are full, and selling it takes its slot away', () => {
+    st().newRun();
+    const relics = ['bankers_glove', 'corner_lover', 'heavy_felt', 'glass_polish', 'high_roller'];
+    const offer = (relicId: string, finish?: 'shadow') => ({ relicId, finish, price: 1, sold: false });
+    useGameStore.setState({ relics, chips: 50, phase: 'SHOP', shop: { cards: [], relics: [offer('velvet_cue'), offer('laser_sight', 'shadow')], modifier: { modifier: 'gold', price: 5, sold: false }, repaintUsed: false, removalUsed: false, rerolls: 0 } });
+    st().buyRelic(0);
+    expect(st().relics).toHaveLength(5);
+    st().buyRelic(1);
+    expect(st().relics).toHaveLength(6);
+    expect(relicSlots(st())).toBe(6);
+    const chips = st().chips;
+    st().sellRelic(5); // $12 + $3 for the finish, half back
+    expect(st().chips).toBe(chips + 7);
+    expect(relicSlots(st())).toBe(5);
+    expect(st().relicFinishes).toEqual({});
   });
 });
 

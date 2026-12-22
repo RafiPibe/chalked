@@ -1,16 +1,16 @@
 import { useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
-import { MAX_RELICS, PRICES } from '../game/config';
-import { BOSS_BY_ID, CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
+import { PRICES } from '../game/config';
+import { BOSS_BY_ID, CARD_BY_ID, cardCost, finishName, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
 import { engine } from '../game/engine';
 import { ident, identLabel, shiftSkipEight, suitFlip } from '../game/transforms';
 import type { Ident, RunBall } from '../game/types';
-import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
+import { hasRelicRoom, nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 import { BossIcon, RelicIcon } from './RelicIcon';
-import { RelicRack } from './RelicRack';
+import { FinishLine, RelicRack } from './RelicRack';
 
 type Service = 'modifier' | 'repaint' | 'remove' | null;
 /** Card removal is blocked at or below this deck size (see removeCard in the store). */
@@ -28,6 +28,7 @@ function ShopSheet() {
       shop: st.shop,
       chips: st.chips,
       relics: st.relics,
+      relicFinishes: st.relicFinishes,
       venueIndex: st.venueIndex,
       rackIndex: st.rackIndex,
       bossTwists: st.bossTwists,
@@ -47,7 +48,7 @@ function ShopSheet() {
   const shop = s.shop;
   const rerollCost = PRICES.reroll + shop.rerolls;
   const next = nextRackOf(s);
-  const relicsFull = s.relics.length >= MAX_RELICS;
+  const relicsFull = !hasRelicRoom(s);
 
   /** Runs a purchase; true when chips actually left the purse. */
   const buy = (fn: () => void, thanks = 'Sold! Good eye') => {
@@ -102,13 +103,13 @@ function ShopSheet() {
                 }
               >
                 {shop.cards.map((o, i) => (
-                  <Offer key={`${shop.rerolls}-${i}`} i={i} name={CARD_BY_ID[o.cardId].name} price={o.price} sold={o.sold} chips={s.chips} onPreview={setPreview} onBuy={() => buy(() => s.buyCard(i))}>
-                    <CardView cardId={o.cardId} />
+                  <Offer key={`${shop.rerolls}-${i}`} i={i} name={finishName(CARD_BY_ID[o.cardId].name, o.finish)} price={o.price} sold={o.sold} chips={s.chips} onPreview={setPreview} onBuy={() => buy(() => s.buyCard(i))}>
+                    <CardView cardId={o.cardId} finish={o.finish} />
                   </Offer>
                 ))}
               </Shelf>
 
-              <Shelf title="Relics" note={relicsFull ? 'Slots full, sell one to make room' : undefined} action={<RelicRack inShop />}>
+              <Shelf title="Relics" note={relicsFull ? 'Slots full, sell one' : undefined} action={<RelicRack inShop />}>
                 {shop.relics.length === 0 && <p className="py-8 text-[14px] text-fg-2">You own every relic we stock</p>}
                 {shop.relics.map((o, i) => {
                   const def = RELIC_BY_ID[o.relicId];
@@ -116,21 +117,22 @@ function ShopSheet() {
                     <Offer
                       key={`${shop.rerolls}-${i}`}
                       i={i + shop.cards.length}
-                      name={def.name}
+                      name={finishName(def.name, o.finish)}
                       price={o.price}
                       sold={o.sold}
                       chips={s.chips}
-                      blocked={relicsFull ? 'Slots full' : undefined}
+                      blocked={hasRelicRoom(s, o.finish) ? undefined : 'Slots full'}
                       onPreview={setPreview}
                       onBuy={() => buy(() => s.buyRelic(i))}
                     >
                       <div className="flex max-w-[260px] items-end gap-3 pb-0.5">
-                        <span className="medallion h-[60px] w-[60px]">
+                        <span className={`medallion h-[60px] w-[60px] ${o.finish ? `finish-${o.finish}` : ''}`}>
                           <RelicIcon id={o.relicId} />
                         </span>
                         <span>
                           <span className="block text-[15px] font-medium">{def.name}</span>
                           <span className="block text-[13px] leading-[18px] text-fg-2">{def.text}</span>
+                          <FinishLine finish={o.finish} />
                         </span>
                       </div>
                     </Offer>
@@ -210,7 +212,7 @@ function Price({ chips, price }: { chips: number; price: number }) {
 function Shelf({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <div className="relative z-10 mb-2 flex h-9 items-center justify-between gap-4 whitespace-nowrap">
+      <div className="relative z-10 mb-3 flex h-9 items-center justify-between gap-4 whitespace-nowrap">
         <h3 className="text-[15px] font-medium">
           {title}
           {note && <span className="ml-3 text-[13px] font-normal text-fg-2">{note}</span>}
@@ -276,7 +278,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
   const [done, setDone] = useState<string | null>(null);
   const { shop, chips } = s;
   const mod = MODIFIER_BY_ID[shop.modifier.modifier];
-  const cards = [...s.deck, ...s.hand, ...s.discard].sort((a, b) => a.cardId.localeCompare(b.cardId));
+  const cards = [...s.deck, ...s.hand, ...s.discard].sort((a, b) => a.cardId.localeCompare(b.cardId) || (a.finish ?? '').localeCompare(b.finish ?? ''));
   const ball = s.runBalls.find((b) => b.id === ballId);
 
   const open = (to: Service) => {
@@ -353,11 +355,11 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
             <button
               key={c.uid}
               disabled={shop.removalUsed || chips < PRICES.removal || cards.length <= MIN_DECK}
-              onClick={() => work(() => s.removeCard(c.uid), `${CARD_BY_ID[c.cardId].name} is out of your deck.`)}
+              onClick={() => work(() => s.removeCard(c.uid), `${finishName(CARD_BY_ID[c.cardId].name, c.finish)} is out of your deck.`)}
               className="flex h-9 w-full items-center justify-between rounded-lg px-3 text-left text-[14px] transition-colors duration-150 hover:bg-black/25 disabled:opacity-40"
             >
-              <span>{CARD_BY_ID[c.cardId].name}</span>
-              <span className="tabular-nums text-fg-2">{CARD_BY_ID[c.cardId].cost} chalk</span>
+              <span>{finishName(CARD_BY_ID[c.cardId].name, c.finish)}</span>
+              <span className="tabular-nums text-fg-2">{cardCost(c)} chalk</span>
             </button>
           ))}
         </div>

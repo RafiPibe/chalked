@@ -47,7 +47,7 @@ export function advanceStreak(start: RunStreakState, pots: Pick<PottedBall, 'id'
 
 /**
  * Shot Score = round((sumBallValues + flatBonuses) × totalMultiplier)
- * Order: ball values → trick modifiers → cards (play order) → relics (slot order).
+ * Order: ball values → trick modifiers → cards (play order) → relics (slot order) → finishes (every +50, then every ×2).
  */
 export function scoreShot(input: ScoringInput): ScoringResult {
   const { pots, played, relics } = input;
@@ -221,7 +221,16 @@ export function scoreShot(input: ScoringInput): ScoringResult {
   // Gold chips (ball modifier)
   for (const p of pots.filter((q) => q.modifier === 'gold')) addChips({ label: 'Gold ball', value: 4, source: 'ball', ballId: p.id, x: p.x, y: p.y });
 
-  // 5. Rules: scratch / early-8 / streak resets
+  // 5. Finishes. ×2 comes last, so where a Shiny relic sits does not matter
+  mult = Math.max(1, mult);
+  for (const f of input.finishes) if (f.finish === 'foil' && pots.length) addBase({ label: `Foil ${f.name}`, value: 50, source: f.relicSlot === undefined ? 'card' : 'relic', relicSlot: f.relicSlot });
+  for (const f of input.finishes) {
+    if (f.finish !== 'shiny' || base === 0) continue;
+    mult *= 2;
+    items.push({ label: `Shiny ${f.name}`, kind: 'times', value: 2, source: f.relicSlot === undefined ? 'card' : 'relic', relicSlot: f.relicSlot });
+  }
+
+  // 6. Rules: scratch / early-8 / streak resets
   const early8Bust = input.earlyEightPotted && !earlyEightCard;
   const mulliganed = input.scratch && mulligan;
   if (mulliganed) items.push({ label: 'Mulligan Chalk: scratch refunded', kind: 'info', value: 0, source: 'rule' });
@@ -233,7 +242,6 @@ export function scoreShot(input: ScoringInput): ScoringResult {
 
   const lockNextCard = pots.length === 0; // only consumed when Tax Collector is the boss
 
-  mult = Math.max(1, mult);
   let total = Math.round(base * mult);
   if (busted) {
     items.push({ label: busted === 'scratch' ? 'SCRATCH — shot voided' : 'EARLY 8 — shot voided, −1 shot', kind: 'bust', value: 0, source: 'rule' });

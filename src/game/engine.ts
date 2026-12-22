@@ -636,9 +636,9 @@ export class GameEngine {
     }
     sfx.tally(q.i);
     if (it.kind === 'base' || it.kind === 'flat') shakeScreen(2 + Math.min(4, it.value / 50));
-    else if (it.kind === 'mult') shakeScreen(3 + Math.min(5, Math.abs(it.value) * 2));
-    const text = it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${+it.value.toFixed(1)}×` : it.kind === 'chips' ? `+$${it.value}` : it.kind === 'info' ? it.label : `+${it.value}`;
-    const color = it.kind === 'mult' ? '#ff8f6a' : it.kind === 'chips' ? '#e8c35a' : it.source === 'card' ? '#7fd8ff' : '#f1e8d4';
+    else if (it.kind === 'mult' || it.kind === 'times') shakeScreen(3 + Math.min(5, Math.abs(it.value) * 2));
+    const text = it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${+it.value.toFixed(1)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'chips' ? `+$${it.value}` : it.kind === 'info' ? it.label : `+${it.value}`;
+    const color = it.kind === 'mult' || it.kind === 'times' ? '#ff8f6a' : it.kind === 'chips' ? '#e8c35a' : it.source === 'card' ? '#7fd8ff' : '#f1e8d4';
     this.popup(x + (it.kind === 'mult' ? 6 : 0), y, text, color, it.kind === 'base' ? 22 : 17);
   }
 

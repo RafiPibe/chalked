@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { sfx } from '../game/audio';
-import { ARCHETYPE_STYLE, CARD_BY_ID } from '../game/content';
+import { ARCHETYPE_STYLE, CARD_BY_ID, cardCost, FINISH_BY_ID } from '../game/content';
+import type { Finish } from '../game/types';
 import { BossIcon } from './RelicIcon';
 
 /** Ink shades of each archetype, dark enough to read on cardstock. */
@@ -13,29 +14,37 @@ const INK: Record<string, string> = {
 };
 
 /** A printed playing card: cardstock, archetype edge, chalk-cube cost. */
-export function CardView({ cardId, dim, locked, compact, selected }: { cardId: string; dim?: boolean; locked?: boolean; compact?: boolean; selected?: boolean }) {
+export function CardView({ cardId, finish, dim, locked, compact, selected }: { cardId: string; finish?: Finish; dim?: boolean; locked?: boolean; compact?: boolean; selected?: boolean }) {
   const def = CARD_BY_ID[cardId];
   const arch = ARCHETYPE_STYLE[def.archetype];
   const transform = def.archetype === 'transform';
+  const dark = finish === 'shadow';
   return (
-    <div
-      className={`relative flex flex-col overflow-hidden rounded-xl text-left transition-opacity duration-150 ${compact ? 'h-28 w-24 p-2' : 'h-36 w-32 p-3'} ${dim ? 'opacity-45' : ''} ${locked ? 'card-locked' : ''}`}
-      style={{
-        background: 'linear-gradient(172deg, #f4ecdb 0%, #e9dec6 100%)',
-        border: `1.5px solid ${selected ? '#4b8ec2' : arch.color}`,
-        boxShadow: `${transform ? 'inset 0 0 0 2px #f4ecdb, inset 0 0 0 3px #a78bfa, ' : ''}0 8px 16px rgba(0,0,0,0.45)`,
-      }}
-    >
-      <div className="flex items-start justify-between gap-1">
-        <span className={`font-display leading-[0.95] text-[#1f1b16] ${compact ? 'text-base' : 'text-lg'}`}>{def.name}</span>
-        <ChalkCost cost={def.cost} />
+    <div className="relative">
+      <div
+        className={`relative flex flex-col overflow-hidden rounded-xl text-left transition-opacity duration-150 ${compact ? 'h-28 w-24 p-2' : 'h-36 w-32 p-3'} ${dim ? 'opacity-45' : ''} ${locked ? 'card-locked' : ''} ${finish ? `finish-${finish}` : ''}`}
+        style={{
+          background: dark ? 'linear-gradient(172deg, #2c2833 0%, #141218 100%)' : 'linear-gradient(172deg, #f4ecdb 0%, #e9dec6 100%)',
+          border: `1.5px solid ${selected ? '#4b8ec2' : arch.color}`,
+          boxShadow: `${transform ? `inset 0 0 0 2px ${dark ? '#2c2833' : '#f4ecdb'}, inset 0 0 0 3px #a78bfa, ` : ''}0 8px 16px rgba(0,0,0,0.45)`,
+        }}
+      >
+        <div className="flex items-start justify-between gap-1">
+          <span className={`font-display leading-[0.95] ${dark ? 'text-[#f1e8d4]' : 'text-[#1f1b16]'} ${compact ? 'text-base' : 'text-lg'}`}>{def.name}</span>
+          <ChalkCost cost={cardCost({ cardId, finish })} />
+        </div>
+        <div className="mt-1 text-[11px] font-medium leading-4" style={{ color: dark ? arch.color : INK[def.archetype] }}>
+          {arch.label}
+          {def.permanent ? ' · permanent' : ''}
+        </div>
+        <div className={`mt-1 text-[11px] leading-[14px] ${dark ? 'text-[#cfc7d8]' : 'text-[#3a332b]'}`}>{def.text}</div>
+        {locked && <Chained />}
       </div>
-      <div className="mt-1 text-[11px] font-medium leading-4" style={{ color: INK[def.archetype] }}>
-        {arch.label}
-        {def.permanent ? ' · permanent' : ''}
-      </div>
-      <div className={`mt-1 leading-[14px] text-[#3a332b] text-[11px]`}>{def.text}</div>
-      {locked && <Chained />}
+      {finish && (
+        <span className={`finish-sticker finish-${finish} absolute -top-2 left-2 rounded px-1.5 text-[11px] font-semibold leading-4 ${dim ? 'opacity-45' : ''}`} title={FINISH_BY_ID[finish].card}>
+          {FINISH_BY_ID[finish].name} {FINISH_BY_ID[finish].sticker}
+        </span>
+      )}
     </div>
   );
 }
