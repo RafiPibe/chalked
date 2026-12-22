@@ -1,43 +1,33 @@
-import { useEffect } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { sfx } from '../game/audio';
 import { ARCHETYPE_STYLE, CARD_BY_ID, cardCost, FINISH_BY_ID } from '../game/content';
 import type { Finish } from '../game/types';
+import { CardArt, cardInks } from './CardArt';
 import { BossIcon } from './RelicIcon';
 
-/** Ink shades of each archetype, dark enough to read on cardstock. */
-const INK: Record<string, string> = {
-  physics: '#2f6a98',
-  chaos: '#a8462a',
-  scoring: '#8f6516',
-  rule: '#555d56',
-  transform: '#13776b',
-};
-
-/** A printed playing card: cardstock, archetype edge, chalk-cube cost. */
-export function CardView({ cardId, finish, dim, locked, compact, selected }: { cardId: string; finish?: Finish; dim?: boolean; locked?: boolean; compact?: boolean; selected?: boolean }) {
+/** A pool-hall matchbook: printed cover, rule text, and a striker strip in the colour of its type. */
+export function CardView({ cardId, finish, dim, locked, selected }: { cardId: string; finish?: Finish; dim?: boolean; locked?: boolean; selected?: boolean }) {
   const def = CARD_BY_ID[cardId];
   const arch = ARCHETYPE_STYLE[def.archetype];
-  const transform = def.archetype === 'transform';
-  const dark = finish === 'shadow';
+  const { g, t, k, w, a, b } = cardInks(cardId, finish === 'shadow');
   return (
     <div className="relative">
       <div
-        className={`relative flex flex-col overflow-hidden rounded-xl text-left transition-opacity duration-150 ${compact ? 'h-28 w-24 p-2' : 'h-36 w-32 p-3'} ${dim ? 'opacity-45' : ''} ${locked ? 'card-locked' : ''} ${finish ? `finish-${finish}` : ''}`}
-        style={{
-          background: dark ? 'linear-gradient(172deg, #2c2833 0%, #141218 100%)' : 'linear-gradient(172deg, #f4ecdb 0%, #e9dec6 100%)',
-          border: `1.5px solid ${selected ? '#4b8ec2' : arch.color}`,
-          boxShadow: `${transform ? `inset 0 0 0 2px ${dark ? '#2c2833' : '#f4ecdb'}, inset 0 0 0 3px #a78bfa, ` : ''}0 8px 16px rgba(0,0,0,0.45)`,
-        }}
+        className={`matchbook transition-opacity duration-150 ${selected ? 'matchbook-on' : ''} ${dim ? 'opacity-45' : ''} ${locked ? 'card-locked' : ''} ${finish ? `finish-${finish}` : ''}`}
+        style={{ '--g': g, '--t': t, '--k': k, '--w': w, '--a': a, '--b': b } as CSSProperties}
       >
-        <div className="flex items-start justify-between gap-1">
-          <span className={`font-display leading-[0.95] ${dark ? 'text-[#f1e8d4]' : 'text-[#1f1b16]'} ${compact ? 'text-base' : 'text-lg'}`}>{def.name}</span>
+        <CardArt id={cardId} />
+        <div className="absolute left-1.5 top-2">
           <ChalkCost cost={cardCost({ cardId, finish })} />
         </div>
-        <div className="mt-1 text-[11px] font-medium leading-4" style={{ color: dark ? arch.color : INK[def.archetype] }}>
-          {arch.label}
-          {def.permanent ? ' · permanent' : ''}
+        <div className="matchbook-text">
+          <div className="whitespace-nowrap font-display text-[18px] leading-[18px]">{def.name}</div>
+          <p className="text-[11px] font-medium leading-[13px]">{def.text}</p>
         </div>
-        <div className={`mt-1 text-[11px] leading-[14px] ${dark ? 'text-[#cfc7d8]' : 'text-[#3a332b]'}`}>{def.text}</div>
+        <div className="striker" style={{ backgroundColor: arch.strip }}>
+          {arch.label}
+          {def.permanent ? ', permanent' : ''}
+        </div>
         {locked && <Chained />}
       </div>
       {finish && (

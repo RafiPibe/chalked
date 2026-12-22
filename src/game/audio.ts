@@ -41,7 +41,7 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'shop', 'table'])
+    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'beep', 'shop', 'table'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
@@ -116,14 +116,15 @@ function tone(c: AudioContext, out: AudioNode, type: OscillatorType, f0: number,
   o.stop(t0 + dur + 0.02);
 }
 
-/** Play a sample from `offset` (skips leading silence), holding `gain` until `fadeAt`, then fading to 0 by `end` (seconds). */
-function playSample(name: string, gain: number, fadeAt: number, end: number, offset = 0.15) {
+/** Play a sample from `offset` (skips leading silence), holding `gain` until `fadeAt`, then fading to 0 by `end` (seconds). `rate` raises the pitch. */
+function playSample(name: string, gain: number, fadeAt: number, end: number, offset = 0.15, rate = 1) {
   const c = ready();
   const buf = samples[name];
   if (!c || !buf) return;
   const t = c.currentTime;
   const src = c.createBufferSource();
   src.buffer = buf;
+  src.playbackRate.value = rate;
   const g = c.createGain();
   g.gain.setValueAtTime(gain, t);
   g.gain.setValueAtTime(gain, t + fadeAt);
@@ -287,11 +288,9 @@ export const sfx = {
     tone(c, env(c, 0.2, 0.005, 0.35), 'triangle', f, f, 0.36);
     tone(c, env(c, 0.08, 0.005, 0.3), 'sine', f * 2, f * 2, 0.3);
   },
+  /** One counting step, higher each time. */
   tally(i: number) {
-    const c = ready();
-    if (!c) return;
-    const f = 660 + Math.min(i, 14) * 40;
-    tone(c, env(c, 0.07, 0.002, 0.06), 'square', f, f, 0.06);
+    playSample('beep', 0.35, 0.18, 0.3, 0.07, 1 + Math.min(i, 14) * 0.06);
   },
   bust() {
     const c = ready();

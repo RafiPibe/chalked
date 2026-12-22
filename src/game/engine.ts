@@ -623,7 +623,7 @@ export class GameEngine {
     const y = inset(py, TABLE_H) - (q.i % 4) * 6;
     if (it.label.startsWith('RUN ×')) {
       q.streakStep++;
-      sfx.comboChime(q.streakStep + 1);
+      sfx.tally(q.i);
       this.popup(x, y, `${it.label}!`, AMBER, 26);
       this.sparks(x, y + 4, 18, AMBER);
       shakeScreen(6 + q.streakStep * 2);

@@ -15,29 +15,29 @@ const nonEight = (b: RunBall) => b.suit !== 'eight';
 const anyBall = () => true;
 
 export const CARDS: CardDef[] = [
-  { id: 'magnetic_pocket', name: 'Magnetic Pocket', cost: 2, archetype: 'physics', text: 'Pick a pocket (or auto: aimed pocket). It pulls nearby balls in this shot.', targeting: { kind: 'pocket', min: 0, max: 1 } },
-  { id: 'heavy_cue', name: 'Heavy Cue', cost: 1, archetype: 'chaos', text: 'Cue ball has 2× mass this shot. Plow through clusters.' },
-  { id: 'ghost_ball', name: 'Ghost Ball', cost: 2, archetype: 'chaos', text: 'Cue ball passes through the first object ball it touches.' },
+  { id: 'magnetic_pocket', name: 'Magnetic Pocket', cost: 2, archetype: 'physics', text: 'Pick a pocket. It pulls nearby balls in this shot.', targeting: { kind: 'pocket', min: 0, max: 1 } },
+  { id: 'heavy_cue', name: 'Heavy Cue', cost: 1, archetype: 'chaos', text: 'Cue ball weighs double. Plows through clusters.' },
+  { id: 'ghost_ball', name: 'Ghost Ball', cost: 2, archetype: 'chaos', text: 'Cue ball passes through the first ball it touches.' },
   { id: 'power_break', name: 'Power Break', cost: 1, archetype: 'chaos', text: '+35% shot power. First hit knocks harder.' },
   { id: 'stripe_fever', name: 'Stripe Fever', cost: 1, archetype: 'scoring', text: 'Stripes potted score their value twice.' },
   { id: 'solid_surge', name: 'Solid Surge', cost: 1, archetype: 'scoring', text: 'Solids potted gain +60 base and +0.8× mult.' },
   { id: 'rail_tax', name: 'Rail Tax', cost: 1, archetype: 'scoring', text: '+20 base for every cushion touched by any ball.' },
   { id: 'clean_sweep', name: 'Clean Sweep', cost: 1, archetype: 'scoring', text: 'Double Clean Pocket bonuses. +0.5× mult per clean pot.' },
-  { id: 'mulligan_chalk', name: 'Mulligan Chalk', cost: 0, archetype: 'rule', text: 'If you scratch, the shot is refunded. No penalty, no streak reset.' },
-  { id: 'early_eight', name: 'Early Eight', cost: 2, archetype: 'rule', text: 'Potting an 8-ball scores normally and adds +3.0× mult. No bust.' },
+  { id: 'mulligan_chalk', name: 'Mulligan Chalk', cost: 0, archetype: 'rule', text: 'Scratch and the shot is refunded. Streak kept too.' },
+  { id: 'early_eight', name: 'Early Eight', cost: 2, archetype: 'rule', text: '8-balls score normally and add +3.0× mult. No bust.' },
   { id: 'chalk_reserve', name: 'Chalk Reserve', cost: 0, archetype: 'rule', text: '+1 Chalk this shot. Draw 1 card.' },
-  { id: 'suit_flip', name: 'Suit Flip', cost: 1, archetype: 'transform', permanent: true, text: 'Flip 1 ball to its color twin (3↔11). Keeps its modifier.', targeting: { kind: 'balls', min: 1, max: 1, eligible: nonEight } },
-  { id: 'bump_up', name: 'Bump Up', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls: number +2 (skips 8, max 15).', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
-  { id: 'drop_and_cash', name: 'Drop & Cash', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls: number −2 (skips 8). +$2 per ball lowered.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
-  { id: 'mirror_ball', name: 'Mirror Ball', cost: 2, archetype: 'transform', permanent: true, text: 'Pick a target, then a source. Target copies number, suit and modifier.', targeting: { kind: 'balls', min: 2, max: 2, eligible: anyBall } },
-  { id: 'table_wash', name: 'Table Wash', cost: 2, archetype: 'transform', text: 'This shot: every non-8 ball on the table becomes All Solids or All Stripes.', targeting: { kind: 'choice', min: 0, max: 0 } },
-  { id: 'wild_eight', name: 'Wild Eight', cost: 2, archetype: 'transform', permanent: true, text: 'Turn 1 ball into an 8-ball. An 8-ball becomes Stripe 15.', targeting: { kind: 'balls', min: 1, max: 1, eligible: anyBall } },
-  { id: 'bridge_shot', name: 'Bridge Shot', cost: 1, archetype: 'rule', text: 'Run gaps of +1 to +3 keep your streak (7→9). Missing keeps it too.' },
+  { id: 'suit_flip', name: 'Suit Flip', cost: 1, archetype: 'transform', permanent: true, text: 'Flip 1 ball to its color twin (3↔11).', targeting: { kind: 'balls', min: 1, max: 1, eligible: nonEight } },
+  { id: 'bump_up', name: 'Bump Up', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go up by 2 (skips 8, max 15).', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
+  { id: 'drop_and_cash', name: 'Drop & Cash', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go down by 2 (skips 8). +$2 each.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
+  { id: 'mirror_ball', name: 'Mirror Ball', cost: 2, archetype: 'transform', permanent: true, text: 'The first ball you pick becomes a copy of the second.', targeting: { kind: 'balls', min: 2, max: 2, eligible: anyBall } },
+  { id: 'table_wash', name: 'Table Wash', cost: 2, archetype: 'transform', text: 'All non-8 balls turn solid, or all stripe, for this shot.', targeting: { kind: 'choice', min: 0, max: 0 } },
+  { id: 'wild_eight', name: 'Wild Eight', cost: 2, archetype: 'transform', permanent: true, text: 'Turn 1 ball into an 8. An 8 becomes Stripe 15.', targeting: { kind: 'balls', min: 1, max: 1, eligible: anyBall } },
+  { id: 'bridge_shot', name: 'Bridge Shot', cost: 1, archetype: 'rule', text: 'Run gaps up to +3 keep your streak (7→9). So does a miss.' },
   // Starter basics: deliberately weak, never sold in the shop.
   { id: 'chalk_up', name: 'Chalk Up', cost: 1, archetype: 'scoring', basic: true, text: '+10 base if you pot a ball.' },
   { id: 'little_extra', name: 'Little Extra', cost: 1, archetype: 'scoring', basic: true, text: '+0.2× mult if you pot a ball.' },
   { id: 'tip_jar', name: 'Tip Jar', cost: 1, archetype: 'rule', basic: true, text: '+$1 if you pot a ball.' },
-  { id: 'dial_in', name: 'Dial In', cost: 1, archetype: 'transform', permanent: true, text: 'Set 1 ball to your next Run number. Keeps its modifier.', targeting: { kind: 'balls', min: 1, max: 1, eligible: anyBall } },
+  { id: 'dial_in', name: 'Dial In', cost: 1, archetype: 'transform', permanent: true, text: 'Set 1 ball to your next Run number.', targeting: { kind: 'balls', min: 1, max: 1, eligible: anyBall } },
 ];
 
 export const CARD_BY_ID: Record<string, CardDef> = Object.fromEntries(CARDS.map((c) => [c.id, c]));
@@ -121,10 +121,10 @@ export const BOSSES: BossDef[] = [
 
 export const BOSS_BY_ID: Record<string, BossDef> = Object.fromEntries(BOSSES.map((b) => [b.id, b]));
 
-export const ARCHETYPE_STYLE: Record<Archetype, { label: string; color: string }> = {
-  physics: { label: 'Physics', color: '#4b8ec2' },
-  chaos: { label: 'Chaos', color: '#d0603a' },
-  scoring: { label: 'Scoring', color: '#d9a441' },
-  rule: { label: 'Rule', color: '#9aa39b' },
-  transform: { label: 'Transform', color: '#3fc1b0' },
+export const ARCHETYPE_STYLE: Record<Archetype, { label: string; color: string; strip: string }> = {
+  physics: { label: 'Physics', color: '#4b8ec2', strip: '#24506f' },
+  chaos: { label: 'Chaos', color: '#d0603a', strip: '#7c2f17' },
+  scoring: { label: 'Scoring', color: '#d9a441', strip: '#6d4a10' },
+  rule: { label: 'Rule', color: '#9aa39b', strip: '#454b46' },
+  transform: { label: 'Transform', color: '#3fc1b0', strip: '#0f5a51' },
 };

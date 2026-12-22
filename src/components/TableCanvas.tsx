@@ -59,18 +59,8 @@ function TargetingBar() {
 
   if (!t) {
     if (s.ballInHand)
-      return (
-        <div className="surface pointer-events-none absolute left-1/2 top-4 flex h-10 -translate-x-1/2 items-center rounded-xl px-4 text-[13px]">
-          Ball in hand, click a clear spot to place the cue ball
-        </div>
-      );
-    return (
-      s.isBreak && (
-        <div className="surface pointer-events-none absolute left-1/2 top-4 flex h-10 -translate-x-1/2 items-center rounded-xl px-4 text-[13px]">
-          Break shot<span className="text-fg-3">&nbsp;· free, doesn't use one of your shots</span>
-        </div>
-      )
-    );
+      return <div className="tape">Ball in hand, click a clear spot to place the cue ball</div>;
+    return s.isBreak && <div className="tape">Break shot</div>;
   }
 
   const def = CARD_BY_ID[t.cardId];
