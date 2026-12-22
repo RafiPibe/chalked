@@ -12,6 +12,7 @@ import {
   MAGNET_RADIUS,
   MAX_SHOT_SPEED,
   POCKETS,
+  SIDE_MOUTH,
   ROLL_DECEL,
   SLEEP_SPEED,
   SPIN_FOLLOW,
@@ -365,7 +366,18 @@ export class PhysicsWorld {
         b.x = TABLE_W - R;
         if (b.vx > 0) hit = { nx: -1, ny: 0 };
       }
-      if (b.y < R) {
+      if ((b.y < R || b.y > TABLE_H - R) && inMouth(this, b.x, b.y)) {
+        // in the gap of a side pocket there are only the two cushion ends to hit
+        for (const j of jaws(b.y)) {
+          const dx = b.x - j.x;
+          const dy = b.y - j.y;
+          const d = Math.hypot(dx, dy);
+          if (d >= R || d < 0.001) continue;
+          b.x = j.x + (dx / d) * R;
+          b.y = j.y + (dy / d) * R;
+          if (b.vx * dx + b.vy * dy < 0) this.bounce(b, dx / d, dy / d, rest, 'jaw');
+        }
+      } else if (b.y < R) {
         b.y = R;
         if (b.vy < 0) hit = { nx: 0, ny: 1 };
       } else if (b.y > TABLE_H - R) {
@@ -391,7 +403,7 @@ export class PhysicsWorld {
     }
   }
 
-  private bounce(b: SimBall, nx: number, ny: number, rest: number, kind: 'cushion' | 'bumper') {
+  private bounce(b: SimBall, nx: number, ny: number, rest: number, kind: 'cushion' | 'jaw' | 'bumper') {
     const vn = b.vx * nx + b.vy * ny; // negative: moving into the wall
     const speed = Math.abs(vn);
     const preX = b.vx;
@@ -413,8 +425,9 @@ export class PhysicsWorld {
       b.vy += ry * this.sideSpin * SPIN_SIDE * speed;
       this.sideSpin *= 0.5;
     }
-    if (kind === 'cushion') {
-      if (speed > 1) {
+    if (kind !== 'bumper') {
+      // rattling in off a jaw is not a bank
+      if (kind === 'cushion' && speed > 1) {
         b.cushions++;
         b.railAfterContact = true;
         this.telemetry.totalCushionHits++;
@@ -494,7 +507,21 @@ function rayCircle(px: number, py: number, dx: number, dy: number, cx: number, c
   return t > 1e-4 ? t : Infinity;
 }
 
-function rayWalls(px: number, py: number, dx: number, dy: number): { t: number; nx: number; ny: number } {
+/** Is a ball at the long rail in front of an open side pocket? */
+function inMouth(world: PhysicsWorld, x: number, y: number): boolean {
+  return Math.abs(x - TABLE_W / 2) < SIDE_MOUTH && !world.sealed.has(y < TABLE_H / 2 ? 1 : 4);
+}
+
+/** Cushion ends on both sides of the side pocket nearest to `y`. */
+function jaws(y: number) {
+  const edge = y < TABLE_H / 2 ? 0 : TABLE_H;
+  return [
+    { x: TABLE_W / 2 - SIDE_MOUTH, y: edge },
+    { x: TABLE_W / 2 + SIDE_MOUTH, y: edge },
+  ];
+}
+
+function rayWalls(world: PhysicsWorld, px: number, py: number, dx: number, dy: number): { t: number; nx: number; ny: number } {
   const R = BALL_R;
   let best = { t: Infinity, nx: 0, ny: 0 };
   const test = (t: number, nx: number, ny: number) => {
@@ -502,8 +529,15 @@ function rayWalls(px: number, py: number, dx: number, dy: number): { t: number; 
   };
   if (dx < 0) test((R - px) / dx, 1, 0);
   if (dx > 0) test((TABLE_W - R - px) / dx, -1, 0);
-  if (dy < 0) test((R - py) / dy, 0, 1);
-  if (dy > 0) test((TABLE_H - R - py) / dy, 0, -1);
+  if (dy !== 0) {
+    const t = ((dy < 0 ? R : TABLE_H - R) - py) / dy;
+    const y = dy < 0 ? 0 : TABLE_H;
+    if (!inMouth(world, px + dx * t, y)) test(t, 0, -Math.sign(dy));
+    else for (const j of jaws(y)) {
+      const tj = rayCircle(px, py, dx, dy, j.x, j.y, R);
+      test(tj, (px + dx * tj - j.x) / R, (py + dy * tj - j.y) / R);
+    }
+  }
   return best;
 }
 
@@ -518,7 +552,7 @@ function traceSimple(world: PhysicsWorld, x: number, y: number, dx: number, dy: 
   const segs: Seg[] = [];
   let left = maxLen;
   for (let k = 0; k <= bounces && left > 0; k++) {
-    const w = rayWalls(x, y, dx, dy);
+    const w = rayWalls(world, x, y, dx, dy);
     let t = w.t;
     let ballHit = false;
     for (const b of world.balls) {
@@ -560,7 +594,7 @@ export function predictAim(world: PhysicsWorld, dirX: number, dirY: number, opts
   let skipped = !opts.skipFirstBall;
   const ignore = [0];
   for (let k = 0; k <= opts.bounces; k++) {
-    const w = rayWalls(x, y, dx, dy);
+    const w = rayWalls(world, x, y, dx, dy);
     let tBall = Infinity;
     let hit: SimBall | null = null;
     for (const b of world.balls) {

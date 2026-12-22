@@ -4,7 +4,7 @@ import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
 import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawPlus, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
-import { nextTargetNumbers } from './scoring';
+import { formatChips, nextTargetNumbers } from './scoring';
 import type { LineItem, Phase } from './types';
 
 interface Particle {
@@ -96,7 +96,7 @@ export class GameEngine {
   private aim = { dirX: 1, dirY: 0, dragging: false, pressX: 0, pressY: 0, baseAngle: Math.PI, power: 0 };
   private pointer = { x: HEAD_SPOT.x, y: HEAD_SPOT.y, inside: false };
   private strike = 0; // cue-stick follow-through animation
-  private strikeDir = { x: 1, y: 0 };
+  private strikeFrom = { x: 0, y: 0, dirX: 1, dirY: 0, follow: 0 }; // where the cue ball stood
   private seq: ScoringSeq | null = null;
   private tidy: { t: number; moves: { ball: SimBall; x0: number; y0: number; x1: number; y1: number }[] } | null = null;
   private intro: { pockets: number[]; i: number; t: number } | null = null;
@@ -510,7 +510,7 @@ export class GameEngine {
     sfx.cueCrack(power);
     sfx.chalkBrush();
     this.strike = 1;
-    this.strikeDir = { x: this.aim.dirX, y: this.aim.dirY };
+    this.strikeFrom = { x: cue.x, y: cue.y, dirX: this.aim.dirX, dirY: this.aim.dirY, follow: 1.6 + 4 * power };
     this.dust(cue.x - this.aim.dirX * BALL_R * 1.4, cue.y - this.aim.dirY * BALL_R * 1.4, 7, 'rgba(120,170,215,0.6)');
     if (power * mods.powerMultiplier > 0.8) {
       this.hitstop = 3;
@@ -637,7 +637,7 @@ export class GameEngine {
     sfx.tally(q.i);
     if (it.kind === 'base' || it.kind === 'flat') shakeScreen(2 + Math.min(4, it.value / 50));
     else if (it.kind === 'mult' || it.kind === 'times') shakeScreen(3 + Math.min(5, Math.abs(it.value) * 2));
-    const text = it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${+it.value.toFixed(1)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'chips' ? `+$${it.value}` : it.kind === 'info' ? it.label : `+${it.value}`;
+    const text = it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${+it.value.toFixed(1)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'chips' ? formatChips(it.value) : it.kind === 'info' ? it.label : `+${it.value}`;
     const color = it.kind === 'mult' || it.kind === 'times' ? '#ff8f6a' : it.kind === 'chips' ? '#e8c35a' : it.source === 'card' ? '#7fd8ff' : '#f1e8d4';
     this.popup(x + (it.kind === 'mult' ? 6 : 0), y, text, color, it.kind === 'base' ? 22 : 17);
   }
@@ -970,9 +970,11 @@ export class GameEngine {
     // Aim overlay + cue stick
     const cue = this.world.cue();
     if (aiming && cue?.onTable && !s.targeting && !s.ballInHand && s.hasRun) this.drawAim(cue.x, cue.y, playedIds);
-    if (this.strike > 0 && cue?.onTable) {
-      const pull = -2 * (1 - this.strike);
-      drawCueStick(ctx, X(cue.x), Y(cue.y), this.strikeDir.x, this.strikeDir.y, S, r, pull, this.strike, playedIds.includes('heavy_cue'));
+    if (this.strike > 0) {
+      // the stick stays in the player's hands: it follows through a little, stops, and fades while the ball rolls on
+      const from = this.strikeFrom;
+      const reach = 1 - Math.max(0, 1 - (1 - this.strike) * 4) ** 2;
+      drawCueStick(ctx, X(from.x), Y(from.y), from.dirX, from.dirY, S, r, -from.follow * reach, Math.min(1, this.strike * 2), playedIds.includes('heavy_cue'));
     }
 
     // Ball in hand

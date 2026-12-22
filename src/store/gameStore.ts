@@ -14,7 +14,7 @@ import {
   TARGET_SCORES,
   VENUES,
 } from '../game/config';
-import { BOSSES, CARD_BY_ID, cardCost, CARDS, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, STARTER_DECK } from '../game/content';
+import { BOSSES, CARD_BY_ID, cardCost, CARDS, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
 import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, sameIdent, shiftSkipEight, shiftUp, suitFlip, tableWash } from '../game/transforms';
@@ -199,7 +199,7 @@ function makeShop(s: Owned): ShopState {
       const price = Math.min(PRICES.cardMax, randInt(PRICES.cardMin, PRICES.cardMax) + (c.archetype === 'transform' ? 1 : 0));
       return { cardId: c.id, finish, price: price + finishPrice(finish), sold: false };
     });
-  const relics = shuffle(RELICS.filter((r) => !s.relics.includes(r.id)))
+  const relics = shuffle(RELICS.filter((r) => !s.relics.includes(r.id) && (!r.rare || Math.random() < 0.25)))
     .slice(0, 2)
     .map((r) => {
       const finish = roll();
@@ -668,7 +668,10 @@ export const useGameStore = create<GameStore>()(
             pottedNumbers: s.pottedNumbers,
             glassPolishUsed: s.glassPolishUsed,
             transformedIds,
+            lastShot: !s.isBreak && s.shotsLeft === 0,
+            coinHeads: Math.random() < 0.5,
           });
+          const chips = Math.max(0, s.chips + result.chips); // Hold My Beer can only take what you have
 
           let shotsLeft = s.shotsLeft;
           if (result.mulliganed && !s.isBreak) shotsLeft += 1; // the break was free already
@@ -699,8 +702,8 @@ export const useGameStore = create<GameStore>()(
             breakdownShown: 0,
             currentScore: s.currentScore + result.total,
             runScore: s.runScore + result.total,
-            chips: s.chips + result.chips,
-            rackChipsEarned: s.rackChipsEarned + result.chips,
+            chips,
+            rackChipsEarned: s.rackChipsEarned + chips - s.chips,
             rackRunStreak: result.nextStreak,
             pottedNumbers: result.busted ? s.pottedNumbers : [...s.pottedNumbers, ...t.pots.map((p) => p.number)],
             glassPolishUsed: result.glassPolishUsed,
@@ -773,26 +776,32 @@ export const useGameStore = create<GameStore>()(
         buyCard(i) {
           const s = get();
           const offer = s.shop?.cards[i];
-          if (!s.shop || !offer || offer.sold || s.chips < offer.price) return;
+          if (!s.shop || !offer || offer.sold) return;
+          const price = shopPrice(offer.price, s.relics);
+          if (s.chips < price) return;
           const cards = s.shop.cards.map((c, k) => (k === i ? { ...c, sold: true } : c));
-          set({ chips: s.chips - offer.price, deck: [...s.deck, { uid: `c${s.uid}`, cardId: offer.cardId, finish: offer.finish }], uid: s.uid + 1, shop: { ...s.shop, cards } });
+          set({ chips: s.chips - price, deck: [...s.deck, { uid: `c${s.uid}`, cardId: offer.cardId, finish: offer.finish }], uid: s.uid + 1, shop: { ...s.shop, cards } });
         },
 
         buyRelic(i) {
           const s = get();
           const offer = s.shop?.relics[i];
-          if (!s.shop || !offer || offer.sold || s.chips < offer.price || !hasRelicRoom(s, offer.finish)) return;
+          if (!s.shop || !offer || offer.sold || !hasRelicRoom(s, offer.finish)) return;
+          const price = shopPrice(offer.price, s.relics);
+          if (s.chips < price) return;
           const relics = s.shop.relics.map((r, k) => (k === i ? { ...r, sold: true } : r));
           const relicFinishes = offer.finish ? { ...s.relicFinishes, [offer.relicId]: offer.finish } : s.relicFinishes;
-          set({ chips: s.chips - offer.price, relicFinishes, relics: [...s.relics, offer.relicId], shop: { ...s.shop, relics } });
+          set({ chips: s.chips - price, relicFinishes, relics: [...s.relics, offer.relicId], shop: { ...s.shop, relics } });
         },
 
         buyModifier(ballId) {
           const s = get();
           const m = s.shop?.modifier;
-          if (!s.shop || !m || m.sold || s.chips < m.price) return;
+          if (!s.shop || !m || m.sold) return;
+          const price = shopPrice(m.price, s.relics);
+          if (s.chips < price) return;
           set({
-            chips: s.chips - m.price,
+            chips: s.chips - price,
             runBalls: s.runBalls.map((b) => (b.id === ballId ? { ...b, modifier: m.modifier as Modifier, glassHits: 0 } : b)),
             shop: { ...s.shop, modifier: { ...m, sold: true } },
           });
@@ -800,20 +809,22 @@ export const useGameStore = create<GameStore>()(
 
         repaint(ballId, op) {
           const s = get();
-          if (!s.shop || s.shop.repaintUsed || s.chips < PRICES.repaint) return;
+          const price = shopPrice(PRICES.repaint, s.relics);
+          if (!s.shop || s.shop.repaintUsed || s.chips < price) return;
           const ball = s.runBalls.find((b) => b.id === ballId);
           if (!ball) return;
           const next = { ...ball, ...(op === 'flip' ? suitFlip(ball) : op === 'up' ? shiftUp(ball, 3) : ident(shiftSkipEight(ball.number, -3))) };
           if (sameIdent(ball, next)) return;
-          set({ chips: s.chips - PRICES.repaint, runBalls: s.runBalls.map((b) => (b.id === ballId ? next : b)), shop: { ...s.shop, repaintUsed: true } });
+          set({ chips: s.chips - price, runBalls: s.runBalls.map((b) => (b.id === ballId ? next : b)), shop: { ...s.shop, repaintUsed: true } });
         },
 
         removeCard(uid) {
           const s = get();
-          if (!s.shop || s.shop.removalUsed || s.chips < PRICES.removal) return;
+          const price = shopPrice(PRICES.removal, s.relics);
+          if (!s.shop || s.shop.removalUsed || s.chips < price) return;
           if (s.deck.length + s.hand.length + s.discard.length <= 5) return;
           set({
-            chips: s.chips - PRICES.removal,
+            chips: s.chips - price,
             deck: s.deck.filter((c) => c.uid !== uid),
             hand: s.hand.filter((c) => c.uid !== uid),
             discard: s.discard.filter((c) => c.uid !== uid),
@@ -824,7 +835,7 @@ export const useGameStore = create<GameStore>()(
         reroll() {
           const s = get();
           if (!s.shop) return;
-          const cost = PRICES.reroll + s.shop.rerolls;
+          const cost = shopPrice(PRICES.reroll + s.shop.rerolls, s.relics);
           if (s.chips < cost) return;
           const fresh = makeShop(s);
           set({ chips: s.chips - cost, shop: { ...fresh, repaintUsed: s.shop.repaintUsed, removalUsed: s.shop.removalUsed, rerolls: s.shop.rerolls + 1 } });

@@ -33,6 +33,9 @@ export const CARDS: CardDef[] = [
   { id: 'table_wash', name: 'Table Wash', cost: 2, archetype: 'transform', text: 'All non-8 balls turn solid, or all stripe, for this shot.', targeting: { kind: 'choice', min: 0, max: 0 } },
   { id: 'wild_eight', name: 'Wild Eight', cost: 2, archetype: 'transform', permanent: true, text: 'Turn 1 ball into an 8. An 8 becomes Stripe 15.', targeting: { kind: 'balls', min: 1, max: 1, eligible: anyBall } },
   { id: 'bridge_shot', name: 'Bridge Shot', cost: 1, archetype: 'rule', text: 'Run gaps up to +3 keep your streak (7→9). So does a miss.' },
+  { id: 'hold_my_beer', name: 'Hold My Beer', cost: 1, archetype: 'chaos', text: 'Pot 2+ balls: ×2 mult. Pot nothing: lose $3.' },
+  { id: 'last_call', name: 'Last Call', cost: 2, archetype: 'rule', text: '×3 mult on the last shot of the rack.' },
+  { id: 'double_or_nothing', name: 'Double or Nothing', cost: 1, archetype: 'chaos', text: 'Flip a coin. Heads: ×2 mult. Tails: nothing happens.' },
   // Starter basics: deliberately weak, never sold in the shop.
   { id: 'chalk_up', name: 'Chalk Up', cost: 1, archetype: 'scoring', basic: true, text: '+10 base if you pot a ball.' },
   { id: 'little_extra', name: 'Little Extra', cost: 1, archetype: 'scoring', basic: true, text: '+0.2× mult if you pot a ball.' },
@@ -49,6 +52,7 @@ export interface RelicDef {
   name: string;
   text: string;
   price: number;
+  rare?: boolean; // left out of most shops
 }
 
 export const RELICS: RelicDef[] = [
@@ -65,7 +69,14 @@ export const RELICS: RelicDef[] = [
   { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak.', price: 9 },
   { id: 'straight_flush', name: 'Straight Flush', text: 'Every Run step grants +$2, and its mult doubles if the whole run shares a suit.', price: 10 },
   { id: 'laser_sight', name: 'Laser Sight', text: 'Aim preview shows 2 rail bounces and object-ball paths.', price: 12 },
+  { id: 'cloud_nine', name: 'Cloud 9', text: '×2 mult if you pot a ball higher than 9.', price: 16, rare: true },
+  { id: 'lowballing', name: 'Lowballing', text: 'Everything in the shop is 25% off.', price: 9 },
+  { id: 'lucky_seven', name: 'Lucky 7', text: 'Every 7 potted pays $7.', price: 8 },
+  { id: 'small_fry', name: 'Small Fry', text: 'Balls 1 to 3 add +100 base when potted.', price: 9 },
 ];
+
+/** What a shop price comes to for this player. Rounded down, never free. */
+export const shopPrice = (price: number, relics: string[]) => (relics.includes('lowballing') ? Math.max(1, Math.floor(price * 0.75)) : price);
 
 export const RELIC_BY_ID: Record<string, RelicDef> = Object.fromEntries(RELICS.map((r) => [r.id, r]));
 
@@ -90,15 +101,14 @@ export interface FinishDef {
   name: string;
   card: string;
   relic: string;
-  sticker: string; // short form printed on a card
   price: number; // added to the shop price
   chance: number; // per item on the shop shelves
 }
 
 export const FINISHES: FinishDef[] = [
-  { id: 'foil', name: 'Foil', card: '+50 base if you pot a ball.', relic: '+50 base if you pot a ball.', sticker: '+50', price: 3, chance: 0.13 },
-  { id: 'shadow', name: 'Shadow', card: 'Costs 1 less Chalk.', relic: '+1 relic slot.', sticker: '−1 chalk', price: 3, chance: 0.06 },
-  { id: 'shiny', name: 'Shiny', card: '×2 mult.', relic: '×2 mult.', sticker: '×2', price: 5, chance: 0.06 },
+  { id: 'foil', name: 'Foil', card: '+50 base if you pot a ball.', relic: '+50 base if you pot a ball.', price: 3, chance: 0.13 },
+  { id: 'shadow', name: 'Shadow', card: 'Costs 1 less Chalk.', relic: '+1 relic slot.', price: 3, chance: 0.06 },
+  { id: 'shiny', name: 'Shiny', card: '×2 mult.', relic: '×2 mult.', price: 5, chance: 0.06 },
 ];
 
 export const FINISH_BY_ID = Object.fromEntries(FINISHES.map((f) => [f.id, f])) as Record<Finish, FinishDef>;

@@ -1,4 +1,4 @@
-import { ballColor, BUMPER_RADIUS, HEAD_SPOT, FOOT_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
+import { ballColor, BUMPER_RADIUS, HEAD_SPOT, FOOT_SPOT, POCKETS, RAIL, SIDE_MOUTH, TABLE_H, TABLE_W } from './config';
 import { paintReturn } from './ballReturn';
 import type { Ident, Modifier } from './types';
 
@@ -176,6 +176,17 @@ export function paintStaticTable(ctx: CanvasRenderingContext2D, v: View) {
   ctx.lineTo(X(HEAD_SPOT.x), Y(TABLE_H));
   ctx.stroke();
   ctx.setLineDash([]);
+
+  // gaps in the cushion in front of the side pockets
+  ctx.fillStyle = '#0b2a1e';
+  for (const [y, out] of [[0, -1], [TABLE_H, 1]]) {
+    ctx.beginPath();
+    ctx.moveTo(X(TABLE_W / 2 - SIDE_MOUTH), Y(y));
+    ctx.lineTo(X(TABLE_W / 2 - 5.4), Y(y + out * 3.6));
+    ctx.lineTo(X(TABLE_W / 2 + 5.4), Y(y + out * 3.6));
+    ctx.lineTo(X(TABLE_W / 2 + SIDE_MOUTH), Y(y));
+    ctx.fill();
+  }
 
   // pockets
   for (const p of POCKETS) {

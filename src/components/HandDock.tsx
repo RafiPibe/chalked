@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
-import { CARD_BY_ID, cardCost, FINISH_BY_ID, finishName } from '../game/content';
+import { CARD_BY_ID, cardCost, finishName } from '../game/content';
 import { engine } from '../game/engine';
 import { useGameStore } from '../store/gameStore';
 import { CardView } from './CardView';
+import { ComboBoard } from './ComboBoard';
 import { SpinControl } from './SpinControl';
 
 const DEAL_MS = 110; // between two cards
@@ -165,7 +166,7 @@ export function HandDock() {
                     sfx.click();
                   }}
                   className="block w-full rounded"
-                  title={locked ? 'Locked by the Tax Collector' : c.finish && `${FINISH_BY_ID[c.finish].name}: ${FINISH_BY_ID[c.finish].card}`}
+                  title={locked ? 'Locked by the Tax Collector' : undefined}
                 >
                   <CardView cardId={c.cardId} finish={c.finish} dim={aiming && !affordable && !locked} locked={locked} selected={open || active} />
                 </button>
@@ -193,9 +194,10 @@ export function HandDock() {
         </div>
       </div>
 
-      {/* Right: spin and clear */}
+      {/* Right: spin, combo list and clear */}
       <div className="flex w-48 shrink-0 flex-col justify-between max-[1100px]:w-44">
         <SpinControl />
+        <ComboBoard />
         <button
           disabled={!aiming || s.played.length === 0}
           onClick={() => {

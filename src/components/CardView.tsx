@@ -7,7 +7,7 @@ import { BossIcon } from './RelicIcon';
 
 /**
  * A pool-hall matchbook: picture, name, and a striker strip in the colour of its type.
- * Inside a `.card-peek`, hover or focus slides the rule text up, and shows the plain card next to one with a finish.
+ * Inside a `.card-peek`, hover or focus slides the rule text up, and shows what a finish adds beside the card and the plain card above it.
  */
 export function CardView({ cardId, finish, dim, locked, selected }: { cardId: string; finish?: Finish; dim?: boolean; locked?: boolean; selected?: boolean }) {
   const def = CARD_BY_ID[cardId];
@@ -34,10 +34,11 @@ export function CardView({ cardId, finish, dim, locked, selected }: { cardId: st
         {locked && <Chained />}
       </div>
       {finish && (
-        <span className={`finish-sticker finish-${finish} absolute -top-2 left-2 rounded px-1.5 text-[11px] font-semibold leading-4 ${dim ? 'opacity-45' : ''}`} title={FINISH_BY_ID[finish].card}>
-          {FINISH_BY_ID[finish].name} {FINISH_BY_ID[finish].sticker}
+        <span className={`finish-sticker finish-${finish} absolute -top-2 left-2 rounded px-1.5 text-[11px] font-semibold leading-4 ${dim ? 'opacity-45' : ''}`}>
+          {FINISH_BY_ID[finish].name}
         </span>
       )}
+      {finish && <p className={`finish-note finish-${finish}`}>{FINISH_BY_ID[finish].card}</p>}
       {finish && (
         <div className="card-original" aria-hidden>
           <CardView cardId={cardId} />

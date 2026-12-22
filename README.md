@@ -28,7 +28,7 @@ Deploys to Vercel as a static Vite site with no extra config (build `npm run bui
 | Path | What |
 | --- | --- |
 | `src/game/config.ts` | Table size, physics constants, target score curve, prices, ball colours |
-| `src/game/content.ts` | 22 cards, 13 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
+| `src/game/content.ts` | 25 cards, 17 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
 | `src/game/physics.ts` | Fixed-step (60 Hz × 10) circle physics, telemetry, aim raycast, rack layout |
 | `src/game/scoring.ts` | Pure shot scoring + Run Streak progression |
 | `src/game/transforms.ts` | Pure ball transform helpers (skip-8 math, twins, previews) |

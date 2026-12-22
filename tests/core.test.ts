@@ -45,6 +45,8 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
     pottedNumbers: [],
     glassPolishUsed: false,
     transformedIds: [],
+    lastShot: false,
+    coinHeads: false,
     ...over,
   };
 }
@@ -140,6 +142,61 @@ describe('run streak', () => {
   });
 });
 
+describe('Cloud 9 and friends', () => {
+  const total = (pots: PottedBall[], over: Partial<ScoringInput> = {}) => scoreShot(input(pots, over)).total;
+
+  it('Cloud 9 doubles a shot once for any ball over 9', () => {
+    const relics = ['cloud_nine'];
+    expect(total([pot(9, 0)], { relics })).toBe(total([pot(9, 0)]));
+    expect(total([pot(10, 0)], { relics })).toBe(2 * total([pot(10, 0)]));
+    expect(total([pot(10, 0), pot(14, 1)], { relics })).toBe(2 * total([pot(10, 0), pot(14, 1)]));
+  });
+
+  it('Lucky 7 pays $7 and Small Fry feeds balls 1 to 3', () => {
+    const relics = ['lucky_seven', 'small_fry'];
+    expect(scoreShot(input([pot(7, 0), pot(3, 1)], { relics })).chips).toBe(7);
+    expect(scoreShot(input([pot(3, 0), pot(4, 1)], { relics })).base).toBe(scoreShot(input([pot(3, 0), pot(4, 1)])).base + 100);
+  });
+
+  it('Hold My Beer, Last Call and Double or Nothing multiply only when they should', () => {
+    const beer = { played: ['hold_my_beer'] };
+    expect(total([pot(1, 0), pot(5, 1)], beer)).toBe(2 * total([pot(1, 0), pot(5, 1)]));
+    expect(total([pot(1, 0)], beer)).toBe(total([pot(1, 0)]));
+    expect(scoreShot(input([], beer)).chips).toBe(-3);
+    const call = { played: ['last_call'] };
+    expect(total([pot(1, 0)], { ...call, lastShot: true })).toBe(3 * total([pot(1, 0)]));
+    expect(total([pot(1, 0)], call)).toBe(total([pot(1, 0)]));
+    const coin = { played: ['double_or_nothing'] };
+    expect(total([pot(1, 0)], { ...coin, coinHeads: true })).toBe(2 * total([pot(1, 0)]));
+    expect(total([pot(1, 0)], coin)).toBe(total([pot(1, 0)]));
+  });
+
+  it('Lowballing cuts every shop price from the moment it is bought', () => {
+    const g = useGameStore;
+    g.getState().newRun();
+    const offer = (relicId: string, price: number) => ({ relicId, price, sold: false });
+    g.setState({
+      phase: 'SHOP',
+      chips: 50,
+      relics: [],
+      shop: { cards: [{ cardId: 'rail_tax', price: 7, sold: false }], relics: [offer('lowballing', 9), offer('small_fry', 9)], modifier: { modifier: 'gold', price: 6, sold: false }, repaintUsed: false, removalUsed: false, rerolls: 0 },
+    });
+    const paid = (act: () => void) => {
+      const before = g.getState().chips;
+      act();
+      return before - g.getState().chips;
+    };
+    expect(paid(() => g.getState().buyRelic(0))).toBe(9);
+    expect(paid(() => g.getState().buyRelic(1))).toBe(6);
+    expect(paid(() => g.getState().buyCard(0))).toBe(5);
+    expect(paid(() => g.getState().buyModifier(1))).toBe(4);
+    expect(paid(() => g.getState().repaint(2, 'flip'))).toBe(3);
+    expect(paid(() => g.getState().reroll())).toBe(2);
+    g.setState({ chips: 1 });
+    expect(paid(() => g.getState().reroll())).toBe(0);
+  });
+});
+
 describe('transforms', () => {
   it('number shifts skip 8 and clamp', () => {
     expect(shiftSkipEight(6, 2)).toBe(9);
@@ -202,6 +259,27 @@ describe('physics', () => {
     w.balls = [makeBall(0, TABLE_W / 2, 60)];
     const scratch = predictAim(w, 0, -1, { bounces: 2, detailed: true, skipFirstBall: false });
     expect(scratch.cuePath).toHaveLength(1);
+  });
+
+  it('a ball rolling along the rail passes the side pocket, one sent into it drops', () => {
+    const roll = (x: number, y: number, dx: number, dy: number, power = 0.5) => {
+      const w = new PhysicsWorld();
+      w.balls = [makeBall(0, x, y)];
+      const path = predictAim(w, dx, dy, { bounces: 0, detailed: false, skipFirstBall: false }).cuePath[0];
+      w.beginShot(dx, dy, power, { x: 0, y: 0 }, defaultMods(), info({}));
+      let passed = false;
+      for (let i = 0; i < 2000 && !w.isSettled(); i++) {
+        w.tick();
+        passed ||= w.balls[0].x > TABLE_W / 2 + 20;
+      }
+      return { in: w.telemetry.scratch && !passed, passed, path };
+    };
+    for (const y of [BALL_R, BALL_R + 1, TABLE_H - BALL_R]) expect(roll(60, y, 1, 0).passed).toBe(true);
+    expect(roll(60, BALL_R + 3, 1, -0.03).passed).toBe(true); // brushing the rail on the way
+    for (const off of [-4, 0, 4]) expect(roll(TABLE_W / 2 + off, 60, 0, -1).in).toBe(true);
+    const slant = roll(TABLE_W / 2 - 60, 60, 1, -1);
+    expect(slant.in).toBe(true);
+    expect(slant.path.y2).toBeLessThan(BALL_R); // the aim line goes in too
   });
 
   it('separates overlapping balls in one step', () => {

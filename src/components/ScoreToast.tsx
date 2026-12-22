@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { formatNumber, scoreHeat } from '../game/scoring';
+import { formatChips, formatNumber, scoreHeat } from '../game/scoring';
 import type { LineItem } from '../game/types';
 import { useGameStore } from '../store/gameStore';
 import { Flames } from './Flames';
@@ -20,7 +20,7 @@ const TAUNTS = ['skill issue?', 'ahh almost', 'wtf was that?', 'ballright', 'the
 
 /** What a step adds. Shown big in the centre: base (+) in blue, mult (×) in red. */
 const step = (it: LineItem) =>
-  it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : it.kind === 'chips' ? `+$${it.value}` : '';
+  it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : it.kind === 'chips' ? formatChips(it.value) : '';
 
 /** Fly the final total up into the HUD score; 450+750ms matches the engine's 1.2s hold, so it lands as endScoring updates that number. */
 function flyToHud(el: HTMLDivElement | null) {

@@ -29,6 +29,9 @@ const INKS: Record<string, Inks> = {
   table_wash: inks('#9fd6d2', '#0d3336', '#0d3336', '#f6fdfa', '#e2603a', '#5aa9b4'),
   wild_eight: inks('#1f1a16', '#f6e3bf', '#050403', '#f6e3bf', '#e03a2a', '#f0b63a'),
   bridge_shot: inks('#e58a3c', '#2c1206', '#2c1206', '#fbe3b4', '#8a2f1c', '#f6b765'),
+  hold_my_beer: inks('#2f6a45', '#f8efcf', '#0c2517', '#f8efcf', '#c8742a', '#1f4d31'),
+  last_call: inks('#18264d', '#f6e7c4', '#0a1126', '#f6e7c4', '#e8b13a', '#2c4180'),
+  double_or_nothing: inks('#8c1c3c', '#ffeccb', '#2c0612', '#ffeccb', '#f0b63a', '#b23a58'),
   dial_in: inks('#565620', '#f8efcf', '#1f1f08', '#f2e3b8', '#e2603a', '#85853a'),
 };
 
@@ -402,6 +405,53 @@ const ART: Record<string, ReactNode> = {
       <Ball x={73} y={34} r={11} n={5} c={A} />
       <path d="M104 30a32 32 0 0 1-8 26" fill="none" stroke={A} strokeWidth="3.600" />
       <path d="M90 60l3-11 8 7z" fill={A} />
+    </>
+  ),
+  hold_my_beer: (
+    <>
+      <path d="M0 98h128v31H0z" fill={B} />
+      <path d="M36 18q-7 9-5 20M44 26q-4 6-3 12M100 14q8 9 6 21M92 24q4 6 3 12" fill="none" stroke={W} strokeWidth="2.6" strokeLinecap="round" />
+      <g transform="rotate(13 66 74)">
+        <path d="M58 6h15v19q0 6 5 10 5 5 5 13v26H48V48q0-8 5-13 5-4 5-10z" fill={A} />
+        <path d="M56 4h19v7H56z" fill={W} />
+        <path d="M48 48h35v19H48z" fill={W} />
+        <path d="M52 52h27M52 63h27" stroke={A} strokeWidth="1.6" />
+        <text x="65.5" y="61.500" textAnchor="middle" fontSize="9" fill={K} fontFamily="var(--font-display)" letterSpacing="0.6">
+          LAGER
+        </text>
+        <path d="M54 42q1-5 5-8" fill="none" stroke={W} strokeWidth="2.4" strokeLinecap="round" />
+      </g>
+      <Ball x={62} y={87} r={15} n={8} c={K} />
+    </>
+  ),
+  last_call: (
+    <>
+      <Rays x={66} y={56} n={18} c={B} o={0.7} />
+      <path d="M64 0h5v16h-5z" fill={W} />
+      <path d="M66 14q-7 0-7 7 0 2 1 4-17 6-18 29-1 18-9 25h67q-8-7-9-25-1-23-18-29 1-2 1-4 0-7-8-7z" fill={A} />
+      <path d="M30 78h73v8H30z" fill={W} />
+      <circle cx="66.500" cy="92" r="7.500" fill={W} />
+      <path d="M51 60q0-18 9-26" fill="none" stroke={W} strokeWidth="4" strokeLinecap="round" />
+      <path d="M28 40q-10 14-6 30M18 38q-9 16-6 34M106 40q10 14 6 30M116 38q9 16 6 34" fill="none" stroke={W} strokeWidth="2.6" strokeLinecap="round" />
+    </>
+  ),
+  double_or_nothing: (
+    <>
+      <path d="M128 0v129H0z" fill={B} />
+      <path d="M22 100q-4-34 14-54M106 12q10 14 8 30" fill="none" stroke={W} strokeWidth="2.6" strokeLinecap="round" strokeDasharray="7 5" />
+      <circle cx="68" cy="59" r="37" fill={K} />
+      <circle cx="66" cy="56" r="37" fill={A} />
+      <path d="M92.200 29.800A37 37 0 0 1 39.800 82.200z" fill={W} />
+      <circle cx="66" cy="56" r="31" fill="none" stroke={K} strokeWidth="1.800" strokeDasharray="1.500 4" />
+      <path d="M92.200 29.800L39.800 82.200" stroke={K} strokeWidth="2.400" />
+      <g fill={K} fontFamily="var(--font-display)" textAnchor="middle">
+        <text x="52" y="55" fontSize="27">
+          ×2
+        </text>
+        <text x="80" y="78" fontSize="25" transform="rotate(90 80 70)">
+          :(
+        </text>
+      </g>
     </>
   ),
 };

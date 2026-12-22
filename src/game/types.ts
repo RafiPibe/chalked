@@ -131,6 +131,8 @@ export interface ScoringInput {
   pottedNumbers: number[]; // by earlier shots this rack
   glassPolishUsed: boolean;
   transformedIds: number[];
+  lastShot: boolean; // no shots left after this one
+  coinHeads: boolean; // for Double or Nothing, flipped by the caller
 }
 
 export interface StreakStep {

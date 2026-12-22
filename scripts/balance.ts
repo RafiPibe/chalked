@@ -4,8 +4,8 @@
  *   npm run balance -- items 40 0.6      what each card, relic and finish adds to a rack's score (slow; 400+ for steady numbers)
  *   TARGETS=300,700,... npm run balance  try 12 other target scores
  */
-import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, PRICES, POCKETS, RACKS_PER_VENUE, SCORE, TABLE_H, TABLE_W, TARGET_SCORES } from '../src/game/config';
-import { cardCost, CARDS, FINISHES, RELICS } from '../src/game/content';
+import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, PRICES, POCKETS, RACKS_PER_VENUE, SCORE, SIDE_MOUTH, TABLE_H, TABLE_W, TARGET_SCORES } from '../src/game/config';
+import { cardCost, CARDS, FINISHES, RELICS, shopPrice } from '../src/game/content';
 import { aimedPocket, defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim } from '../src/game/physics';
 import { scoreShot } from '../src/game/scoring';
 import { applyBallTransform, isMutated, suitFlip } from '../src/game/transforms';
@@ -82,11 +82,12 @@ function findShots(cx: number, cy: number): Shot[] {
       if (world.sealed.has(p.id)) continue;
       // a side pocket is entered through its mouth, which narrows the flatter the angle
       const side = p.type === 'side';
-      const py = side ? (p.y < 0 ? BALL_R : TABLE_H - BALL_R) : p.y;
+      const py = side ? (p.y < 0 ? 0 : TABLE_H) : p.y;
       const d = Math.hypot(p.x - b.x, py - b.y) || 1;
       const ux = (p.x - b.x) / d;
       const uy = (py - b.y) / d;
-      if (side && Math.abs(uy) < 0.3) continue;
+      const gap = side ? SIDE_MOUTH * Math.abs(uy) - BALL_R + 0.6 : p.capture - 0.6; // a jaw can still knock it in
+      if (gap < 0.5) continue;
       const gx = b.x - ux * BALL_R * 2;
       const gy = b.y - uy * BALL_R * 2;
       if (gx < BALL_R || gx > TABLE_W - BALL_R || gy < BALL_R || gy > TABLE_H - BALL_R) continue;
@@ -98,7 +99,7 @@ function findShots(cx: number, cy: number): Shot[] {
       const need = speedFor(D, speedFor(d) / (0.96 * cos)) * 1.35;
       if (need > MAX_SHOT_SPEED) continue;
       const spread = Math.hypot((D * err) / (BALL_R * 2 * cos), 0.01);
-      const open = Math.atan((side ? 4.5 * Math.abs(uy) : p.capture - 0.6) / d);
+      const open = Math.atan(gap / d);
       out.push({ ballId: b.id, pocket: p.id, dx, dy, power: Math.max(0.3, need / MAX_SHOT_SPEED), p: within(open / spread), pMagnet: within((open * 1.6) / spread) });
     }
   }
@@ -155,13 +156,15 @@ function worth(shot: Shot, cards: CardInstance[], wash?: 'solid' | 'stripe'): nu
     played: ids, relics: s.relics,
     finishes: [...cards.map((c) => ({ finish: c.finish, name: '' })), ...s.relics.map((id) => ({ finish: s.relicFinishes[id], name: '' }))].flatMap((f) => (f.finish ? [{ finish: f.finish, name: '' }] : [])),
     streak: s.rackRunStreak, pottedNumbers: s.pottedNumbers, glassPolishUsed: s.glassPolishUsed, transformedIds: changed,
+    lastShot: !s.isBreak && s.shotsLeft === 1, coinHeads: false,
   };
   const r = scoreShot(input);
   // a longer run pays again on later shots, if the next number is still up
   const next = world.objectBalls().some((b) => b.id !== shot.ballId && infoFor(b.id).number === ball.number + 1);
   const later = next ? r.base * SCORE.runStep * r.nextStreak.rackRunSequence.length * 0.35 : 0;
   const p = ids.includes('magnetic_pocket') ? shot.pMagnet : shot.p;
-  return p * (r.total + later + r.chips * 12) * (ids.includes('mulligan_chalk') ? 1.04 : 1);
+  const coin = ids.includes('double_or_nothing') ? 1.5 : 1;
+  return p * (r.total * coin + later + r.chips * 12) * (ids.includes('mulligan_chalk') ? 1.04 : 1);
 }
 
 function plan(cx: number, cy: number, withCards = true): Plan {
@@ -261,6 +264,7 @@ function takeShot() {
 const WANT: Record<string, number> = {
   corner_lover: 3, laser_sight: 2.2, heavy_felt: 1.8, velvet_cue: 1.8, chameleon_chalk: 1.3, house_painter: 1.2,
   stripe_fever: 2.5, solid_surge: 2, rail_tax: 2, clean_sweep: 2, dial_in: 1.8, magnetic_pocket: 1.4, suit_flip: 1.2, heavy_cue: 1.3, power_break: 1.3,
+  cloud_nine: 3.6, double_or_nothing: 2, last_call: 1.3, small_fry: 1.1, lucky_seven: 0.8, lowballing: 1.2, hold_my_beer: 0.6,
   mulligan_chalk: 0.5, wild_eight: 0.5, bridge_shot: 0.7,
 };
 const FINISH_WANT: Record<Finish, number> = { foil: 1.2, shiny: 1.5, shadow: 1.2 };
@@ -272,17 +276,17 @@ function shop() {
     const sh = s.shop!;
     const owned = [...s.deck, ...s.hand, ...s.discard];
     const offers = [
-      ...sh.relics.map((o, i) => ({ v: want(o.relicId, o.finish) * 1.6, price: o.price, ok: !o.sold && hasRelicRoom(s, o.finish), buy: () => st().buyRelic(i) })),
+      ...sh.relics.map((o, i) => ({ v: want(o.relicId, o.finish) * 1.6, price: shopPrice(o.price, s.relics), ok: !o.sold && hasRelicRoom(s, o.finish), buy: () => st().buyRelic(i) })),
       // Chalk limits how many cards a shot can use, so each further good one matters less
-      ...sh.cards.map((o, i) => ({ v: want(o.cardId, o.finish) * (owned.length < 7 ? 1 : 0.5), price: o.price, ok: !o.sold && !UNUSED.includes(o.cardId), buy: () => st().buyCard(i) })),
-      { v: sh.modifier.modifier === 'gold' || sh.modifier.modifier === 'glass' ? 0.7 : 0, price: sh.modifier.price, ok: !sh.modifier.sold && s.runBalls.some((b) => !b.modifier), buy: () => st().buyModifier(pick(st().runBalls.filter((b) => !b.modifier)).id) },
+      ...sh.cards.map((o, i) => ({ v: want(o.cardId, o.finish) * (owned.length < 7 ? 1 : 0.5), price: shopPrice(o.price, s.relics), ok: !o.sold && !UNUSED.includes(o.cardId), buy: () => st().buyCard(i) })),
+      { v: sh.modifier.modifier === 'gold' || sh.modifier.modifier === 'glass' ? 0.7 : 0, price: shopPrice(sh.modifier.price, s.relics), ok: !sh.modifier.sold && s.runBalls.some((b) => !b.modifier), buy: () => st().buyModifier(pick(st().runBalls.filter((b) => !b.modifier)).id) },
     ].filter((o) => o.ok && o.price <= s.chips && o.v >= 0.6).sort((a, b) => b.v - a.v);
     // full slots: trade the weakest relic for something clearly better
     const weakest = s.relics.map((id, i) => ({ i, v: want(id, s.relicFinishes[id]) * 1.6 })).sort((a, b) => a.v - b.v)[0];
-    const better = hasRelicRoom(s) ? undefined : sh.relics.find((o) => !o.sold && want(o.relicId, o.finish) * 1.6 > weakest.v * 1.4 && o.price <= s.chips);
+    const better = hasRelicRoom(s) ? undefined : sh.relics.find((o) => !o.sold && want(o.relicId, o.finish) * 1.6 > weakest.v * 1.4 && shopPrice(o.price, s.relics) <= s.chips);
     if (better) st().sellRelic(weakest.i);
     else if (offers.length) offers[0].buy();
-    else if (s.chips >= PRICES.reroll + sh.rerolls + 8) st().reroll();
+    else if (s.chips >= shopPrice(PRICES.reroll + sh.rerolls, s.relics) + 8) st().reroll();
     else break;
   }
 }

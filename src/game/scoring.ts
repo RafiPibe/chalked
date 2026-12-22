@@ -48,7 +48,7 @@ export function advanceStreak(start: RunStreakState, pots: Pick<PottedBall, 'id'
 
 /**
  * Shot Score = round((sumBallValues + flatBonuses) × totalMultiplier)
- * Order: ball values → trick modifiers → cards (play order) → relics (slot order) → finishes (every +50, then ×2).
+ * Order: ball values → trick modifiers → cards (play order) → relics (slot order) → every Foil +50 → every ×N.
  */
 export function scoreShot(input: ScoringInput): ScoringResult {
   const { pots, played, relics } = input;
@@ -152,6 +152,8 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         addBase({ label: 'Clean Sweep: double clean', value: cleanFlat, source: 'card' });
         addMult({ label: `Clean Sweep ×${cleanCount}`, value: 0.5 * cleanCount, source: 'card' });
       }
+    } else if (id === 'hold_my_beer') {
+      if (pots.length === 0) addChips({ label: 'Hold My Beer', value: -3, source: 'card' });
     } else if (id === 'early_eight') {
       for (const p of pots.filter((q) => q.suit === 'eight')) addMult({ label: 'Early Eight', value: 3, source: 'card', ballId: p.id, x: p.x, y: p.y });
     }
@@ -204,6 +206,12 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         if (hits.length) addMult({ label: `${name} ×${hits.length}`, value: 0.5 * hits.length, ...r });
         break;
       }
+      case 'lucky_seven':
+        for (const p of pots) if (p.number === 7) addChips({ label: name, value: 7, ...r, ballId: p.id, x: p.x, y: p.y });
+        break;
+      case 'small_fry':
+        for (const p of pots) if (p.number <= 3) addBase({ label: name, value: 100, ...r, ballId: p.id, x: p.x, y: p.y });
+        break;
       case 'house_painter': {
         const m = pots.filter((p) => p.isMutated).length;
         if (m) addBase({ label: `${name} ×${m}`, value: 35 * m, ...r });
@@ -229,13 +237,23 @@ export function scoreShot(input: ScoringInput): ScoringResult {
   // Gold chips (ball modifier)
   for (const p of pots.filter((q) => q.modifier === 'gold')) addChips({ label: 'Gold ball', value: 4, source: 'ball', ballId: p.id, x: p.x, y: p.y });
 
-  // 5. Finishes. ×2 comes last, so where a Shiny relic sits does not matter
+  // 5. Foils, then everything that multiplies. ×N comes last, so where its relic sits does not matter
   mult = Math.max(1, mult);
   for (const f of input.finishes) if (f.finish === 'foil' && pots.length) addBase({ label: `Foil ${f.name}`, value: 50, source: f.relicSlot === undefined ? 'card' : 'relic', relicSlot: f.relicSlot });
-  for (const f of input.finishes) {
-    if (f.finish !== 'shiny' || base === 0) continue;
-    mult *= 2;
-    items.push({ label: `Shiny ${f.name}`, kind: 'times', value: 2, source: f.relicSlot === undefined ? 'card' : 'relic', relicSlot: f.relicSlot });
+  if (base > 0) {
+    const times = (it: Omit<LineItem, 'kind'>) => {
+      mult *= it.value;
+      items.push({ ...it, kind: 'times' });
+    };
+    if (has('hold_my_beer') && pots.length > 1) times({ label: 'Hold My Beer', value: 2, source: 'card' });
+    if (has('last_call') && input.lastShot) times({ label: 'Last Call', value: 3, source: 'card' });
+    if (has('double_or_nothing')) {
+      if (input.coinHeads) times({ label: 'Double or Nothing: heads', value: 2, source: 'card' });
+      else items.push({ label: 'Double or Nothing: tails', kind: 'info', value: 0, source: 'card' });
+    }
+    const high = pots.find((p) => p.number > 9);
+    if (high && relic('cloud_nine')) times({ label: RELIC_BY_ID.cloud_nine.name, value: 2, source: 'relic', relicSlot: relics.indexOf('cloud_nine'), ballId: high.id, x: high.x, y: high.y });
+    for (const f of input.finishes) if (f.finish === 'shiny') times({ label: `Shiny ${f.name}`, value: 2, source: f.relicSlot === undefined ? 'card' : 'relic', relicSlot: f.relicSlot });
   }
 
   // 6. Rules: scratch / early-8 / streak resets
@@ -259,6 +277,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
   return { total, base, mult, items, chips, nextStreak, steps, glassPolishUsed, busted, early8Bust, mulliganed, bonusChalkNext, lockNextCard };
 }
 
+export const formatChips = (n: number) => (n < 0 ? `−$${-n}` : `+$${n}`);
 export const formatNumber = (n: number) => (Number.isInteger(n) ? `${n}` : n.toFixed(1));
 
 /** Fire on the score: 0 until it is double the target, then 0.3 up to 1 at 6x. A narrow win stays plain. */
