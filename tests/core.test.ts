@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
-import { advanceStreak, EMPTY_STREAK, scoreShot } from '../src/game/scoring';
+import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
 import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
 import { freshRunBalls, useGameStore } from '../src/store/gameStore';
@@ -342,5 +342,14 @@ describe('relic selling', () => {
     useGameStore.setState({ phase: 'SIMULATING' });
     st().sellRelic(0);
     expect(st().relics).toEqual(['velvet_cue']);
+  });
+});
+
+describe('score fire', () => {
+  it('starts at double the target, not on a narrow win', () => {
+    for (const s of [0, 200, 270, 310, 399]) expect(scoreHeat(s, 200)).toBe(0);
+    expect(scoreHeat(400, 200)).toBeCloseTo(0.3);
+    expect(scoreHeat(1200, 200)).toBeCloseTo(1);
+    expect(scoreHeat(9000, 200)).toBe(1);
   });
 });

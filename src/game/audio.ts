@@ -159,6 +159,18 @@ export const sfx = {
     playSample('ka-ching', 0.9, 0.9, 1.9);
   },
   /** 808 hit when the shot total lands. */
+  /** Whoosh as the score catches fire, then a short crackle. */
+  ignite() {
+    const c = ready();
+    if (!c) return;
+    const t = c.currentTime;
+    noise(c, env(c, 0.4, 0.12, 0.7), 'lowpass', 520, 0.8, 0.85);
+    noise(c, env(c, 0.12, 0.06, 0.4), 'bandpass', 1500, 0.7, 0.5);
+    for (let i = 0; i < 7; i++) {
+      const at = t + 0.2 + Math.random() * 0.7;
+      noise(c, env(c, 0.1, 0.002, 0.03, at), 'highpass', 2600, 1, 0.05, at);
+    }
+  },
   boom() {
     playSample('boom', 0.7, 0.6, 1.0, 0);
   },

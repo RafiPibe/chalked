@@ -244,3 +244,6 @@ export function scoreShot(input: ScoringInput): ScoringResult {
 }
 
 export const formatNumber = (n: number) => (Number.isInteger(n) ? `${n}` : n.toFixed(1));
+
+/** Fire on the score: 0 until it is double the target, then 0.3 up to 1 at 6x. A narrow win stays plain. */
+export const scoreHeat = (score: number, target: number) => (score < target * 2 ? 0 : Math.min(1, 0.3 + (score / target - 2) * 0.175));

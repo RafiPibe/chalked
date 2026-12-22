@@ -3,7 +3,9 @@ import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { RACK_CHIPS_PER_SHOT, RACKS_PER_VENUE } from '../game/config';
 import { BOSS_BY_ID } from '../game/content';
+import { scoreHeat } from '../game/scoring';
 import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
+import { Flames } from './Flames';
 
 const COUNT_MS = 900; // score counts up
 const ROW_MS = 260; // gap between payout lines
@@ -59,6 +61,7 @@ function Summary() {
   const marks = Math.max(0, Math.min(shots, Math.floor((ms - shotsAt) / MARK_MS)));
   const beat = score >= s.target;
   const done = ms >= totalAt;
+  const heat = scoreHeat(score, s.target);
   const times = Math.floor(s.score / s.target);
   // the bar runs past the target, so clearing it is something you watch happen
   const barMax = Math.max(s.score, s.target * 1.1);
@@ -82,8 +85,11 @@ function Summary() {
       {s.boss && <p className="mt-1 text-[14px] text-fg-2">You beat the boss table, {BOSS_BY_ID[s.boss].name}</p>}
 
       <div className="mt-4 flex items-baseline gap-3 tabular-nums">
-        <span className="chalked font-display text-[96px] leading-[0.85]">{score.toLocaleString()}</span>
-        <span className={`text-[15px] transition-opacity duration-300 ${beat ? 'opacity-100' : 'opacity-0'}`}>{times >= 2 ? `${times}× the target` : 'Target beaten'}</span>
+        <span className="relative isolate">
+          {heat > 0 && <Flames heat={heat} width={String(score).length * 40} height={130} />}
+          <span className="chalked block font-display text-[96px] leading-[0.85]">{score.toLocaleString()}</span>
+        </span>
+        <span className={`relative text-[15px] transition-opacity duration-300 ${beat ? 'opacity-100' : 'opacity-0'}`}>{times >= 2 ? `${times}× the target` : 'Target beaten'}</span>
       </div>
       <div className="relative mt-4 h-2 rounded-full bg-black/35">
         <div className="h-full rounded-full bg-chalk" style={{ width: `${(score / barMax) * 100}%` }} />

@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { formatNumber } from '../game/scoring';
+import { formatNumber, scoreHeat } from '../game/scoring';
 import type { LineItem } from '../game/types';
 import { useGameStore } from '../store/gameStore';
+import { Flames } from './Flames';
 
 const KIND_COLOR: Record<string, string> = {
   base: 'text-fg',
@@ -36,7 +37,7 @@ function flyToHud(el: HTMLDivElement | null) {
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
-  const { breakdown, shown, phase, isBreak } = useGameStore(useShallow((s) => ({ breakdown: s.breakdown, shown: s.breakdownShown, phase: s.phase, isBreak: s.isBreak })));
+  const { breakdown, shown, phase, isBreak, score, target } = useGameStore(useShallow((s) => ({ score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, phase: s.phase, isBreak: s.isBreak })));
   const taunt = useMemo(() => TAUNTS[Math.floor(Math.random() * TAUNTS.length)], [breakdown]);
   if (phase !== 'SCORING' || !breakdown) return null;
   const items = breakdown.items.slice(0, shown);
@@ -50,6 +51,9 @@ export function ScoreToast() {
   const empty = breakdown.items.length === 0;
   const whiff = !isBreak && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
   const last = items[items.length - 1];
+  // currentScore already holds this shot's total, so swap it for what has been counted so far
+  const counted = done ? breakdown.total : Math.round(base * Math.max(1, mult));
+  const heat = breakdown.busted ? 0 : scoreHeat(score - breakdown.total + counted, target);
 
   return (
     <>
@@ -59,7 +63,13 @@ export function ScoreToast() {
       </div>
     )}
     {!whiff && !empty && (
-      <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
+      <div className="pointer-events-none absolute inset-0 isolate z-50 flex items-center justify-center">
+        {heat > 0 && (
+          // outside the keyed step below, so the fire keeps burning between steps; it dies as the total flies off
+          <div className={`absolute left-1/2 top-1/2 h-40 -translate-y-1/2 transition-opacity duration-300 ${done ? 'opacity-0 delay-[450ms]' : ''}`}>
+            <Flames heat={heat} width={Math.min(640, 160 + String(counted).length * 70)} height={300} />
+          </div>
+        )}
         <div key={shown} className="rise-in flex flex-col items-center gap-2 leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">
           {done ? (
             <div ref={breakdown.busted ? undefined : flyToHud} className={`font-display text-[160px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
