@@ -31,7 +31,8 @@ export function BallTooltip({ width, height }: { width: number; height: number }
   });
 
   const { hover } = s;
-  if (!hover || s.phase !== 'AIMING') return null;
+  const inShop = s.phase === 'SHOP'; // the rack is over, so nothing about the next shot applies
+  if (!hover || (s.phase !== 'AIMING' && !inShop)) return null;
 
   // position: above the ball, flipping below/left/right near edges
   const gap = hover.r + 10;
@@ -58,14 +59,14 @@ export function BallTooltip({ width, height }: { width: number; height: number }
     const mutated = isMutated(ball, eff);
     const value = scoredValue(eff, ball.modifier);
     const earlyEightCard = s.played.some((p) => p.cardId === 'early_eight');
-    const otherNonEight = s.tableIds.some((id) => {
+    const otherNonEight = !inShop && s.tableIds.some((id) => {
       if (id === ball.id) return false;
       const rb = s.runBalls.find((b) => b.id === id);
       return rb ? effectiveIdent(rb, s.temp).suit !== 'eight' : false;
     });
     const nexts = nextTargetNumbers(s.streak, bridgeActive(s));
-    const inRun = nexts.includes(eff.number);
-    const same = s.potted.filter((n) => n === eff.number).length;
+    const inRun = !inShop && nexts.includes(eff.number);
+    const same = inShop ? 0 : s.potted.filter((n) => n === eff.number).length;
     const runLen = s.streak.rackRunSequence.length + 1;
 
     let preview: { text: string; warn?: string } | null = null;

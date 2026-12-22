@@ -798,12 +798,14 @@ export class GameEngine {
 
   private updateHover(p: { x: number; y: number }, phase: Phase) {
     const s = store();
-    if (phase !== 'AIMING' || this.aim.dragging || s.ballInHand) {
+    const shop = phase === 'SHOP';
+    if (!shop && (phase !== 'AIMING' || this.aim.dragging || s.ballInHand)) {
       s.setHover(null);
       return;
     }
-    const hit = hitTestBall(this.world.balls, p.x, p.y);
-    if (!hit) {
+    // from the shop's "Show table" the potted balls in the tray can be read too
+    const hit = hitTestBall(this.world.balls, p.x, p.y) ?? (shop ? this.ballReturn.balls.find((b) => Math.hypot(b.x - p.x, b.y - p.y) <= BALL_R) : null);
+    if (!hit || (shop && hit.id === 0)) {
       s.setHover(null);
       return;
     }
