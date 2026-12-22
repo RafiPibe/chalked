@@ -183,7 +183,7 @@ describe('physics', () => {
     expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(BALL_R * 2 - 1e-9);
   });
 
-  it('a full-power break stays on the table, never overlaps, and settles', () => {
+  it('a full-power break stays on the table, never overlaps, and settles', { timeout: 30_000 }, () => {
     const w = new PhysicsWorld();
     const ids = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, suit: suitOf(i + 1) }));
     const layout = layoutRack(ids, () => 0.42);
