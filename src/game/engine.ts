@@ -1,5 +1,6 @@
 import { useGameStore, effectiveOf, bridgeActive, canTarget } from '../store/gameStore';
 import { sfx, unlockAudio } from './audio';
+import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
 import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
@@ -100,6 +101,7 @@ export class GameEngine {
   private tidy: { t: number; moves: { ball: SimBall; x0: number; y0: number; x1: number; y1: number }[] } | null = null;
   private intro: { pockets: number[]; i: number; t: number } | null = null;
   private cam = { x: TABLE_W / 2, y: TABLE_H / 2, zoom: 1 };
+  private ballReturn = new BallReturn();
   private appearance = new Map<number, string>();
   private demoWait = 0;
   private demoShots = 0;
@@ -172,10 +174,10 @@ export class GameEngine {
     this.canvas.height = Math.round(h * this.dpr);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
-    const fullW = TABLE_W + RAIL * 2;
-    const fullH = TABLE_H + RAIL * 2;
-    const scale = Math.min((w - 16) / fullW, (h - 16) / fullH);
-    this.view = { scale, w, h, ox: (w - TABLE_W * scale) / 2, oy: (h - TABLE_H * scale) / 2 };
+    const { side, top, bottom } = RETURN_MARGIN;
+    const fullH = TABLE_H + top + bottom;
+    const scale = Math.min(w / (TABLE_W + side * 2), h / fullH);
+    this.view = { scale, w, h, ox: (w - TABLE_W * scale) / 2, oy: (h - fullH * scale) / 2 + top * scale };
     const res = Math.max(ZOOM, this.dpr); // sharp enough for the boss close-ups
     this.staticLayer.width = Math.round(w * res);
     this.staticLayer.height = Math.round(h * res);
@@ -225,9 +227,9 @@ export class GameEngine {
     this.saveTable();
   }
 
-  /** Rack the balls back up while shopping: they glide into the triangle, potted ones coming out of the pockets. */
+  /** Rack the balls back up while shopping: they glide into the triangle, potted ones coming out of the tray. */
   tidyTable() {
-    const was = new Map(this.world.balls.filter((b) => b.onTable).map((b) => [b.id, { x: b.x, y: b.y }]));
+    const was = new Map([...this.world.balls.filter((b) => b.onTable), ...this.ballReturn.balls].map((b) => [b.id, { x: b.x, y: b.y }]));
     this.loadTable('rack');
     sfx.pocket();
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -412,6 +414,7 @@ export class GameEngine {
     if (this.seq) this.updateScoring(dt);
     if (this.tidy) this.stepTidy(dt);
     if (this.intro) this.stepIntro(dt);
+    if (this.ballReturn.step(dt, store().hasRun ? store().pottedIds : [])) sfx.clack(200);
     this.stepCamera(dt);
 
     this.strike = Math.max(0, this.strike - dt * 3);
@@ -478,7 +481,10 @@ export class GameEngine {
         break;
       case 'pot':
         if (audible) sfx.pocket();
-        if (audible && e.id !== 0) store().addPotted(e.id);
+        if (audible && e.id !== 0) {
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.ballReturn.add(e.id, e.pocketId);
+          store().addPotted(e.id);
+        }
         this.dust(e.x, e.y, 6, 'rgba(160,200,230,0.45)');
         break;
       case 'volatile':
@@ -836,6 +842,15 @@ export class GameEngine {
     }
     ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
     const r = BALL_R * S;
+
+    // ball return
+    for (const b of this.ballReturn.balls) {
+      const ball = s.runBalls.find((q) => q.id === b.id);
+      if (!ball || b.age <= 0) continue;
+      const out = Math.min(1, 0.5 + b.age * 3); // rises out of the cup
+      if (b.d === null) drawShadow(ctx, X(b.x), Y(b.y), r);
+      drawBall(ctx, X(b.x), Y(b.y), r * out, b.id, ball, ball.modifier, false, b.roll, t);
+    }
 
     // sealed pockets
     for (const pid of this.world.sealed) {

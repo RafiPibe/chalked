@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { BallReturn, traySlot } from '../src/game/ballReturn';
 import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
@@ -365,5 +366,31 @@ describe('potted rail', () => {
     expect(st().pottedIds).toEqual([9, 3]);
     st().setTableIds(all);
     expect(st().pottedIds).toEqual([]);
+  });
+});
+
+describe('ball return', () => {
+  it('brings a ball from every pocket to its own slot in the tray without them running through each other', () => {
+    const ret = new BallReturn();
+    const ids: number[] = [];
+    for (let i = 0; i < 15; i++) {
+      ids.push(i + 1);
+      ret.add(i + 1, i % 6);
+      for (let k = 0; k < 9; k++) ret.step(1 / 60, ids);
+    }
+    let landed = 0;
+    for (let k = 0; k < 600; k++) {
+      landed += ret.step(1 / 60, ids);
+      const riding = ret.balls.filter((b) => b.d !== null && b.age > 0.6);
+      for (const a of riding) for (const b of riding) if (a.id < b.id && a.right === b.right) expect(Math.abs(a.d! - b.d!)).toBeGreaterThan(BALL_R);
+    }
+    expect(landed).toBeGreaterThan(0);
+    for (const b of ret.balls) {
+      expect(b.d).toBeNull();
+      const slot = traySlot(ids.indexOf(b.id));
+      expect(Math.hypot(b.x - slot.x, b.y - slot.y)).toBeLessThan(0.01);
+    }
+    ret.step(1 / 60, [2]);
+    expect(ret.balls.map((b) => b.id)).toEqual([2]);
   });
 });

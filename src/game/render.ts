@@ -1,4 +1,5 @@
 import { ballColor, BUMPER_RADIUS, HEAD_SPOT, FOOT_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
+import { paintReturn } from './ballReturn';
 import type { Ident, Modifier } from './types';
 
 export const IVORY = '#f1e8d4';
@@ -26,6 +27,8 @@ export function paintStaticTable(ctx: CanvasRenderingContext2D, v: View) {
   floor.addColorStop(1, '#0b0907');
   ctx.fillStyle = floor;
   ctx.fillRect(0, 0, w, h);
+
+  paintReturn(ctx, v);
 
   // drop shadow under the table
   ctx.save();

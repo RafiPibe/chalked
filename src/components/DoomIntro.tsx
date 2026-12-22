@@ -13,7 +13,7 @@ export function DoomIntro() {
     // over the top bar while leaving, so the skull can fly into it
     <div className={`absolute inset-0 ${intro === 'leave' ? 'pointer-events-none z-50' : 'z-30 cursor-pointer'}`} onClick={() => engine?.skipIntro()}>
       {intro !== 'block' && <Laugh leaving={intro === 'leave'} />}
-      {intro !== 'leave' && <p className="absolute inset-x-0 top-3 text-center text-[13px] text-fg-2">Click to skip</p>}
+      {intro !== 'leave' && <p className="surface absolute left-1/2 top-4 flex h-10 -translate-x-1/2 items-center rounded-xl px-4 text-[13px] text-fg-2">Click to skip</p>}
     </div>
   );
 }

@@ -25,11 +25,18 @@ export function TableCanvas() {
   return (
     <div ref={wrap} className="relative h-full w-full">
       <canvas ref={canvas} className="absolute inset-0 touch-none" />
+      <PottedList />
       <BallTooltip width={size.w} height={size.h} />
       <ScoreToast />
       <TargetingBar />
     </div>
   );
+}
+
+/** The tray is drawn on the canvas, so screen readers get it as text. */
+function PottedList() {
+  const { ids, balls } = useGameStore(useShallow((s) => ({ ids: s.pottedIds, balls: s.runBalls })));
+  return <p className="sr-only">{ids.length ? `Potted balls: ${ids.map((id) => balls.find((b) => b.id === id)?.number).join(', ')}` : 'No balls potted yet'}</p>;
 }
 
 function TargetingBar() {
