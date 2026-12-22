@@ -4,8 +4,8 @@ import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { createBot, type Plan, type Shot } from './bot';
 import { legalBalls, otherGroup } from './classic';
 import { BALL_R, CLASSIC_AIM, devilAt, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
-import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
-import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawPlus, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
+import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, rackPositions, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
+import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawRack, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { formatChips, nextTargetNumbers } from './scoring';
 import type { LineItem, Phase, Spin } from './types';
 import { pointIn, touch } from '../viewport';
@@ -91,6 +91,9 @@ export function shakeScreen(power: number) {
   frames.push({ transform: 'none' });
   el.animate(frames, { duration: 180 + p * 14, easing: 'linear' });
 }
+
+/** Seconds into tidying the table: balls start to roll, all in and shaken, triangle lifts, triangle gone. The button in ShopModal runs alongside. */
+const TIDY = { roll: 0.35, shake: 1.15, lift: 1.55, gone: 1.95 };
 
 export let engine: GameEngine | null = null;
 
@@ -256,7 +259,7 @@ export class GameEngine {
     this.saveTable();
   }
 
-  /** Rack the balls back up while shopping: they glide into the triangle, potted ones coming out of the tray. */
+  /** Rack the balls back up while shopping: the triangle lands, the balls roll into it (potted ones out of the tray), a shake to settle them, and it lifts off. */
   tidyTable() {
     const was = new Map([...this.world.balls.filter((b) => b.onTable), ...this.ballReturn.balls].map((b) => [b.id, { x: b.x, y: b.y }]));
     this.loadTable('rack');
@@ -272,15 +275,23 @@ export class GameEngine {
 
   private stepTidy(dt: number) {
     const q = this.tidy!;
-    q.t = Math.min(1, q.t + dt / 0.7);
-    const k = 1 - (1 - q.t) ** 3;
+    const before = q.t;
+    q.t += dt;
+    const k = 1 - (1 - Math.min(1, Math.max(0, (q.t - TIDY.roll) / (TIDY.shake - TIDY.roll)))) ** 3;
+    const shake = this.rackShake();
     for (const m of q.moves) {
-      m.ball.x = m.x0 + (m.x1 - m.x0) * k;
+      m.ball.x = m.x0 + (m.x1 - m.x0) * k + (m.ball.id ? shake : 0);
       m.ball.y = m.y0 + (m.y1 - m.y0) * k;
     }
-    if (q.t < 1) return;
-    this.tidy = null;
-    sfx.clack(300);
+    if (before < TIDY.roll && q.t >= TIDY.roll) sfx.feltThud();
+    if (before < TIDY.shake && q.t >= TIDY.shake) sfx.clack(300);
+    if (q.t >= TIDY.gone) this.tidy = null;
+  }
+
+  /** How far the triangle is pushed along the table right now. */
+  private rackShake() {
+    const p = (this.tidy!.t - TIDY.shake) / (TIDY.lift - TIDY.shake);
+    return p > 0 && p < 1 ? Math.sin(p * Math.PI * 4) * 2 * (1 - p) : 0;
   }
 
   private demoRack() {
@@ -323,7 +334,7 @@ export class GameEngine {
 
   private appearanceKey(id: number) {
     const r = effectiveOf(store(), id);
-    return r ? `${r.eff.number}|${r.eff.suit}|${r.eff.plus}|${r.ball.modifier}` : '';
+    return r ? `${r.eff.number}|${r.eff.suit}|${r.ball.modifier}` : '';
   }
 
   private snapshotAppearance() {
@@ -672,14 +683,15 @@ export class GameEngine {
 
     const items = res.result.items;
     const whiff = tele.pots.length === 0 && !store().isBreak; // an empty break is normal, not a miss
+    const relief = store().turn === 'bot' && (whiff || !!res.result.busted);
     // a whiff holds a beat longer so the taunt can land
-    this.seq = { items, i: 0, timer: whiff ? 0.6 : 0.15, streakStep: 0, done: false, hold: 0 };
-    if (whiff) {
+    this.seq = { items, i: 0, timer: whiff || relief ? 0.6 : 0.15, streakStep: 0, done: false, hold: 0 };
+    if (relief) sfx.phew();
+    else if (whiff) {
       sfx.aww();
       sfx.boom();
       shakeScreen(12);
-    }
-    else if (res.result.busted) sfx.bust();
+    } else if (res.result.busted) sfx.bust();
   }
 
   /** Bare felt nearest the middle of the table, big enough for the coin. */
@@ -1067,10 +1079,6 @@ export class GameEngine {
       if (b.d === null) drawShadow(ctx, X(b.x), Y(b.y), r);
       drawBall(ctx, X(b.x), Y(b.y), r * out, b.id, ball ?? null, ball?.modifier ?? null, false, b.roll, t);
     }
-    for (const b of this.ballReturn.balls) {
-      const plus = s.runBalls.find((q) => q.id === b.id)?.plus;
-      if (plus && b.age > 0) drawPlus(ctx, X(b.x), Y(b.y), r, plus);
-    }
 
     // sealed pockets
     for (const pid of this.world.sealed) {
@@ -1176,9 +1184,12 @@ export class GameEngine {
       const info = effectiveOf(s, b.id);
       drawBall(ctx, X(b.x), Y(b.y), r, b.id, info?.eff ?? null, info?.ball.modifier ?? null, info?.mutated ?? false, b.roll, t);
     }
-    for (const b of this.world.balls) {
-      const plus = b.onTable && !menu && s.runBalls.find((q) => q.id === b.id)?.plus;
-      if (plus) drawPlus(ctx, X(b.x), Y(b.y), r, plus);
+    if (this.tidy) {
+      const { t: at } = this.tidy;
+      const rack = rackPositions();
+      const lift = at < TIDY.roll ? (1 - at / TIDY.roll) ** 2 : Math.max(0, (at - TIDY.lift) / (TIDY.gone - TIDY.lift)) ** 2;
+      const push = this.rackShake();
+      drawRack(ctx, [rack[0], rack[10], rack[14]].map((p) => ({ x: X(p.x + push), y: Y(p.y) })), r / BALL_R, Math.min(1, lift));
     }
 
     // Aim overlay + cue stick

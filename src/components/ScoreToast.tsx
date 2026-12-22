@@ -19,6 +19,9 @@ const KIND_COLOR: Record<string, string> = {
 /** Shown big and red when a shot pots nothing. */
 const TAUNTS = ['skill issue?', 'ahh almost', 'wtf was that?', 'ballright', 'the pockets are over there', 'did you mean to do that?', 'my grandma breaks harder', 'nice try i guess'];
 
+/** Shown big and blue when the Devil's shot scores nothing. */
+const RELIEF = ['phew', 'that was close', 'dodged that one', 'not today, devil', 'he choked', 'and breathe', 'even the devil misses', 'lucky you'];
+
 /** What a step adds. Shown big in the centre: base (+) in blue, mult (×) in red. */
 const step = (it: LineItem) =>
   it.kind === 'mult' ? `${it.value >= 0 ? '+' : ''}${formatNumber(it.value)}×` : it.kind === 'times' ? `×${it.value}` : it.kind === 'base' || it.kind === 'flat' ? `+${it.value}` : it.kind === 'chips' ? formatChips(it.value) : '';
@@ -38,8 +41,8 @@ function flyToHud(el: HTMLDivElement | null) {
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
-  const { breakdown, shown, coinInAir, phase, isBreak, score, target } = useGameStore(useShallow((s) => ({ score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, coinInAir: s.coinInAir, phase: s.phase, isBreak: s.isBreak })));
-  const taunt = useMemo(() => TAUNTS[Math.floor(Math.random() * TAUNTS.length)], [breakdown]);
+  const { bot, breakdown, shown, coinInAir, phase, isBreak, score, target } = useGameStore(useShallow((s) => ({ bot: s.turn === 'bot', score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, coinInAir: s.coinInAir, phase: s.phase, isBreak: s.isBreak })));
+  const luck = useMemo(Math.random, [breakdown]);
   if (phase !== 'SCORING' || !breakdown) return null;
   const items = breakdown.items.slice(0, shown);
   let base = 0;
@@ -52,6 +55,8 @@ export function ScoreToast() {
   const done = shown > breakdown.items.length;
   const empty = breakdown.items.length === 0;
   const whiff = !isBreak && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
+  const relief = bot && (whiff || !!breakdown.busted);
+  const lines = relief ? RELIEF : TAUNTS;
   const last = items[items.length - 1];
   // currentScore already holds this shot's total, so swap it for what has been counted so far
   const counted = done ? breakdown.total : Math.round(base * Math.max(1, mult));
@@ -59,12 +64,12 @@ export function ScoreToast() {
 
   return (
     <>
-    {whiff && (
+    {(whiff || relief) && (
       <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
-        <div className="taunt max-w-[80%] text-center font-display text-[112px] phone:text-[72px] leading-[0.9] text-neg [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">{taunt}</div>
+        <div className={`taunt max-w-[80%] text-center font-display text-[112px] phone:text-[72px] leading-[0.9] ${relief ? 'text-[#62b0ea]' : 'text-neg'} [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]`}>{lines[Math.floor(luck * lines.length)]}</div>
       </div>
     )}
-    {!whiff && !empty && !coinInAir && (
+    {!whiff && !relief && !empty && !coinInAir && (
       <div className="pointer-events-none absolute inset-0 isolate z-50 flex items-center justify-center">
         {heat > 0 && (
           // outside the keyed step below, so the fire keeps burning between steps; it dies as the total flies off

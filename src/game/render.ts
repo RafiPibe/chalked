@@ -1,4 +1,4 @@
-import { ballColor, BUMPER_RADIUS, HEAD_SPOT, FOOT_SPOT, POCKETS, RAIL, SIDE_MOUTH, TABLE_H, TABLE_W } from './config';
+import { BALL_R, ballColor, BUMPER_RADIUS, HEAD_SPOT, FOOT_SPOT, POCKETS, RAIL, SIDE_MOUTH, TABLE_H, TABLE_W } from './config';
 import { paintReturn } from './ballReturn';
 import type { Ident, Modifier } from './types';
 
@@ -349,7 +349,41 @@ export function drawBall(
   }
 }
 
-/** The "+2" of a ball raised past 15. Drawn after all balls so a neighbour cannot cover it. */
+/** The wooden triangle around balls racked at `corners` (canvas px, apex first). `u` is one table unit, `lift` 0 on the felt to 1 in the hand. */
+export function drawRack(ctx: CanvasRenderingContext2D, corners: { x: number; y: number }[], u: number, lift: number) {
+  const mid = { x: (corners[0].x + corners[1].x + corners[2].x) / 3, y: (corners[0].y + corners[1].y + corners[2].y) / 3 };
+  const wood = 2.6 * u;
+  const gap = BALL_R * u + wood / 2 + 0.2 * u; // from the outer ball centres to the middle of the frame
+  const inner = Math.hypot(corners[0].x - mid.x, corners[0].y - mid.y) / 2;
+  const k = (inner + gap) / inner;
+  const [a, b, c] = corners.map((p) => ({ x: (p.x - mid.x) * k, y: (p.y - mid.y) * k }));
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2);
+    ctx.arcTo(b.x, b.y, c.x, c.y, gap);
+    ctx.arcTo(c.x, c.y, a.x, a.y, gap);
+    ctx.arcTo(a.x, a.y, b.x, b.y, gap);
+    ctx.closePath();
+  };
+  const line = (color: string, width: number) => {
+    path();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.globalAlpha = 1 - lift;
+  ctx.translate(mid.x, mid.y + lift * 46 * u);
+  ctx.scale(1 + lift * 0.3, 1 + lift * 0.3);
+  ctx.translate((0.7 + lift * 4) * u, (1 + lift * 6) * u);
+  line('rgba(0,0,0,0.35)', wood);
+  ctx.translate(-(0.7 + lift * 4) * u, -(1 + lift * 6) * u);
+  line('#3a2110', wood);
+  line('#8a5830', wood * 0.78);
+  line('#b98a55', wood * 0.2);
+  ctx.restore();
+}
+
 /** The Double or Nothing coin. It turns over its flat axis: `turn` 0 shows heads, half a turn shows tails. `lift` 0 is lying on the felt. */
 export function drawCoin(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, turn: number, lift: number, alpha: number) {
   const face = Math.cos(turn * Math.PI * 2);
@@ -393,20 +427,6 @@ export function drawCoin(ctx: CanvasRenderingContext2D, x: number, y: number, r:
   ctx.font = `${R * 0.95}px "Bebas Neue", Impact, sans-serif`;
   if (!heads) ctx.rotate(Math.PI / 2);
   ctx.fillText(heads ? '×2' : ':(', 0, R * 0.07);
-  ctx.restore();
-}
-
-export function drawPlus(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, plus: number) {
-  ctx.save();
-  ctx.font = `700 ${Math.max(10, r * 0.95)}px "Instrument Sans", "Arial Narrow", sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#121212';
-  ctx.fillStyle = '#fff';
-  ctx.strokeText(`+${plus}`, x + r * 0.55, y - r * 0.85);
-  ctx.fillText(`+${plus}`, x + r * 0.55, y - r * 0.85);
   ctx.restore();
 }
 

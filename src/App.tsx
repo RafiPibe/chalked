@@ -1,8 +1,8 @@
 import { DealScreen } from './components/Duel';
 import { DoomIntro } from './components/DoomIntro';
-import { TextureDefs, TitleScreen } from './components/Menu';
+import { TitleScreen } from './components/Menu';
 import { EndScreen } from './components/Overlays';
-import { HandDock } from './components/HandDock';
+import { HandDock, PlayedCards } from './components/HandDock';
 import { RackInspector } from './components/RackInspector';
 import { RelicRail } from './components/RelicRack';
 import { RackSummary } from './components/RackSummary';
@@ -12,8 +12,7 @@ import { TopHud } from './components/TopHud';
 
 export default function App() {
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-base phone:flex-row">
-      <TextureDefs />
+    <div className="flex h-full w-full flex-col overflow-clip bg-base phone:flex-row">
       <TopHud />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col phone:flex-row">
         <main className="relative flex min-h-0 min-w-0 flex-1 phone:flex-col">
@@ -23,6 +22,7 @@ export default function App() {
           </div>
           <TitleScreen />
         </main>
+        <PlayedCards />
         <HandDock />
         <DoomIntro />
         <ShopModal />

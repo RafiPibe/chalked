@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { playMusic, setLevels } from '../game/audio';
 import { RACKS_PER_VENUE, VENUES } from '../game/config';
 import { BOSS_BY_ID, DEAL_BY_ID, LEVELS } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
-import type { RunStreakState } from '../game/types';
+import type { Phase, RunStreakState, ScoringResult } from '../game/types';
 import { bridgeActive, devils, globalRack, mine, useGameStore, venueName } from '../store/gameStore';
 import { PauseMenu } from './Menu';
 import { BallSwatch } from './BallSwatch';
 import { BossIcon } from './RelicIcon';
+
+const counting = (s: { phase: Phase; breakdown: ScoringResult | null }) => (s.phase === 'SCORING' ? (s.breakdown?.total ?? 0) : 0);
 
 export function TopHud() {
   const s = useGameStore(
@@ -21,9 +23,10 @@ export function TopHud() {
       level: st.level,
       turn: st.turn,
       curse: st.curse,
-      devil: devils(st)?.currentScore ?? 0,
+      // points of a shot still being counted stay off the board until its total lands here
+      devil: (devils(st)?.currentScore ?? 0) - (st.turn === 'bot' ? counting(st) : 0),
       devilShots: devils(st)?.shotsLeft ?? 0,
-      score: mine(st).currentScore,
+      score: mine(st).currentScore - (st.turn === 'you' ? counting(st) : 0),
       shots: mine(st).shotsLeft,
       chips: mine(st).chips,
       boss: st.activeBoss,
@@ -68,7 +71,7 @@ export function TopHud() {
           </div>
         ) : (
           <div className="flex items-baseline gap-2 tabular-nums phone:mt-1 phone:flex-col phone:gap-0">
-            <span id="hud-score" className="chalked font-display text-[30px] leading-none">{s.score.toLocaleString()}</span>
+            <span id="hud-score" className="chalked font-display text-[30px] leading-none"><CountUp value={s.score} /></span>
             <span className="text-[13px] leading-none text-[#c9cfc8]">of {s.target.toLocaleString()}</span>
           </div>
         )}
@@ -120,12 +123,39 @@ export function TopHud() {
   );
 }
 
+/** A score that runs up to its new value. */
+function CountUp({ value }: { value: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef(value);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const from = shown.current;
+    if (value <= from || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown.current = value;
+      el.textContent = value.toLocaleString();
+      return;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const tick = () => {
+      const p = Math.min(1, (performance.now() - start) / 800);
+      shown.current = Math.round(from + (value - from) * (1 - (1 - p) ** 3));
+      el.textContent = shown.current.toLocaleString();
+      if (p < 1) frame = requestAnimationFrame(tick);
+    };
+    tick();
+    el.animate([{ transform: 'none' }, { transform: 'scale(1.3)', color: '#8fd0ff', offset: 0.2 }, { transform: 'none' }], { duration: 800, easing: 'ease-out' });
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <span ref={ref} className="inline-block origin-left" />;
+}
+
 function DuelScore({ name, score, up, devil }: { name: string; score: number; up: boolean; devil?: boolean }) {
   return (
     <span className={`flex items-baseline gap-1.5 transition-opacity duration-150 ${up ? '' : 'opacity-60'}`}>
       {devil && <BossIcon className="size-6 self-center text-[#ff5a52]" />}
       <span className={devil ? 'sr-only' : 'text-[13px] leading-none text-[#c9cfc8]'}>{name}</span>
-      <span id={up ? 'hud-score' : undefined} className={`chalked font-display text-[30px] leading-none phone:text-[24px] ${devil ? 'text-[#ff5a52]' : ''}`}>{score.toLocaleString()}</span>
+      <span id={up ? 'hud-score' : undefined} className={`chalked font-display text-[30px] leading-none phone:text-[24px] ${devil ? 'text-[#ff5a52]' : ''}`}><CountUp value={score} /></span>
     </span>
   );
 }

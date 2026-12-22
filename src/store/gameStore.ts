@@ -23,7 +23,7 @@ import { judge, otherGroup, type Group, type Ruling } from '../game/classic';
 import { BOSSES, CARD_BY_ID, cardCost, CARDS, DEALS, devilDeck, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
-import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, sameIdent, shiftSkipEight, shiftUp, suitFlip, tableWash } from '../game/transforms';
+import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, sameIdent, shiftSkipEight, suitFlip, tableWash } from '../game/transforms';
 import type {
   CardInstance,
   Finish,
@@ -977,7 +977,7 @@ export const useGameStore = create<GameStore>()(
           if (!s.shop || s.shop.repaintUsed || s.chips < price) return;
           const ball = s.runBalls.find((b) => b.id === ballId);
           if (!ball) return;
-          const next = { ...ball, ...(op === 'flip' ? suitFlip(ball) : op === 'up' ? shiftUp(ball, 3) : ident(shiftSkipEight(ball.number, -3))) };
+          const next = { ...ball, ...(op === 'flip' ? suitFlip(ball) : ident(shiftSkipEight(ball.number, op === 'up' ? 3 : -3))) };
           if (sameIdent(ball, next)) return;
           set({ chips: s.chips - price, runBalls: s.runBalls.map((b) => (b.id === ballId ? next : b)), shop: { ...s.shop, repaintUsed: true } });
         },

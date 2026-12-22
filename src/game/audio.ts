@@ -41,7 +41,7 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'beep', 'chime', 'card', 'shop', 'table'])
+    for (const name of ['ka-ching', 'aww', 'phew', 'boom', 'gunshot', 'laugh', 'beep', 'chime', 'card', 'shop', 'table'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
@@ -296,6 +296,10 @@ export const sfx = {
   /** Disappointed crowd when a shot pots nothing. */
   aww() {
     playSample('aww', 0.8, 1.4, 1.9);
+  },
+  /** The Devil's shot scored nothing. */
+  phew() {
+    playSample('phew', 0.8, 1.4, 1.55);
   },
   transformChime() {
     const c = ready();

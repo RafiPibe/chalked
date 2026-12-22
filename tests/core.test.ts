@@ -4,7 +4,7 @@ import { judge, legalBalls } from '../src/game/classic';
 import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
-import { applyBallTransform, bumpUp, dialIn, dropAndCash, effectiveIdent, identLabel, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
+import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
 import { devils, freshRunBalls, laserCardToRelic, mine, relicSlots, useGameStore } from '../src/store/gameStore';
 
@@ -201,12 +201,12 @@ describe('Cloud 9 and friends', () => {
 });
 
 describe('transforms', () => {
-  it('number shifts skip 8 and clamp', () => {
+  it('number shifts skip 8 and stop at 1 going down', () => {
     expect(shiftSkipEight(6, 2)).toBe(9);
     expect(shiftSkipEight(7, 2)).toBe(9);
     expect(shiftSkipEight(10, -2)).toBe(7);
     expect(shiftSkipEight(9, -2)).toBe(7);
-    expect(shiftSkipEight(14, 2)).toBe(15);
+    expect(shiftSkipEight(14, 2)).toBe(1);
     expect(shiftSkipEight(1, -2)).toBe(1);
     expect(shiftSkipEight(5, 3)).toBe(9);
     expect(shiftSkipEight(11, -3)).toBe(7);
@@ -220,19 +220,10 @@ describe('transforms', () => {
     expect(dropAndCash({ number: 1, suit: 'solid' }).chips).toBe(0);
   });
 
-  it('past 15 a ball gains a plus that scores and survives number changes', () => {
-    const fifteen = freshRunBalls()[14];
-    const run = { rackRunSequence: [], lastPottedNumber: 3 };
-    const up = applyBallTransform('bump_up', fifteen, run)!.next;
-    expect(up).toMatchObject({ number: 15, suit: 'stripe', plus: 2 });
-    expect(applyBallTransform('bump_up', up, run)!.next).toMatchObject({ number: 15, plus: 4 });
-    expect(bumpUp({ number: 14, suit: 'stripe' })).toEqual({ number: 15, suit: 'stripe', plus: 1 });
-    const four = applyBallTransform('dial_in', up, run)!.next;
-    expect(identLabel(four)).toBe('Solid 4 +2');
-    for (const id of ['suit_flip', 'drop_and_cash', 'wild_eight']) expect(applyBallTransform(id, four, run)!.next.plus).toBe(2);
-    expect(mirrorBall(four, freshRunBalls()[0])).toMatchObject({ number: 1, plus: 2 });
-    expect(effectiveIdent(four, { 15: { number: 12, suit: 'stripe' } })).toEqual({ number: 12, suit: 'stripe', plus: 2 });
-    expect(scoreShot(input([{ ...pot(4, 0), plus: 2 }])).total).toBe(scoreShot(input([pot(6, 0)])).total);
+  it('going up past 15 starts over at 1', () => {
+    expect(shiftSkipEight(15, 1)).toBe(1);
+    expect(shiftSkipEight(15, 3)).toBe(3);
+    expect(bumpUp({ number: 15, suit: 'stripe' })).toEqual({ number: 2, suit: 'solid' });
   });
 
   it('wild eight, mirror ball, dial in, table wash', () => {

@@ -1,17 +1,11 @@
 import { ballValue, SCORE, suitForNumber } from './config';
 import type { Ident, Modifier, RunBall, RunStreakState, Suit, TempOverrides } from './types';
 
-/** Shift a number by delta; landing on 8 continues one more step the same way. Clamped 1..15. */
+/** Shift a number by delta; landing on 8 continues one more step the same way. Going up, 1 comes after 15; going down stops at 1. */
 export function shiftSkipEight(n: number, delta: number): number {
   let next = n + delta;
   if (next === 8) next += Math.sign(delta);
-  return Math.max(1, Math.min(15, next));
-}
-
-/** Raise a ball by delta. Whatever goes past 15 is added to its plus. */
-export function shiftUp(b: Ident, delta: number): Ident {
-  const plus = (b.plus ?? 0) + Math.max(0, b.number + delta - 15);
-  return { ...ident(shiftSkipEight(b.number, delta)), plus: plus || undefined };
+  return next > 15 ? next - 15 : Math.max(1, next);
 }
 
 export function ident(number: number): Ident {
@@ -29,7 +23,7 @@ export function suitFlip(b: Ident): Ident {
 }
 
 export function bumpUp(b: Ident): Ident {
-  return b.suit === 'eight' ? b : shiftUp(b, 2);
+  return b.suit === 'eight' ? b : ident(shiftSkipEight(b.number, 2));
 }
 
 export function dropDown(b: Ident): Ident {
@@ -54,9 +48,9 @@ export function dialIn(streak: RunStreakState): Ident {
   return ident(nextRunNumber(streak));
 }
 
-/** Mirror Ball: target copies the source's number, suit and modifier. The higher plus of the two is kept. */
+/** Mirror Ball: target copies the source's number, suit and modifier. */
 export function mirrorBall(target: RunBall, source: RunBall): RunBall {
-  return { ...target, number: source.number, suit: source.suit, modifier: source.modifier, plus: Math.max(target.plus ?? 0, source.plus ?? 0) || undefined };
+  return { ...target, number: source.number, suit: source.suit, modifier: source.modifier };
 }
 
 /** Table Wash: every non-8 ball becomes its twin in the chosen suit, for this shot only. */
@@ -70,21 +64,20 @@ export function tableWash(balls: Array<Ident & { id: number }>, suit: 'solid' | 
 }
 
 export function isMutated(b: RunBall, eff: Ident = b): boolean {
-  return eff.number !== b.originalNumber || eff.suit !== b.originalSuit || !!eff.plus;
+  return eff.number !== b.originalNumber || eff.suit !== b.originalSuit;
 }
 
 export function effectiveIdent(b: RunBall, temp: TempOverrides): Ident {
   const { number, suit } = temp[b.id] ?? b;
-  return { number, suit, plus: b.plus };
+  return { number, suit };
 }
 
 export function identLabel(b: Ident): string {
-  const name = b.suit === 'eight' ? '8-Ball' : `${suitName(b.suit)} ${b.number}`;
-  return b.plus ? `${name} +${b.plus}` : name;
+  return b.suit === 'eight' ? '8-Ball' : `${suitName(b.suit)} ${b.number}`;
 }
 
 export function scoredValue(b: Ident, modifier: Modifier | null): number {
-  const v = ballValue(b.number, b.plus);
+  const v = ballValue(b.number);
   return modifier === 'glass' ? Math.round(v * SCORE.glassMult) : v;
 }
 
@@ -97,7 +90,7 @@ export function formatBeforeAfter(before: Ident, after: Ident, modBefore: Modifi
 }
 
 export function sameIdent(a: Ident, b: Ident): boolean {
-  return a.number === b.number && a.suit === b.suit && (a.plus ?? 0) === (b.plus ?? 0);
+  return a.number === b.number && a.suit === b.suit;
 }
 
 export function suitName(s: Suit): string {

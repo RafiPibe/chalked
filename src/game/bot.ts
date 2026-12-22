@@ -123,7 +123,7 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
     const early = ball.suit === 'eight' && !lone;
     if (early && !ids.includes('early_eight')) return -1;
     const input: ScoringInput = {
-      pots: [{ ...fakePot(ball.id, { number: ball.number, suit: ball.suit, plus: ball.plus }, shot.pocket, isMutated(run, ball)), earlyEight: early }],
+      pots: [{ ...fakePot(ball.id, { number: ball.number, suit: ball.suit }, shot.pocket, isMutated(run, ball)), earlyEight: early }],
       totalCushionHits: 3, totalCollisions: 3, scratch: false, earlyEightPotted: early,
       played: ids, relics: s.relics,
       finishes: [...cards.map((c) => ({ finish: c.finish, name: '' })), ...s.relics.map((id) => ({ finish: s.relicFinishes[id], name: '' }))].flatMap((f) => (f.finish ? [{ finish: f.finish, name: '' }] : [])),

@@ -79,7 +79,7 @@ export function TitleScreen() {
           {view === 'main' ? (
             <div className="text-center">
               <Ink>
-                <h1 className="inked font-display text-[136px] leading-[0.84]">Chalked</h1>
+                <h1 className="inked -mx-10 px-10 font-display text-[136px] leading-[0.84]">Chalked</h1>
               </Ink>
               <Ink order={1}>
                 <p className="mt-2 text-[17px] font-medium">Stack the deck. Bend the felt.</p>
@@ -298,28 +298,5 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
     <a href={href} target="_blank" rel="noreferrer">
       {children}
     </a>
-  );
-}
-
-/** Shared SVG filters: chalk/ink grain, and torn paper edges. Mounted once in App. */
-export function TextureDefs() {
-  return (
-    <svg width="0" height="0" className="absolute" aria-hidden>
-      <filter id="chalk-grain" x="-2%" y="-2%" width="104%" height="104%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" />
-        <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -5 3.7" />
-        <feComposite in="SourceGraphic" operator="in" />
-      </filter>
-      {/* worn rubber stamp: larger, sparser gaps than chalk */}
-      <filter id="ink-wear" x="-2%" y="-2%" width="104%" height="104%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.35 0.5" numOctaves="3" seed="3" />
-        <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -9 6.4" />
-        <feComposite in="SourceGraphic" operator="in" />
-      </filter>
-      <filter id="torn-edge" x="-5%" y="-5%" width="110%" height="110%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="4" seed="11" />
-        <feDisplacementMap in="SourceGraphic" scale="13" xChannelSelector="R" yChannelSelector="G" />
-      </filter>
-    </svg>
   );
 }

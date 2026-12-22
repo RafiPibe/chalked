@@ -4,7 +4,7 @@ import { sfx } from '../game/audio';
 import { PRICES } from '../game/config';
 import { BOSS_BY_ID, CARD_BY_ID, finishName, MODIFIER_BY_ID, RELIC_BY_ID, shopPrice } from '../game/content';
 import { engine } from '../game/engine';
-import { ident, identLabel, sameIdent, shiftSkipEight, shiftUp, suitFlip } from '../game/transforms';
+import { ident, identLabel, sameIdent, shiftSkipEight, suitFlip } from '../game/transforms';
 import type { CardInstance, Ident, RunBall } from '../game/types';
 import { hasRelicRoom, nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
@@ -43,6 +43,7 @@ function ShopSheet() {
   );
   const [peek, setPeek] = useState(false);
   const [tidied, setTidied] = useState(false);
+  const [tidying, setTidying] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
   const [spent, setSpent] = useState({ amount: 0, id: 0 });
   const [line, setLine] = useState('Step right up');
@@ -74,14 +75,15 @@ function ShopSheet() {
         className={`sheet-in absolute inset-x-0 bottom-0 top-6 z-30 overflow-auto rounded-t-2xl bg-page phone:fixed phone:top-0 phone:z-40 phone:rounded-none shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
       >
         <div className="awning" aria-hidden />
-        <div className="scale-up shop-floor mx-auto flex min-h-[calc(100%-34px)] max-w-[1240px] flex-col gap-4 px-8 pb-5 pt-2">
+        <div className="scale-up shop-floor mx-auto flex min-h-[calc(100%-34px)] max-w-[1240px] flex-col gap-4 px-8 pb-5 pt-2 phone:gap-2 phone:px-3 phone:py-2">
           <div className="flex items-center gap-6">
             <Marquee>Pro shop</Marquee>
             <p className="flex-1 font-display text-[28px] leading-none text-fg" aria-live="polite">
               {line}
             </p>
             <Purse chips={s.chips} preview={preview} spent={spent} />
-            <button className="btn btn-secondary" onClick={() => setPeek(true)}>
+            <button className="plaque" onClick={() => setPeek(true)}>
+              <TableIcon />
               Show table
             </button>
             <button className="plaque" onClick={() => s.inspector(true)}>
@@ -90,8 +92,8 @@ function ShopSheet() {
             </button>
           </div>
 
-          <div className="grid flex-1 grid-cols-[minmax(0,1fr)_340px] gap-5">
-            <div className="stall flex flex-col justify-around gap-3 px-6 pb-4 pt-4">
+          <div className="grid flex-1 grid-cols-[minmax(0,1fr)_340px] gap-5 phone:grid-cols-[minmax(0,1fr)_330px] phone:gap-3">
+            <div className="stall flex flex-col justify-around gap-3 px-6 pb-4 pt-4 phone:justify-between phone:gap-1 phone:px-4 phone:py-2">
               <Shelf
                 title="Cards"
                 action={
@@ -100,9 +102,11 @@ function ShopSheet() {
                     onClick={() => buy(s.reroll, 'Fresh stock, just for you')}
                     onPointerEnter={() => setPreview(rerollCost)}
                     onPointerLeave={() => setPreview(null)}
-                    className="btn btn-secondary btn-sm"
+                    className="reroll"
                   >
-                    Reroll all stock <span className={s.chips < rerollCost ? 'text-neg' : 'text-fg-2'}>
+                    <Dice key={shop.rerolls} thrown={shop.rerolls > 0} />
+                    Reroll all stock
+                    <span className="reroll-price">
                       <Price price={rerollCost} was={rerollList} />
                     </span>
                   </button>
@@ -132,7 +136,7 @@ function ShopSheet() {
                       onPreview={setPreview}
                       onBuy={() => buy(() => s.buyRelic(i))}
                     >
-                      <div className="flex max-w-[260px] items-end gap-3 pb-0.5">
+                      <div className="flex max-w-[260px] items-end gap-3 pb-0.5 phone:max-w-[300px]">
                         <span className={`medallion h-[60px] w-[60px] ${o.finish ? `finish-${o.finish}` : ''}`}>
                           <RelicIcon id={o.relicId} />
                         </span>
@@ -148,47 +152,48 @@ function ShopSheet() {
               </Shelf>
             </div>
 
-            <div className="flex min-h-0 flex-col gap-4">
+            <div className="flex min-h-0 flex-col gap-4 phone:gap-2">
               <Workbench buy={buy} onPreview={setPreview} />
-              <div className="flex items-center justify-between gap-4">
-                <div className="text-[13px] leading-5 text-fg-2">
+              <div className="flex items-center gap-3">
+                <div className="score-slate next-slate min-w-0 flex-1 text-[13px] leading-4 text-[#c9cfc8]">
                   {venueName(next.venue)}, rack {next.rack + 1}
-                  <span className="block">
-                    Beat <span className="font-medium tabular-nums text-fg">{s.duel ? 'the Devil' : next.target.toLocaleString()}</span>
-                  </span>
+                  <span className="chalked mt-0.5 block font-display text-[26px] leading-none text-[#eef1ea]">Beat {s.duel ? 'the Devil' : next.target.toLocaleString()}</span>
                   {next.boss && (
-                    <span className="mt-1 flex items-center gap-2">
-                      <BossIcon className="size-7 shrink-0 text-[#ff5a52]" />
-                      <span className="leading-4">
-                        Impending doom: <span className="block font-medium text-[#ff5a52]">{BOSS_BY_ID[next.boss].name}</span>
-                      </span>
+                    <span className="mt-1 flex items-center gap-1.5 font-display text-[18px] leading-none text-[#ff7a72]">
+                      <BossIcon className="size-5 shrink-0" />
+                      <span className="sr-only">Impending doom:</span>
+                      {BOSS_BY_ID[next.boss].name}
                     </span>
                   )}
                 </div>
-                <button onClick={s.leave} className="btn btn-primary btn-lg">
+                <ArrowSign width={184} onClick={s.leave}>
                   Next rack
-                </button>
+                </ArrowSign>
               </div>
             </div>
           </div>
         </div>
       </div>
       {peek && (
-        <div className="absolute inset-x-0 bottom-6 z-30 flex justify-center">
-          <div className="rise-in flex gap-3">
-            <button
-              disabled={tidied}
-              onClick={() => {
-                engine?.tidyTable();
-                setTidied(true);
-              }}
-              className="btn btn-secondary btn-lg disabled:opacity-100 disabled:text-fg-3"
-            >
-              {tidied ? 'Table is racked' : 'Tidy up table'}
-            </button>
-            <button onClick={() => setPeek(false)} className="btn btn-primary btn-lg">
+        <div className="absolute inset-x-0 bottom-5 z-30 flex justify-center phone:bottom-2">
+          <div className="rise-in flex items-end gap-6 phone:[zoom:0.8]">
+            <ArrowSign width={214} back onClick={() => setPeek(false)}>
               Back to shop
-            </button>
+            </ArrowSign>
+            <div className={`tidy ${tidying ? 'tidy-out' : ''}`}>
+              <TidyRack full={tidied} onBack={() => setTidying(false)} />
+              <button
+                disabled={tidied}
+                onClick={() => {
+                  engine?.tidyTable();
+                  setTidied(true);
+                  setTidying(true);
+                }}
+                className="plaque"
+              >
+                {tidied ? 'Table is racked' : 'Tidy up table'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -226,7 +231,7 @@ function Price({ price, was }: { price: number; was: number }) {
 function Shelf({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <div className="relative z-10 mb-3 flex h-9 items-center justify-between gap-4 whitespace-nowrap">
+      <div className="relative z-10 mb-3 flex h-9 items-center justify-between gap-4 whitespace-nowrap phone:mb-1">
         <h3 className="text-[15px] font-medium">
           {title}
           {note && <span className="ml-3 text-[13px] font-normal text-fg-2">{note}</span>}
@@ -318,7 +323,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
   if (service === null || (service === 'remove' && !done)) {
     const smallDeck = cards.length <= MIN_DECK;
     return (
-      <section className="bench flex flex-1 flex-col p-4">
+      <section className="bench flex flex-1 flex-col p-4 phone:p-3">
         <h3 className="mb-2 flex h-6 items-center text-[15px] font-medium">Workbench</h3>
         <div className="flex flex-1 flex-col gap-2">
           <ServiceRow
@@ -372,10 +377,10 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
 
   const title = service === 'modifier' ? `Which ball turns ${mod.name.toLowerCase()}?` : 'Which ball gets repainted?';
   return (
-    <section className="bench flex min-h-0 flex-1 flex-col p-4">
+    <section className="bench flex min-h-0 flex-1 flex-col p-4 phone:p-3">
       <div className="mb-3 flex h-6 items-center justify-between">
         <h3 className="text-[15px] font-medium">{done ? 'Finished' : title}</h3>
-        <button onClick={() => open(null)} className="btn btn-secondary btn-sm">
+        <button onClick={() => open(null)} className="plaque h-8!">
           Back
         </button>
       </div>
@@ -410,7 +415,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
           </p>
           <div className="grid grid-cols-3 gap-2">
             <PaintJob from={ball} to={{ ...ball, ...suitFlip(ball) }} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'flip'), label)} />
-            <PaintJob from={ball} to={shiftUp(ball, 3)} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'up'), label)} />
+            <PaintJob from={ball} to={{ ...ball, ...ident(shiftSkipEight(ball.number, 3)) }} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'up'), label)} />
             <PaintJob from={ball} to={{ ...ball, ...ident(shiftSkipEight(ball.number, -3)) }} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'down'), label)} />
           </div>
         </div>
@@ -572,6 +577,73 @@ function TornCard() {
   );
 }
 
+/** Lit arrow, for the ways in and out of the shop. The bulbs follow its edge. */
+function ArrowSign({ width: w, back, onClick, children }: { width: number; back?: boolean; onClick: () => void; children: ReactNode }) {
+  const right = [[4, 13], [w - 36, 13], [w - 36, 3], [w - 4, 32], [w - 36, 61], [w - 36, 51], [4, 51]];
+  const edge = back ? right.map(([x, y]) => [w - x, y]) : right;
+  const bulbs = edge.flatMap(([x, y], i) => {
+    const [x2, y2] = edge[(i + 1) % edge.length];
+    const n = Math.max(1, Math.round(Math.hypot(x2 - x, y2 - y) / 21));
+    return Array.from({ length: n }, (_, k) => [x + ((x2 - x) * k) / n, y + ((y2 - y) * k) / n]);
+  });
+  return (
+    <button onClick={onClick} className={`arrow-sign ${back ? 'pl-7' : 'pr-7'}`} style={{ width: w }}>
+      <svg viewBox={`0 0 ${w} 64`} className="absolute inset-0" aria-hidden>
+        <polygon points={edge.join(' ')} fill="#5c1618" stroke="#b8862f" strokeWidth="2.500" strokeLinejoin="round" />
+      </svg>
+      {bulbs.map(([x, y], i) => (
+        <span key={i} className="bulb" style={{ left: x, top: y, animationDelay: `${-(i % 3) * 0.3}s` }} />
+      ))}
+      <span className="relative">{children}</span>
+    </button>
+  );
+}
+
+/** The triangle leaning behind its button. It goes off to rack the table (see tidyTable) and comes back; `full` once the balls are in. */
+function TidyRack({ full, onBack }: { full: boolean; onBack: () => void }) {
+  return (
+    <svg viewBox="0 0 100 90" className="tidy-rack" onAnimationEnd={(e) => e.target === e.currentTarget && onBack()} aria-hidden>
+      <g>
+        {full &&
+          [0, 1, 2, 3, 4].flatMap((row) =>
+            Array.from({ length: row + 1 }, (_, j) => <circle key={`${row}${j}`} cx={50 + (j - row / 2) * 14} cy={22 + row * 12.2} r="6.800" fill={['#e0b02c', '#2b5fb0', '#c0392f', '#5b3a8c', '#d9762b', '#2c7a4b', '#7a2424'][(row * 3 + j) % 7]} />),
+          )}
+      </g>
+      <path d="M50 7 93 82H7z" fill="none" stroke="#3a2110" strokeWidth="10" strokeLinejoin="round" />
+      <path d="M50 7 93 82H7z" fill="none" stroke="#8a5830" strokeWidth="7.500" strokeLinejoin="round" />
+      <path d="M50 7 93 82H7z" fill="none" stroke="#b98a55" strokeWidth="1.800" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function TableIcon() {
+  return (
+    <svg width="24" height="16" viewBox="0 0 24 16" aria-hidden>
+      <rect x="1" y="1" width="22" height="14" rx="2.500" fill="#2a7a54" stroke="#e0b871" strokeWidth="2" />
+      <path d="M2.500 2.500h.01M12 2h.01M21.500 2.500h.01M2.500 13.500h.01M12 14h.01M21.500 13.500h.01" stroke="#120d09" strokeWidth="3.200" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Two dice, thrown when the stock changes. */
+function Dice({ thrown }: { thrown: boolean }) {
+  return (
+    <svg width="32" height="20" viewBox="0 0 32 20" className={thrown ? 'dice-thrown' : ''} aria-hidden>
+      {[
+        [8.5, -9, 'M5 6.500h.01M12 6.500h.01M8.500 10h.01M5 13.500h.01M12 13.500h.01'],
+        [23.5, 11, 'M20 6.500h.01M23.500 10h.01M27 13.500h.01'],
+      ].map(([x, turn, pips]) => (
+        <g key={x} style={{ transformOrigin: `${x}px 10px` }}>
+          <g transform={`rotate(${turn} ${x} 10)`}>
+            <rect x={+x - 7} y="3" width="14" height="14" rx="3" fill="#a3211c" />
+            <path d={`${pips}`} stroke="#fff3dc" strokeWidth="2.600" strokeLinecap="round" />
+          </g>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 /** Carnival sign: bulbs chase around the border (all steady under reduced motion). */
 function Marquee({ children }: { children: ReactNode }) {
   const across = 11;
@@ -582,11 +654,11 @@ function Marquee({ children }: { children: ReactNode }) {
   for (let i = across - 1; i >= 0; i--) bulbs.push({ x: (i / (across - 1)) * 100, y: 100 });
   for (let i = down - 1; i >= 1; i--) bulbs.push({ x: 0, y: (i / down) * 100 });
   return (
-    <div className="marquee relative shrink-0 rounded-xl px-9 py-4">
+    <div className="marquee relative shrink-0 rounded-xl px-9 py-4 phone:px-6 phone:py-1">
       {bulbs.map((b, i) => (
         <span key={i} className="bulb" style={{ left: `${b.x}%`, top: `${b.y}%`, animationDelay: `${-(i % 3) * 0.3}s` }} />
       ))}
-      <h2 className="relative font-display text-[52px] leading-none text-[#fff3dc] [text-shadow:0_0_12px_rgb(255_190_90/0.55)]">{children}</h2>
+      <h2 className="relative font-display text-[52px] leading-none text-[#fff3dc] phone:text-[34px] [text-shadow:0_0_12px_rgb(255_190_90/0.55)]">{children}</h2>
     </div>
   );
 }

@@ -4,13 +4,36 @@ import { sfx } from '../game/audio';
 import { CARD_BY_ID, cardCost, finishName } from '../game/content';
 import { engine } from '../game/engine';
 import { mine, useGameStore } from '../store/gameStore';
-import { TAP, touch } from '../viewport';
+import { pageStep, TAP, touch } from '../viewport';
 import { CardView } from './CardView';
 import { ComboBoard } from './ComboBoard';
 import { ClassicDock } from './Duel';
 import { SpinControl } from './SpinControl';
 
 const DEAL_MS = 110; // between two cards
+const SHOOT = touch ? 'Drag on the table to aim, then pull the bar to shoot' : 'Pull back to shoot';
+/** Where a card was as it left the hand or came back to it. */
+const leftFrom = new Map<string, DOMRect>();
+
+/** Carry a card over from where it just was. `tuck` is how far (in px) it then slides back under the bar. */
+function carry(uid: string, el: HTMLElement, tuck = { x: 0, y: 0 }) {
+  const a = leftFrom.get(uid);
+  leftFrom.delete(uid);
+  if (!a || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const b = el.getBoundingClientRect();
+  const { x, y } = pageStep(a.left + a.width / 2 - (b.left + b.width / 2), a.top + a.height / 2 - (b.top + b.height / 2));
+  const k = a.width / b.width;
+  el.animate(
+    [
+      { transform: `translate(${x}px, ${y}px) scale(${k})`, easing: 'cubic-bezier(0.3,0,0.2,1)' },
+      { transform: `translate(${x * 0.45 + tuck.x}px, ${y * 0.45 + tuck.y}px) scale(${Math.max(1, k) * 1.18}) rotate(-9deg)`, offset: 0.4, easing: 'cubic-bezier(0.3,0,0.2,1)' },
+      { transform: `translate(${tuck.x}px, ${tuck.y}px)`, offset: 0.75, easing: 'ease-in-out' },
+      { transform: 'none' },
+    ],
+    CARRY_MS,
+  );
+}
+const CARRY_MS = 560;
 
 /** Slide a card in from the left edge of the screen to its place in the hand. */
 function deal(el: HTMLElement, i: number) {
@@ -43,7 +66,6 @@ export function HandDock() {
       targeting: st.targeting,
       play: st.playCard,
       throwAway: st.discardCard,
-      unplay: st.unplayCard,
       clear: st.clearPlayed,
       preview: st.setPreviewCard,
       inspector: st.toggleInspector,
@@ -51,12 +73,14 @@ export function HandDock() {
   );
   const [picked, setPicked] = useState<string | null>(null);
   const slots = useRef(new Map<string, HTMLElement>());
+  const tapped = useRef({ uid: '', at: 0 });
   const before = useRef({ rack: -1, uids: new Set<string>() });
 
   // Deal in whatever was not in the hand before. A card taken back from this shot never left, a new rack deals everything.
   useLayoutEffect(() => {
     const had = s.newRack && before.current.rack !== s.rack ? new Set() : before.current.uids;
     before.current = { rack: s.rack, uids: new Set([...s.hand, ...s.played].map((c) => c.uid)) };
+    s.hand.forEach((c) => leftFrom.has(c.uid) && slots.current.has(c.uid) && carry(c.uid, slots.current.get(c.uid)!));
     s.hand.filter((c) => !had.has(c.uid) && slots.current.has(c.uid)).forEach((c, i) => deal(slots.current.get(c.uid)!, i));
   }, [s.hand, s.played, s.rack, s.newRack]);
 
@@ -79,7 +103,9 @@ export function HandDock() {
   if (s.phase === 'MENU') return null;
   if (s.mode === 'classic') return <ClassicDock />;
   const play = (uid: string) => {
+    const from = slots.current.get(uid)!.getBoundingClientRect();
     if (!s.play(uid)) return;
+    leftFrom.set(uid, from);
     setPicked(null);
     sfx.chalkBrush();
     engine?.cardPuff();
@@ -105,7 +131,7 @@ export function HandDock() {
           <div className="mb-2 text-[12px] text-fg-3 phone:sr-only">
             Chalk <span className="tabular-nums text-fg-2">{s.chalk}</span>
           </div>
-          <div className="flex flex-wrap gap-2 phone:flex-col phone:flex-nowrap phone:gap-0.5 phone:[zoom:0.72]" aria-label={`${s.chalk} chalk`}>
+          <div className="flex flex-wrap gap-2 phone:grid phone:grid-flow-col phone:grid-rows-3 phone:gap-0.5 phone:[zoom:0.66]" aria-label={`${s.chalk} chalk`}>
             {Array.from({ length: pips }, (_, i) => (
               <ChalkCube key={i} full={i < s.chalk} />
             ))}
@@ -115,30 +141,8 @@ export function HandDock() {
 
       {/* Centre: played cards and hand */}
       <div className="flex min-w-0 flex-1 flex-col items-center phone:order-3 phone:h-[calc(var(--app-h)-124px)] phone:flex-none phone:basis-full">
-        <div className="flex h-6 items-center gap-2 phone:absolute phone:bottom-2 phone:right-full phone:mr-2 phone:h-auto phone:flex-col phone:items-end phone:gap-1">
-          {s.played.length > 0 ? (
-            <>
-              <span className="text-[12px] text-fg-3 phone:hidden">On this shot</span>
-              {s.played.map((p) => (
-                <button
-                  key={p.uid}
-                  disabled={!aiming}
-                  onClick={() => {
-                    s.unplay(p.uid);
-                    sfx.click();
-                  }}
-                  className="flex h-6 items-center gap-1 whitespace-nowrap rounded border border-chalk/50 bg-raised px-2 text-[12px] font-medium transition-colors duration-150 hover:border-neg"
-                  title="Unplay: refunds Chalk and reverts its changes"
-                >
-                  {finishName(CARD_BY_ID[p.cardId].name, p.finish)}
-                  {p.choice ? ` (${p.choice === 'solid' ? 'solids' : 'stripes'})` : ''}
-                  <span className="text-fg-3">×</span>
-                </button>
-              ))}
-            </>
-          ) : (
-            <span className="text-[12px] text-fg-3 phone:hidden">{aiming ? `${TAP} a card to play or discard it${touch ? '. Drag on the table to aim, then pull the bar to shoot' : ', double-click to play. Then pull back to shoot'}` : ''}</span>
-          )}
+        <div className="flex h-6 items-center text-[12px] text-fg-3 phone:hidden">
+          {aiming && (s.hand.length ? `${TAP} a card to play or discard it, double-${TAP.toLowerCase()} to play. ${SHOOT}` : SHOOT)}
         </div>
         <div className="mt-2 flex w-full items-end justify-center phone:mt-0 phone:min-h-0 phone:flex-1 phone:flex-col phone:items-center" onMouseLeave={() => s.preview(null)}>
           {/* slots shrink when space is tight, so cards fan over each other instead of running off */}
@@ -168,7 +172,10 @@ export function HandDock() {
                   onFocus={() => s.preview(c.cardId)}
                   onBlur={() => s.preview(null)}
                   onClick={(e) => {
-                    if (e.detail === 2) return play(c.uid);
+                    // phones do not count taps, so time them here
+                    const twice = tapped.current.uid === c.uid && e.timeStamp - tapped.current.at < 450;
+                    tapped.current = { uid: c.uid, at: e.timeStamp };
+                    if (twice) return play(c.uid);
                     setPicked(c.uid);
                     sfx.click();
                   }}
@@ -197,7 +204,7 @@ export function HandDock() {
               </div>
             );
           })}
-          {s.hand.length === 0 && <div className="flex h-36 items-center text-[13px] text-fg-3">No cards in hand</div>}
+          {s.hand.length === 0 && <EmptyBook />}
         </div>
       </div>
 
@@ -208,10 +215,11 @@ export function HandDock() {
         <button
           disabled={!aiming || s.played.length === 0}
           onClick={() => {
+            for (const el of document.querySelectorAll<HTMLElement>('[data-played]')) leftFrom.set(el.dataset.played!, el.getBoundingClientRect());
             s.clear();
             sfx.click();
           }}
-          className="btn btn-secondary w-full phone:hidden"
+          className="plaque w-full phone:hidden!"
         >
           Take cards back
         </button>
@@ -220,11 +228,100 @@ export function HandDock() {
   );
 }
 
+/**
+ * The cards on this shot, in a pile sunk into the corner beside the table.
+ * Hovering or tapping fans them out, and then a click on one takes it back.
+ */
+export function PlayedCards() {
+  const s = useGameStore(useShallow((st) => ({ played: st.turn === 'you' ? st.played : NONE, aiming: st.phase === 'AIMING', unplay: st.unplayCard })));
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    for (const el of box.current?.querySelectorAll<HTMLElement>('[data-played]') ?? []) {
+      if (!leftFrom.has(el.dataset.played!)) continue;
+      carry(el.dataset.played!, el, open ? undefined : { x: -30, y: -52 });
+      // over the dock on the way, behind it at the end
+      box.current!.animate([{ zIndex: 50 }, { zIndex: 50 }], CARRY_MS * 0.75);
+    }
+  }, [s.played, open]);
+  useEffect(() => {
+    if (!s.played.length) setOpen(false);
+  }, [s.played]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener('pointerdown', away);
+    return () => window.removeEventListener('pointerdown', away);
+  }, [open]);
+  if (!s.played.length) return null;
+  return (
+    <div
+      ref={box}
+      className={`played ${open ? 'played-open' : ''}`}
+      role="group"
+      aria-label="Cards on this shot"
+      style={{ '--n': s.played.length } as CSSProperties}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setOpen(true)}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && setOpen(false)}
+      onFocus={(e) => e.target.matches(':focus-visible') && setOpen(true)}
+    >
+      {open && s.aiming && <p className="played-note tape">{TAP} a card to take it back</p>}
+      {s.played.map((p, i) => (
+        <button
+          key={p.uid}
+          data-played={p.uid}
+          disabled={!s.aiming}
+          aria-label={`Take back ${finishName(CARD_BY_ID[p.cardId].name, p.finish)}`}
+          style={{ '--k': s.played.length - 1 - i } as CSSProperties}
+          onClick={(e) => {
+            if (!open) return setOpen(true);
+            leftFrom.set(p.uid, e.currentTarget.getBoundingClientRect());
+            s.unplay(p.uid);
+            sfx.card(0.8);
+          }}
+        >
+          <CardView cardId={p.cardId} finish={p.finish} />
+          {p.choice && <span className="played-choice tape">{p.choice === 'solid' ? 'Solids' : 'Stripes'}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+const NONE: never[] = [];
+
 function Count({ label, value }: { label: string; value: number }) {
   return (
     <div>
       <div className="text-[12px] text-fg-3">{label}</div>
       <div className="font-display text-[28px] leading-none">{value}</div>
+    </div>
+  );
+}
+
+/** No cards left: they are matchbooks, so this one has every match torn out but the last, still smoking. */
+function EmptyBook() {
+  return (
+    <div className="empty-book rise-in" role="img" aria-label="No cards in hand">
+      <svg viewBox="0 0 128 144" className="absolute inset-0 h-full w-full" aria-hidden>
+        <rect width="128" height="144" rx="4" fill="#cfb27a" />
+        <path d="M0 50h128v3H0z" fill="#8a6a38" opacity="0.35" />
+        {/* torn stubs, then the burnt one */}
+        <path d="M10 116V97l4 3 5-6v22zM23 116V92l5 4 4-3v23zM36 116v-15l4-5 5 4v16zM49 116V94l4 5 5-3v20zM62 116V99l5-5 4 4v18zM75 116V95l4 2 5-4v23zM110 116V98l4-4 5 5v17z" fill="#efe0bf" stroke="#9c7c48" strokeWidth="0.8" />
+        <path d="M92 116V74q0-7 4-12l7 4q-3 4-2 9v41z" fill="#efe0bf" stroke="#9c7c48" strokeWidth="0.8" />
+        <path d="M92 84V74q0-7 4-12l7 4q-3 4-2 9v6l-4-2z" fill="#3b2a1c" />
+        <ellipse cx="101" cy="61" rx="5.5" ry="7" transform="rotate(32 101 61)" fill="#17110d" />
+        <circle cx="102" cy="59" r="2.2" fill="#ff7a2e" />
+        <path d="M0 112h128v28q0 4-4 4H4q-4 0-4-4z" fill="#7a1f1d" />
+        <path d="M0 127h128v9H0z" fill="#2b1512" />
+        <path d="M52 119.500h24" stroke="#d9dde0" strokeWidth="2.400" strokeLinecap="round" />
+      </svg>
+      <p className="inked empty-book-text" aria-hidden>
+        Fresh
+        <br />
+        out
+      </p>
+      <span className="smoke" aria-hidden />
+      <span className="smoke smoke-late" aria-hidden />
     </div>
   );
 }

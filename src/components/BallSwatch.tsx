@@ -34,11 +34,6 @@ export function BallSwatch({ ident, modifier = null, size = 22, cue = false }: {
         )}
         <rect x="0" y="0" width="24" height="24" fill={`url(#${clip}-s)`} />
       </g>
-      {!!ident?.plus && (
-        <text x="23.5" y="7.5" textAnchor="end" fontSize="8.5" fontWeight="700" fill="#fff" stroke="#111" strokeWidth="2.5" strokeLinejoin="round" paintOrder="stroke" fontFamily="Instrument Sans, sans-serif">
-          +{ident.plus}
-        </text>
-      )}
     </svg>
   );
 }

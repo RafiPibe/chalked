@@ -37,7 +37,7 @@ export function RelicRack({ inShop }: { inShop?: boolean }) {
             <button tabIndex={0} aria-label={`${name}: ${def.text}${finish ? ` ${FINISH_BY_ID[finish].relic}` : ''}`} style={box} className={`medallion cursor-default ${finish ? `finish-${finish}` : ''} ${flash === i ? 'medallion-lit' : ''}`}>
               <RelicIcon id={id} />
             </button>
-            <div className={`invisible absolute z-50 opacity-0 transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${inShop ? 'right-0 top-full pt-2' : 'left-full top-0 pl-2 phone:left-1/2 phone:top-full phone:-translate-x-1/2 phone:pl-0 phone:pt-2'}`}>
+            <div className={`invisible absolute z-50 opacity-0 transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${inShop ? 'right-0 top-full pt-2 phone:bottom-full phone:top-auto phone:pb-2 phone:pt-0' : 'left-full top-0 pl-2 phone:left-1/2 phone:top-full phone:-translate-x-1/2 phone:pl-0 phone:pt-2'}`}>
               <div className={`relic-tag ${inShop ? 'relic-tag-below' : ''}`}>
                 <div className="relic-tag-text">
                   <div className="font-display text-[26px] leading-none">{def.name}</div>

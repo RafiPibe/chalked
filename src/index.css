@@ -19,7 +19,6 @@
   --color-fg-3: #8a847a;
 
   --color-chalk: #4b8ec2;
-  --color-chalk-hover: #5c9bcc;
   --color-ink: #0b0d14;
   --color-amber: #e6a23c;
   --color-neg: #e5484d;
@@ -76,15 +75,14 @@ button:disabled {
     justify-content: center;
     gap: 8px;
     height: 36px;
-    padding: 0 16px;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 500;
+    padding: 1px 16px 0;
+    border-radius: 4px;
+    font-family: var(--font-display);
+    font-size: 19px;
+    line-height: 1;
     white-space: nowrap;
     transition:
-      background-color 150ms var(--ease-out),
-      border-color 150ms var(--ease-out),
-      color 150ms var(--ease-out),
+      filter 150ms,
       transform 120ms var(--ease-out);
   }
   .btn:active:not(:disabled) {
@@ -94,31 +92,33 @@ button:disabled {
     opacity: 0.4;
   }
   .btn-primary {
-    background: var(--color-chalk);
-    color: var(--color-ink);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2);
-  }
-  .btn-primary:hover:not(:disabled) {
-    background: var(--color-chalk-hover);
+    background: linear-gradient(#b52a24, #8d1b17);
+    color: #fff3dc;
+    box-shadow:
+      inset 0 1px 0 rgb(255 220 190 / 0.35),
+      inset 0 -2px 0 rgb(0 0 0 / 0.25),
+      0 2px 6px rgb(0 0 0 / 0.5);
   }
   .btn-secondary {
-    background: var(--color-raised);
-    color: var(--color-fg);
-    border: 1px solid var(--color-line);
+    background: repeating-linear-gradient(1deg, rgb(0 0 0 / 0.13) 0 1px, transparent 1px 5px), linear-gradient(#74482a, #4d2c17);
+    color: #f6e3bf;
+    box-shadow:
+      inset 0 1px 0 rgb(255 220 170 / 0.3),
+      inset 0 -2px 0 rgb(0 0 0 / 0.3),
+      0 2px 6px rgb(0 0 0 / 0.5);
   }
-  .btn-secondary:hover:not(:disabled) {
-    background: #2e2b28;
-    border-color: rgb(239 233 222 / 0.14);
+  .btn:hover:not(:disabled) {
+    filter: brightness(1.15);
   }
   .btn-sm {
     height: 32px;
-    padding: 0 12px;
-    font-size: 13px;
+    padding: 1px 12px 0;
+    font-size: 17px;
   }
   .btn-lg {
     height: 48px;
-    padding: 0 24px;
-    font-size: 16px;
+    padding: 2px 26px 0;
+    font-size: 24px;
   }
 }
 
@@ -178,6 +178,130 @@ button:disabled {
     inset 0 0 0 3px #3e0e10,
     inset 0 0 0 5px #b8862f,
     0 10px 30px rgb(0 0 0 / 0.45);
+}
+/* Lit arrow, bulbs along its edge like the sign above. */
+.arrow-sign {
+  position: relative;
+  flex-shrink: 0;
+  height: 64px;
+  padding-top: 3px;
+  font-family: var(--font-display);
+  font-size: 27px;
+  line-height: 1;
+  white-space: nowrap;
+  color: #fff3dc;
+  text-shadow: 0 0 10px rgb(255 190 90 / 0.55);
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.5));
+  transition: transform 150ms var(--ease-out);
+}
+.arrow-sign:hover {
+  transform: scale(1.04);
+}
+.arrow-sign:active {
+  transform: scale(0.97);
+}
+.arrow-sign .bulb {
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+}
+/* Raffle ticket with the price on its stub. */
+.reroll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 2px 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: 1;
+  color: #2a1608;
+  background:
+    radial-gradient(circle, rgb(90 50 10 / 0.13) 0.6px, transparent 1px) 0 0 / 4px 4px,
+    #ecd9b0;
+  -webkit-mask: radial-gradient(circle at 0 50%, transparent 5px, #000 5.5px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 5px, #000 5.5px) 100% 0 / 51% 100% no-repeat;
+  mask: radial-gradient(circle at 0 50%, transparent 5px, #000 5.5px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 5px, #000 5.5px) 100% 0 / 51% 100% no-repeat;
+  transition: translate 120ms var(--ease-out);
+}
+.reroll:hover:not(:disabled) {
+  translate: 0 -2px;
+}
+.reroll:disabled {
+  filter: grayscale(0.7) brightness(0.7);
+}
+.reroll svg {
+  margin-top: -2px;
+}
+.reroll-price {
+  display: flex;
+  align-items: center;
+  height: calc(100% + 2px);
+  margin-top: -2px;
+  padding: 2px 15px 0 11px;
+  font-size: 22px;
+  color: #fff3dc;
+  background: #a3211c;
+  border-left: 2px dashed #ecd9b0;
+}
+.dice-thrown > g {
+  animation: throw 620ms var(--ease-out);
+}
+.dice-thrown > g + g {
+  animation-duration: 760ms;
+}
+@keyframes throw {
+  from {
+    transform: translate(-14px, -22px) rotate(-420deg);
+  }
+}
+/* Tidy up: the triangle stands behind its sign. */
+.tidy {
+  position: relative;
+}
+.tidy .plaque {
+  position: relative;
+  height: 50px;
+  padding: 2px 28px 0;
+  font-size: 25px;
+}
+.tidy .plaque:disabled {
+  filter: none;
+  color: #cdb48a;
+}
+.tidy-rack {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  width: 104px;
+  margin-left: -52px;
+  rotate: -5deg;
+  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.5));
+}
+.tidy-out .tidy-rack {
+  animation: rack-trip 2.35s; /* TIDY in engine.ts, and back */
+}
+.tidy-out .tidy-rack g {
+  animation: rack-fill 2.35s;
+}
+@keyframes rack-fill {
+  from,
+  80% {
+    opacity: 0;
+  }
+  81% {
+    opacity: 1;
+  }
+}
+@keyframes rack-trip {
+  8% {
+    transform: translateY(-70px) scale(1.15);
+    opacity: 1;
+  }
+  13%,
+  84% {
+    transform: translateY(-86px) scale(1.2);
+    opacity: 0;
+  }
 }
 .bulb {
   position: absolute;
@@ -434,8 +558,11 @@ button:disabled {
     0 2px 6px rgb(0 0 0 / 0.5);
   transition: filter 150ms, transform 120ms var(--ease-out);
 }
-.plaque:hover {
+.plaque:hover:not(:disabled) {
   filter: brightness(1.18);
+}
+.plaque:disabled {
+  filter: grayscale(0.5) brightness(0.6);
 }
 .plaque:active {
   transform: translateY(1px);
@@ -797,6 +924,101 @@ button:disabled {
   outline: 2px solid var(--color-chalk);
   outline-offset: 2px;
 }
+.empty-book {
+  position: relative;
+  width: 128px;
+  height: 144px;
+  rotate: -4deg;
+  border-radius: 4px;
+  box-shadow: 0 8px 16px rgb(0 0 0 / 0.5);
+  color: #2a1a0e;
+}
+.empty-book-text {
+  position: absolute;
+  left: 11px;
+  top: 10px;
+  font-family: var(--font-display);
+  font-size: 37px;
+  line-height: 34px;
+}
+.smoke {
+  position: absolute;
+  left: 97px;
+  top: 40px;
+  width: 11px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(74 58 40 / 0.75), transparent);
+  animation: smoke 3.2s ease-out infinite backwards;
+}
+.smoke-late {
+  animation-delay: 1.6s;
+}
+@keyframes smoke {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.5);
+  }
+  20% {
+    opacity: 0.8;
+  }
+  to {
+    opacity: 0;
+    transform: translate(-7px, -36px) scale(2.1);
+  }
+}
+/* Cards on this shot: a pile sunk into the corner beside the table, each card behind lower and further out. `--k` counts from the front.
+   Open, they fan out along the bottom. */
+.played {
+  --step: 108px;
+  position: absolute;
+  right: 0;
+  bottom: 208px; /* the dock */
+  z-index: 9;
+  width: calc((var(--n) - 1) * var(--step) + 150px);
+  height: 176px;
+  pointer-events: none;
+}
+.played button {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: calc(20 - var(--k));
+  pointer-events: auto;
+  translate: calc(26px - var(--k) * 46px) calc(44px + var(--k) * 24px);
+  rotate: -10deg;
+  transition:
+    translate 300ms var(--ease-out),
+    rotate 300ms var(--ease-out);
+}
+.played-open {
+  z-index: 11; /* in front of the dock */
+  pointer-events: auto;
+}
+.played-open button {
+  translate: calc(-14px - var(--k) * var(--step)) calc(-10px + var(--k) * var(--k) * 2.5px);
+  rotate: calc(var(--k) * -3.5deg);
+}
+.played-open button:hover:not(:disabled) {
+  z-index: 21;
+  translate: calc(-14px - var(--k) * var(--step)) calc(-18px + var(--k) * var(--k) * 2.5px);
+}
+.played .played-note {
+  left: auto;
+  right: 14px;
+  top: auto;
+  bottom: 168px;
+  translate: none;
+  padding: 3px 16px 1px;
+  font-size: 17px;
+  line-height: 20px;
+}
+.played .played-choice {
+  top: 40%;
+  padding: 3px 12px 1px;
+  font-size: 17px;
+  line-height: 18px;
+}
 .striker {
   position: absolute;
   inset: auto 0 0;
@@ -994,7 +1216,8 @@ button:disabled {
     0 20px 56px rgb(0 0 0 / 0.55);
 }
 .chalked {
-  filter: url(#chalk-grain);
+  -webkit-mask: url('./assets/chalk.webp') 0 0 / 200px;
+  mask: url('./assets/chalk.webp') 0 0 / 200px;
 }
 @keyframes pop-in {
   from {
@@ -1022,12 +1245,9 @@ button:disabled {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background:
-    linear-gradient(90deg, transparent calc(50% - 7px), rgb(70 40 12 / 0.16) 50%, rgb(255 240 210 / 0.22) calc(50% + 1px), transparent calc(50% + 9px)),
-    linear-gradient(transparent calc(52% - 7px), rgb(70 40 12 / 0.16) 52%, rgb(255 240 210 / 0.22) calc(52% + 1px), transparent calc(52% + 9px)),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.02 .6' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .17 0 0 0 0 .05 0 0 0 .9 -.34'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23f)' opacity='.55'/%3E%3C/svg%3E"),
-    radial-gradient(ellipse at 50% 45%, #d9b683, #c39a63 75%, #a97e49);
-  filter: url(#torn-edge) drop-shadow(0 18px 28px rgb(0 0 0 / 0.6));
+  /* the sheet with its torn edge and shadow, 60px of it outside the box. An image: phones cannot draw the noise in time */
+  border: 0 solid;
+  border-image: url('./assets/paper.webp') 0 fill / 0 / 60px;
 }
 @keyframes paper-slap {
   0% {
@@ -1053,7 +1273,8 @@ button:disabled {
   }
 }
 .inked {
-  filter: url(#ink-wear);
+  -webkit-mask: url('./assets/ink.webp') 0 0 / 200px;
+  mask: url('./assets/ink.webp') 0 0 / 200px;
 }
 .paper-item {
   display: block;
@@ -1164,6 +1385,13 @@ button:disabled {
   .coaster,
   .matchbook-text {
     transition: none;
+  }
+  .smoke {
+    display: none;
+  }
+  .tidy-out .tidy-rack,
+  .dice-thrown g {
+    animation-duration: 1ms;
   }
   .bulb {
     animation: none;
@@ -1464,23 +1692,23 @@ button:disabled {
   --hole-x: 124px;
   --hole-y: 14px;
 }
-[data-phone] aside .relic-tag::after {
+[data-phone] .relic-tag::after {
   display: none;
 }
 [data-phone] aside .relic-tag-text {
   padding: 26px 14px 10px;
 }
 [data-phone] .shop-floor {
-  zoom: var(--fit-w);
+  zoom: var(--fit-shop);
+  min-height: calc(var(--app-h) / var(--fit-shop));
 }
 [data-phone] .awning {
-  margin-top: -18px;
+  display: none; /* no room to spare */
 }
-[data-phone] .shop-floor :is(.tag, .plaque, .btn:not(.btn-lg)) {
-  height: 46px;
-  font-size: 18px;
+[data-phone] .shop-floor .next-slate {
+  padding: 6px 10px;
 }
-[data-phone] .tape:not(.card-original *, .bill *, .tape-cost, .tape-price) {
+[data-phone] .tape:not(.card-original *, .bill *, .played *, .tape-cost, .tape-price) {
   top: 4px;
   padding: 4px 14px 2px;
   font-size: 15px;
@@ -1495,6 +1723,39 @@ button:disabled {
 }
 [data-phone] .hand-slot .matchbook {
   zoom: 0.72;
+}
+[data-phone] .empty-book {
+  margin-top: 6px;
+  zoom: 0.69;
+}
+[data-phone] .played {
+  --step: 80px;
+  right: 108px;
+  bottom: 0;
+  width: calc((var(--n) - 1) * var(--step) + 104px);
+  height: 124px;
+}
+[data-phone] .played .matchbook {
+  zoom: 0.72;
+}
+[data-phone] .played:not(.played-open) button {
+  translate: calc(20px - var(--k) * 34px) calc(38px + var(--k) * 17px);
+}
+[data-phone] .played-open button {
+  translate: calc(-8px - var(--k) * var(--step)) calc(-8px + var(--k) * var(--k) * 2px);
+}
+[data-phone] .played .played-note {
+  right: 8px;
+  bottom: 118px;
+}
+/* small on the screen, so a finger may land beside them */
+[data-phone] .shop-floor .plaque {
+  position: relative;
+}
+[data-phone] .shop-floor :is(.tag, .plaque)::after {
+  content: '';
+  position: absolute;
+  inset: -9px -5px;
 }
 [data-phone] .hand-slot.picked {
   z-index: 20;
