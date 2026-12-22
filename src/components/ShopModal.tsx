@@ -64,20 +64,24 @@ function ShopSheet() {
       inert={peek}
       className={`sheet-in absolute inset-x-0 bottom-0 top-10 z-30 overflow-auto rounded-t-2xl border-t border-line bg-page shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
     >
-      <div className="mx-auto flex min-h-full max-w-[1200px] flex-col gap-6 px-8 py-6">
+      <div className="awning" aria-hidden />
+      <div className="mx-auto flex min-h-full max-w-[1200px] flex-col gap-6 px-8 pb-6 pt-2">
         <div className="flex items-end justify-between gap-6">
-          <div>
-            <h2 className="font-display text-5xl leading-none">Pro shop</h2>
-            <p className="mt-2 text-[13px] text-fg-2">
-              Next up: {nextVenue ? venueName(s.venueIndex + 1) : venueName(s.venueIndex)}, rack {nextVenue ? 1 : s.rackIndex + 2}
-              {s.payout && (
-                <span className="text-fg-3">
-                  {' '}
-                  · Rack paid <span className="tabular-nums text-fg">${s.payout.total}</span>: ${s.payout.base} base + ${s.payout.shots} for {s.payout.shotsLeft} shots left
-                  {s.payout.eightBonus ? `, +$${s.payout.eightBonus} for the 8-ball` : ''}
-                </span>
-              )}
-            </p>
+          <div className="flex items-center gap-6">
+            <Marquee>Pro shop</Marquee>
+            <div>
+              <p className="font-display text-[28px] leading-none text-amber">Step right up</p>
+              <p className="mt-2 max-w-md text-[13px] text-fg-2">
+                Next up: {nextVenue ? venueName(s.venueIndex + 1) : venueName(s.venueIndex)}, rack {nextVenue ? 1 : s.rackIndex + 2}
+                {s.payout && (
+                  <span className="text-fg-3">
+                    {' '}
+                    · Rack paid <span className="tabular-nums text-fg">${s.payout.total}</span>: ${s.payout.base} base + ${s.payout.shots} for {s.payout.shotsLeft} shots left
+                    {s.payout.eightBonus ? `, +$${s.payout.eightBonus} for the 8-ball` : ''}
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             <div className="mr-2 text-right">
@@ -114,7 +118,7 @@ function ShopSheet() {
               </div>
             </Section>
 
-            <Section title={`Relics · ${s.relics.length} of ${MAX_RELICS} slots`} note={s.relics.length >= MAX_RELICS ? 'Slots full, sell one from the top bar' : undefined}>
+            <Section title={`Relics · ${s.relics.length} of ${MAX_RELICS} slots`} note={s.relics.length >= MAX_RELICS ? 'Slots full, sell one from the top bar or the rack inspector' : undefined}>
               <div className="flex gap-4">
                 {shop.relics.length === 0 && <p className="text-[13px] text-fg-3">You own every relic</p>}
                 {shop.relics.map((o, i) => {
@@ -205,6 +209,25 @@ function ShopSheet() {
       </button>
     )}
     </>
+  );
+}
+
+/** Carnival sign: bulbs chase around the border (all steady under reduced motion). */
+function Marquee({ children }: { children: React.ReactNode }) {
+  const across = 11;
+  const down = 4;
+  const bulbs: { x: number; y: number }[] = [];
+  for (let i = 0; i < across; i++) bulbs.push({ x: (i / (across - 1)) * 100, y: 0 });
+  for (let i = 1; i < down; i++) bulbs.push({ x: 100, y: (i / down) * 100 });
+  for (let i = across - 1; i >= 0; i--) bulbs.push({ x: (i / (across - 1)) * 100, y: 100 });
+  for (let i = down - 1; i >= 1; i--) bulbs.push({ x: 0, y: (i / down) * 100 });
+  return (
+    <div className="marquee relative shrink-0 rounded-xl px-10 py-5">
+      {bulbs.map((b, i) => (
+        <span key={i} className="bulb" style={{ left: `${b.x}%`, top: `${b.y}%`, animationDelay: `${-(i % 3) * 0.3}s` }} />
+      ))}
+      <h2 className="relative font-display text-[56px] leading-none text-[#fff3dc] [text-shadow:0_0_12px_rgb(255_190_90/0.55)]">{children}</h2>
+    </div>
   );
 }
 

@@ -330,3 +330,17 @@ describe('break shot', () => {
     expect(st().shotsLeft).toBe(6);
   });
 });
+
+describe('relic selling', () => {
+  it('sells for half price between shots, not mid-shot', () => {
+    const st = () => useGameStore.getState();
+    st().newRun();
+    useGameStore.setState({ relics: ['bankers_glove', 'velvet_cue'], chips: 10 });
+    st().sellRelic(0); // AIMING: Banker's Glove costs $9, sells for $4
+    expect(st().relics).toEqual(['velvet_cue']);
+    expect(st().chips).toBe(14);
+    useGameStore.setState({ phase: 'SIMULATING' });
+    st().sellRelic(0);
+    expect(st().relics).toEqual(['velvet_cue']);
+  });
+});

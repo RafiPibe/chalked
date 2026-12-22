@@ -348,6 +348,10 @@ const safeStorage: StateStorage = {
   },
 };
 
+/** Relics sell back for half their shop price, between shots or in the shop. */
+export const relicSellPrice = (id: string) => Math.floor((RELIC_BY_ID[id]?.price ?? 0) / 2);
+export const canSellRelic = (s: Pick<Data, 'phase'>) => s.phase === 'SHOP' || s.phase === 'AIMING';
+
 export const globalRack = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => s.venueIndex * RACKS_PER_VENUE + s.rackIndex + 1;
 export const venueName = (i: number) => VENUES[i] ?? VENUES[0];
 
@@ -743,10 +747,10 @@ export const useGameStore = create<GameStore>()(
 
         sellRelic(slot) {
           const s = get();
-          if (s.phase !== 'SHOP') return;
+          if (!canSellRelic(s)) return;
           const id = s.relics[slot];
           if (!id) return;
-          set({ chips: s.chips + Math.floor((RELIC_BY_ID[id]?.price ?? 0) / 2), relics: s.relics.filter((_, i) => i !== slot) });
+          set({ chips: s.chips + relicSellPrice(id), relics: s.relics.filter((_, i) => i !== slot) });
         },
 
         setTableIds(ids) {

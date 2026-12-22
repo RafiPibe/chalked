@@ -5,7 +5,7 @@ import { MAX_RELICS } from '../game/config';
 import { BOSS_BY_ID, RELIC_BY_ID } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
-import { bridgeActive, globalRack, useGameStore, venueName } from '../store/gameStore';
+import { bridgeActive, canSellRelic, globalRack, relicSellPrice, useGameStore, venueName } from '../store/gameStore';
 
 type Pending = { kind: 'sell'; slot: number } | { kind: 'quit' } | null;
 
@@ -26,6 +26,7 @@ export function TopHud() {
       streak: st.rackRunStreak,
       bridge: bridgeActive(st),
       sell: st.sellRelic,
+      selling: canSellRelic(st),
       toggleMute: st.toggleMute,
       quit: st.quitToMenu,
     })),
@@ -38,7 +39,7 @@ export function TopHud() {
 
   const pct = Math.min(1, s.score / s.target);
   const boss = s.boss ? BOSS_BY_ID[s.boss] : null;
-  const selling = s.phase === 'SHOP';
+  const selling = s.selling;
 
   return (
     <header className="relative z-40 flex h-16 shrink-0 items-center gap-6 border-b border-line bg-base px-6">
@@ -49,11 +50,10 @@ export function TopHud() {
           const def = id ? RELIC_BY_ID[id] : null;
           const lit = s.flash === i;
           return (
-            <div key={i} className="relative">
+            <div key={i} className="group relative">
               <button
                 disabled={!def || !selling}
                 onClick={() => def && setPending({ kind: 'sell', slot: i })}
-                title={def ? `${def.name}: ${def.text}` : 'Empty relic slot'}
                 aria-label={def ? def.name : 'Empty relic slot'}
                 className={`flex h-10 w-10 items-center justify-center rounded-lg border font-display text-lg leading-none transition-colors duration-150 disabled:cursor-default ${
                   def ? (lit ? 'border-chalk bg-raised text-chalk' : 'border-line bg-card text-fg-2') : 'border-dashed border-line text-fg-3'
@@ -61,13 +61,20 @@ export function TopHud() {
               >
                 {def?.glyph}
               </button>
+              {def && pending?.kind !== 'sell' && (
+                <div className="pointer-events-none absolute left-0 top-12 z-50 w-60 rounded-xl border border-line bg-card p-3 opacity-0 shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-opacity duration-150 group-hover:opacity-100">
+                  <div className="text-[14px] font-medium">{def.name}</div>
+                  <p className="mt-1 text-[13px] leading-5 text-fg-2">{def.text}</p>
+                  {selling && <p className="mt-2 text-[12px] text-fg-3">Click to sell for ${relicSellPrice(def.id)}</p>}
+                </div>
+              )}
               {pending?.kind === 'sell' && pending.slot === i && def && (
                 <Confirm
-                  text={`Sell ${def.name} for $${Math.floor(def.price / 2)}`}
+                  text={`Sell ${def.name} for $${relicSellPrice(def.id)}`}
                   action="Sell"
                   onYes={() => {
                     s.sell(i);
-                    sfx.click();
+                    sfx.kaching();
                     setPending(null);
                   }}
                   onNo={() => setPending(null)}
