@@ -1,7 +1,7 @@
 import { useGameStore, effectiveOf, bridgeActive, canTarget } from '../store/gameStore';
 import { sfx, unlockAudio } from './audio';
 import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
-import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg } from './physics';
+import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { nextTargetNumbers } from './scoring';
 import type { LineItem, Phase } from './types';
@@ -90,6 +90,7 @@ export class GameEngine {
   private strike = 0; // cue-stick follow-through animation
   private strikeDir = { x: 1, y: 0 };
   private seq: ScoringSeq | null = null;
+  private tidy: { t: number; moves: { ball: SimBall; x0: number; y0: number; x1: number; y1: number }[] } | null = null;
   private appearance = new Map<number, string>();
   private demoWait = 0;
   private demoShots = 0;
@@ -191,6 +192,7 @@ export class GameEngine {
 
   loadTable(kind: 'rack' | 'respawn') {
     const s = store();
+    this.tidy = null;
     const balls = s.runBalls.filter((b) => !b.shatteredInVenue);
     const layout = layoutRack(balls.map((b) => ({ id: b.id, suit: b.suit })));
     const oldCue = this.world.cue();
@@ -211,6 +213,33 @@ export class GameEngine {
       for (const o of objs) this.dust(o.x, o.y, 3, 'rgba(200,225,245,0.5)');
     }
     this.saveTable();
+  }
+
+  /** Rack the balls back up while shopping: they glide into the triangle, potted ones coming out of the pockets. */
+  tidyTable() {
+    const was = new Map(this.world.balls.filter((b) => b.onTable).map((b) => [b.id, { x: b.x, y: b.y }]));
+    this.loadTable('rack');
+    sfx.pocket();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const moves = this.world.balls.map((ball) => {
+      const from = was.get(ball.id) ?? POCKETS[ball.id % POCKETS.length];
+      return { ball, x0: from.x, y0: from.y, x1: ball.x, y1: ball.y };
+    });
+    this.tidy = { t: 0, moves };
+    this.stepTidy(0);
+  }
+
+  private stepTidy(dt: number) {
+    const q = this.tidy!;
+    q.t = Math.min(1, q.t + dt / 0.7);
+    const k = 1 - (1 - q.t) ** 3;
+    for (const m of q.moves) {
+      m.ball.x = m.x0 + (m.x1 - m.x0) * k;
+      m.ball.y = m.y0 + (m.y1 - m.y0) * k;
+    }
+    if (q.t < 1) return;
+    this.tidy = null;
+    sfx.clack(300);
   }
 
   private demoRack() {
@@ -312,6 +341,7 @@ export class GameEngine {
     }
     if (phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') this.updateDemo(dt);
     if (this.seq) this.updateScoring(dt);
+    if (this.tidy) this.stepTidy(dt);
 
     this.strike = Math.max(0, this.strike - dt * 3);
     this.shake *= 0.86;

@@ -1,4 +1,4 @@
-/** Procedural Web Audio SFX. Every sound is synthesised except two samples in public/sounds. */
+/** Procedural Web Audio SFX. Every sound is synthesised except the samples in public/sounds. */
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -6,6 +6,8 @@ let noiseBuf: AudioBuffer | null = null;
 const samples: Record<string, AudioBuffer> = {};
 let muted = false;
 let lastClack = 0;
+let wantMusic = false;
+let music: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
 export function setMuted(m: boolean) {
   muted = m;
@@ -28,14 +30,43 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom'])
+    for (const name of ['ka-ching', 'aww', 'boom', 'shop'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
-        .then((buf) => (samples[name] = buf))
+        .then((buf) => {
+          samples[name] = buf;
+          if (name === 'shop') shopMusic(wantMusic); // the shop may already be open, e.g. after a reload
+        })
         .catch(() => {}); // a missing sample only silences that one sound
   }
   if (ctx.state === 'suspended') void ctx.resume();
+}
+
+/** Fade the looping shop tune in or out. Mute only silences it, so it is still going when unmuted. */
+export function shopMusic(on: boolean) {
+  wantMusic = on;
+  if (!ctx || !master) return;
+  const t = ctx.currentTime;
+  if (on && !music && samples.shop) {
+    const src = ctx.createBufferSource();
+    src.buffer = samples.shop;
+    // the 88s tune is followed by its own first second, so looping inside it skips the silence MP3 adds at the ends
+    src.loop = true;
+    src.loopStart = 0.4;
+    src.loopEnd = 88.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.25, t + 0.8);
+    src.connect(gain).connect(master);
+    src.start();
+    music = { src, gain };
+  } else if (!on && music) {
+    music.gain.gain.cancelScheduledValues(t);
+    music.gain.gain.setTargetAtTime(0, t, 0.2);
+    music.src.stop(t + 1.2);
+    music = null;
+  }
 }
 
 function ready(): AudioContext | null {

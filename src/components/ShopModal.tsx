@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { sfx } from '../game/audio';
+import { sfx, shopMusic } from '../game/audio';
 import { MAX_RELICS, PRICES } from '../game/config';
 import { BOSS_BY_ID, CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
+import { engine } from '../game/engine';
 import { ident, identLabel, shiftSkipEight, suitFlip } from '../game/transforms';
 import type { Ident, RunBall } from '../game/types';
 import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
@@ -38,9 +39,14 @@ function ShopSheet() {
     })),
   );
   const [peek, setPeek] = useState(false);
+  const [tidied, setTidied] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
   const [spent, setSpent] = useState({ amount: 0, id: 0 });
   const [line, setLine] = useState('Step right up');
+  useEffect(() => {
+    shopMusic(true);
+    return () => shopMusic(false);
+  }, []);
   if (!s.shop) return null;
   const shop = s.shop;
   const rerollCost = PRICES.reroll + shop.rerolls;
@@ -156,9 +162,23 @@ function ShopSheet() {
         </div>
       </div>
       {peek && (
-        <button onClick={() => setPeek(false)} className="btn btn-primary btn-lg rise-in absolute bottom-6 left-1/2 z-30 -translate-x-1/2">
-          Back to shop
-        </button>
+        <div className="absolute inset-x-0 bottom-6 z-30 flex justify-center">
+          <div className="rise-in flex gap-3">
+            <button
+              disabled={tidied}
+              onClick={() => {
+                engine?.tidyTable();
+                setTidied(true);
+              }}
+              className="btn btn-secondary btn-lg disabled:opacity-100 disabled:text-fg-3"
+            >
+              {tidied ? 'Table is racked' : 'Tidy up table'}
+            </button>
+            <button onClick={() => setPeek(false)} className="btn btn-primary btn-lg">
+              Back to shop
+            </button>
+          </div>
+        </div>
       )}
     </>
   );

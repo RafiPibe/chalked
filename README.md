@@ -40,3 +40,5 @@ Deploys to Vercel as a static Vite site with no extra config (build `npm run bui
 ## Credits
 
 Relic icons are from [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): crossed chains and poker hand by Lorc; chameleon by DarkZaitzev; the rest by Delapouite. The cue is from [UIX Icons](https://github.com/mdrakibshekh/uix-icons) (MIT). Icons were recoloured.
+
+Shop music is "Buy something!" by CleytonKauffman, from [OpenGameArt](https://opengameart.org/content/shop-theme) (CC0).
