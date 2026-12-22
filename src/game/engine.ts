@@ -50,6 +50,11 @@ interface ScoringSeq {
 const TABLE_KEY = 'chalked.table';
 const MAX_PULL = 42; // cm of drag for full power
 const DEADZONE = 0.05;
+// boss rack opening, in seconds
+const SLAM_AT = 0.95; // camera is on the pocket, bumper lands
+const ZOOM = 2.6;
+const NEXT_AT = 1.6; // on to the next pocket
+const LAUGH_FOR = 4.3;
 
 const store = () => useGameStore.getState();
 
@@ -92,6 +97,8 @@ export class GameEngine {
   private strikeDir = { x: 1, y: 0 };
   private seq: ScoringSeq | null = null;
   private tidy: { t: number; moves: { ball: SimBall; x0: number; y0: number; x1: number; y1: number }[] } | null = null;
+  private intro: { pockets: number[]; i: number; t: number } | null = null;
+  private cam = { x: TABLE_W / 2, y: TABLE_H / 2, zoom: 1 };
   private appearance = new Map<number, string>();
   private demoWait = 0;
   private demoShots = 0;
@@ -168,10 +175,11 @@ export class GameEngine {
     const fullH = TABLE_H + RAIL * 2;
     const scale = Math.min((w - 16) / fullW, (h - 16) / fullH);
     this.view = { scale, w, h, ox: (w - TABLE_W * scale) / 2, oy: (h - TABLE_H * scale) / 2 };
-    this.staticLayer.width = this.canvas.width;
-    this.staticLayer.height = this.canvas.height;
+    const res = Math.max(ZOOM, this.dpr); // sharp enough for the boss close-ups
+    this.staticLayer.width = Math.round(w * res);
+    this.staticLayer.height = Math.round(h * res);
     const sctx = this.staticLayer.getContext('2d')!;
-    sctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    sctx.setTransform(res, 0, 0, res, 0, 0);
     paintStaticTable(sctx, this.view);
   }
 
@@ -314,6 +322,52 @@ export class GameEngine {
     if (phase === 'MENU') this.demoRack();
     if (prev === 'MENU' && phase === 'AIMING' && !store().hasRun) this.demoRack();
     if (phase === 'AIMING') this.aim.dragging = false;
+    if (prev === 'SHOP' && phase === 'AIMING' && store().activeBoss) {
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.intro = { pockets: still ? [] : store().sealedPockets, i: 0, t: 0 };
+      store().setIntro('block');
+    } else if (phase !== 'AIMING') this.endIntro();
+  }
+
+  endIntro() {
+    if (!this.intro) return;
+    this.intro = null;
+    store().setIntro(null);
+  }
+
+  /** Zoom to each sealed pocket and slam its bumper in, pull back, then hold while the skull laughs. */
+  private stepIntro(dt: number) {
+    const q = this.intro!;
+    const before = q.t;
+    q.t += dt;
+    if (q.i < q.pockets.length) {
+      const p = POCKETS[q.pockets[q.i]];
+      if (before < SLAM_AT && q.t >= SLAM_AT) {
+        this.sparks(p.x, p.y, 30, '#f3d48a');
+        this.dust(p.x, p.y, 14, 'rgba(210,190,150,0.6)');
+        this.shake = 10;
+        shakeScreen(9);
+        sfx.slam();
+      }
+      if (q.t >= NEXT_AT) {
+        q.i++;
+        q.t = 0;
+      }
+    } else if (store().intro === 'block') {
+      if (q.t < 0.45) return;
+      store().setIntro('laugh');
+      q.t = 0;
+    } else if (q.t >= LAUGH_FOR) this.endIntro();
+  }
+
+  private stepCamera(dt: number) {
+    const q = this.intro;
+    const p = q && q.i < q.pockets.length ? POCKETS[q.pockets[q.i]] : null;
+    const k = 1 - Math.exp(-dt * 5.5);
+    this.cam.x += ((p?.x ?? TABLE_W / 2) - this.cam.x) * k;
+    this.cam.y += ((p?.y ?? TABLE_H / 2) - this.cam.y) * k;
+    this.cam.zoom += ((p ? ZOOM : 1) - this.cam.zoom) * k;
+    if (!p && this.cam.zoom < 1.001) this.cam = { x: TABLE_W / 2, y: TABLE_H / 2, zoom: 1 };
   }
 
   // ── Loop ──────────────────────────────────────────────────────────
@@ -343,6 +397,8 @@ export class GameEngine {
     if (phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') this.updateDemo(dt);
     if (this.seq) this.updateScoring(dt);
     if (this.tidy) this.stepTidy(dt);
+    if (this.intro) this.stepIntro(dt);
+    this.stepCamera(dt);
 
     this.strike = Math.max(0, this.strike - dt * 3);
     this.shake *= 0.86;
@@ -615,7 +671,7 @@ export class GameEngine {
   // ── Input ─────────────────────────────────────────────────────────
   private canAim() {
     const s = store();
-    return s.phase === 'AIMING' && !s.targeting && !s.ballInHand && !this.seq;
+    return s.phase === 'AIMING' && !s.targeting && !s.ballInHand && !this.seq && !this.intro;
   }
 
   private onDown = (e: PointerEvent) => {
@@ -699,6 +755,7 @@ export class GameEngine {
 
   private cancel() {
     const s = store();
+    this.endIntro();
     if (this.aim.dragging) {
       this.aim.dragging = false;
       this.aim.power = 0;
@@ -752,15 +809,35 @@ export class GameEngine {
     ctx.clearRect(0, 0, v.w, v.h);
     ctx.save();
     if (this.shake > 0 && store().screenShake) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
-    ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
     const X = (x: number) => v.ox + x * S;
     const Y = (y: number) => v.oy + y * S;
+    if (this.cam.zoom > 1) {
+      const z = this.cam.zoom;
+      // stop at the canvas edge, so corner pockets don't show empty space beside the table
+      const clamp = (c: number, size: number) => Math.max(size / 2 / z, Math.min(size - size / 2 / z, c));
+      ctx.translate(v.w / 2, v.h / 2);
+      ctx.scale(z, z);
+      ctx.translate(-clamp(X(this.cam.x), v.w), -clamp(Y(this.cam.y), v.h));
+    }
+    ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
     const r = BALL_R * S;
 
     // sealed pockets
-    for (const pid of this.world.sealed) drawBumper(ctx, X(POCKETS[pid].x), Y(POCKETS[pid].y), S, t);
+    for (const pid of this.world.sealed) {
+      const q = this.intro;
+      const turn = q ? q.pockets.indexOf(pid) : -1;
+      if (q && turn > q.i) continue; // not slammed in yet
+      const drop = q && turn === q.i ? Math.max(0, Math.min(1, (q.t - SLAM_AT + 0.22) / 0.22)) ** 2 : 1;
+      if (!drop) continue;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, drop * 2);
+      ctx.translate(X(POCKETS[pid].x), Y(POCKETS[pid].y));
+      ctx.scale(4 - drop * 3, 4 - drop * 3);
+      drawBumper(ctx, 0, 0, S, t);
+      ctx.restore();
+    }
 
-    const aiming = s.phase === 'AIMING' && !this.seq;
+    const aiming = s.phase === 'AIMING' && !this.seq && !this.intro;
     const playedIds = s.played.map((p) => p.cardId);
 
     // Magnetic pocket: chosen pocket glow, or highlight all while previewing/targeting

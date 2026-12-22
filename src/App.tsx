@@ -1,3 +1,4 @@
+import { DoomIntro } from './components/DoomIntro';
 import { TextureDefs, TitleScreen } from './components/Menu';
 import { EndScreen } from './components/Overlays';
 import { HandDock } from './components/HandDock';
@@ -22,6 +23,7 @@ export default function App() {
           <TitleScreen />
         </main>
         <HandDock />
+        <DoomIntro />
         <ShopModal />
         <RackSummary />
         <EndScreen />

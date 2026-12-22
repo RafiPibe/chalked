@@ -44,9 +44,10 @@ function TargetingBar() {
       pocket: st.choosePocket,
       hasRun: st.hasRun,
       isBreak: st.isBreak,
+      intro: st.intro,
     })),
   );
-  if (s.phase !== 'AIMING' || !s.hasRun) return null;
+  if (s.phase !== 'AIMING' || !s.hasRun || s.intro) return null;
   const t = s.targeting;
 
   if (!t) {

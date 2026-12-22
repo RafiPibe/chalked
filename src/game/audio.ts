@@ -41,7 +41,7 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'shop', 'table'])
+    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'shop', 'table'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
@@ -131,6 +131,7 @@ function playSample(name: string, gain: number, fadeAt: number, end: number, off
   src.connect(g).connect(master!);
   src.start(t, offset);
   src.stop(t + end + 0.05);
+  return { src, out: g };
 }
 
 export const sfx = {
@@ -222,6 +223,29 @@ export const sfx = {
   },
   boom() {
     playSample('boom', 0.7, 0.6, 1.0, 0);
+  },
+  /** Brass bumper slammed into a pocket. */
+  slam() {
+    const c = ready();
+    if (!c) return;
+    sfx.stamp();
+    for (const [f, len] of [[523, 0.9], [1247, 0.6], [2093, 0.35]]) tone(c, env(c, 0.12, 0.002, len), 'triangle', f, f * 0.98, len);
+  },
+  /** Demon laugh. `level` is how loud it is right now, 0..1, for the skull's jaw. */
+  laugh() {
+    const played = playSample('laugh', 0.9, 3.7, 4.3, 0);
+    if (!played) return null;
+    const an = ctx!.createAnalyser();
+    an.fftSize = 1024;
+    const buf = new Float32Array(an.fftSize);
+    played.out.connect(an);
+    return {
+      level() {
+        an.getFloatTimeDomainData(buf);
+        return Math.min(1, Math.sqrt(buf.reduce((sum, x) => sum + x * x, 0) / buf.length) * 4);
+      },
+      stop: () => played.src.stop(),
+    };
   },
   /** Each line stamped onto a menu. Cut short so several in a row stay separate. */
   gunshot() {

@@ -219,6 +219,7 @@ interface Data {
   bossTwists: string[];
   activeBoss: string | null;
   sealedPockets: number[];
+  intro: 'block' | 'laugh' | null; // opening of a boss rack, run by the engine
   tableIds: number[];
   turnSnapshot: TurnSlice | null;
   glassPolishUsed: boolean;
@@ -281,6 +282,7 @@ interface Actions {
   setSpin(s: Spin): void;
   setBallInHand(v: boolean): void;
   setBreakdownShown(n: number): void;
+  setIntro(intro: Data['intro']): void;
   setFlashRelic(i: number | null): void;
   toggleMute(): void;
   setSettings(patch: Partial<Pick<Data, 'muted' | 'soundVolume' | 'musicVolume' | 'screenShake'>>): void;
@@ -311,6 +313,7 @@ const initialData = (): Data => ({
   bossTwists: [],
   activeBoss: null,
   sealedPockets: [],
+  intro: null,
   tableIds: [],
   turnSnapshot: null,
   glassPolishUsed: false,
@@ -791,6 +794,9 @@ export const useGameStore = create<GameStore>()(
         setBreakdownShown(n) {
           set({ breakdownShown: n });
         },
+        setIntro(intro) {
+          set({ intro });
+        },
         setFlashRelic(i) {
           set({ flashRelic: i });
         },
@@ -810,7 +816,7 @@ export const useGameStore = create<GameStore>()(
       version: 1,
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => {
-        const { targeting: _t, hover: _h, previewCardId: _p, breakdown: _b, breakdownShown: _bs, flashRelic: _f, inspectorOpen: _i, ...rest } = s;
+        const { targeting: _t, hover: _h, previewCardId: _p, breakdown: _b, breakdownShown: _bs, flashRelic: _f, inspectorOpen: _i, intro: _in, ...rest } = s;
         return Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v !== 'function')) as Partial<GameStore>;
       },
     },

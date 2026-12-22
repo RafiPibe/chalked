@@ -308,6 +308,17 @@ button:disabled {
 .stock-in {
   animation: stock-in 260ms var(--ease-out) backwards;
 }
+/* A boss rack opens: the table goes dark and red behind the laughing skull. */
+.doom {
+  background: radial-gradient(ellipse at 50% 42%, rgb(100 11 9 / 0.82), rgb(10 6 5 / 0.97) 65%);
+  animation: doom-in 260ms var(--ease-out);
+}
+@keyframes doom-in {
+  from {
+    opacity: 0;
+    scale: 1.25;
+  }
+}
 /* Cardboard tag tied to a relic. The hole sits level with the medallion: left of the text on the rail, above it in the shop. */
 .relic-tag {
   --hole-x: 18px;
@@ -558,7 +569,8 @@ button:disabled {
   .sheet-in,
   .stock-in,
   .pop-in,
-  .rise-in {
+  .rise-in,
+  .doom {
     animation: none;
   }
   .relic-tag {
