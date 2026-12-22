@@ -269,7 +269,7 @@ function Credits() {
         </dd>
       </div>
       <div>
-        <dt>Ka-ching, aww, boom, gunshot, beep and demon laugh</dt>
+        <dt>Ka-ching, aww, boom, gunshot, beep, chime and demon laugh</dt>
         <dd>
           From <Link href="https://www.myinstants.com">Myinstants</Link>
         </dd>

@@ -41,7 +41,7 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'beep', 'shop', 'table'])
+    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'beep', 'chime', 'shop', 'table'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
@@ -297,14 +297,9 @@ export const sfx = {
     if (!c) return;
     tone(c, env(c, 0.25, 0.01, 0.45), 'sawtooth', 220, 70, 0.5);
   },
+  /** Rack won, as the summary comes up. */
   win() {
-    const c = ready();
-    if (!c) return;
-    const t = c.currentTime;
-    [0, 4, 7, 12].forEach((s, i) => {
-      const f = 392 * Math.pow(2, s / 12);
-      tone(c, env(c, 0.16, 0.01, 0.5, t + i * 0.09), 'triangle', f, f, 0.5, t + i * 0.09);
-    });
+    playSample('chime', 0.8, 1, 1.25, 0.08);
   },
   click() {
     const c = ready();
