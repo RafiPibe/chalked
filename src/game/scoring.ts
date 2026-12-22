@@ -1,5 +1,6 @@
-import { ballValue, SCORE } from './config';
+import { SCORE } from './config';
 import { RELIC_BY_ID } from './content';
+import { identLabel, scoredValue } from './transforms';
 import type { LineItem, PottedBall, RunStreakState, ScoringInput, ScoringResult, StreakStep } from './types';
 
 export const EMPTY_STREAK: RunStreakState = { rackRunSequence: [], lastPottedNumber: null };
@@ -77,11 +78,9 @@ export function scoreShot(input: ScoringInput): ScoringResult {
   // 1. Ball values
   const ballVals = new Map<number, number>();
   for (const p of pots) {
-    let v = ballValue(p.number);
-    if (p.modifier === 'glass') v = Math.round(v * SCORE.glassMult);
+    const v = scoredValue(p, p.modifier);
     ballVals.set(p.id, v);
-    const tag = p.suit === 'eight' ? '8-Ball' : `${p.suit === 'solid' ? 'Solid' : 'Stripe'} ${p.number}`;
-    addBase({ label: `${tag}${p.modifier === 'glass' ? ' ×2.5 glass' : ''}`, value: v, source: 'ball', ballId: p.id, x: p.x, y: p.y }, 'base');
+    addBase({ label: `${identLabel(p)}${p.modifier === 'glass' ? ' ×2.5 glass' : ''}`, value: v, source: 'ball', ballId: p.id, x: p.x, y: p.y }, 'base');
   }
 
   // 2. Trick modifiers

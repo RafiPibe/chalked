@@ -3,7 +3,7 @@ import { BallReturn, traySlot } from '../src/game/ballReturn';
 import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
-import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
+import { applyBallTransform, bumpUp, dialIn, dropAndCash, effectiveIdent, identLabel, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
 import { freshRunBalls, laserCardToRelic, relicSlots, useGameStore } from '../src/store/gameStore';
 
@@ -146,6 +146,21 @@ describe('transforms', () => {
     expect(bumpUp({ number: 7, suit: 'solid' })).toEqual({ number: 9, suit: 'stripe' });
     expect(dropAndCash({ number: 10, suit: 'stripe' })).toEqual({ next: { number: 7, suit: 'solid' }, chips: 2 });
     expect(dropAndCash({ number: 1, suit: 'solid' }).chips).toBe(0);
+  });
+
+  it('past 15 a ball gains a plus that scores and survives number changes', () => {
+    const fifteen = freshRunBalls()[14];
+    const run = { rackRunSequence: [], lastPottedNumber: 3 };
+    const up = applyBallTransform('bump_up', fifteen, run)!.next;
+    expect(up).toMatchObject({ number: 15, suit: 'stripe', plus: 2 });
+    expect(applyBallTransform('bump_up', up, run)!.next).toMatchObject({ number: 15, plus: 4 });
+    expect(bumpUp({ number: 14, suit: 'stripe' })).toEqual({ number: 15, suit: 'stripe', plus: 1 });
+    const four = applyBallTransform('dial_in', up, run)!.next;
+    expect(identLabel(four)).toBe('Solid 4 +2');
+    for (const id of ['suit_flip', 'drop_and_cash', 'wild_eight']) expect(applyBallTransform(id, four, run)!.next.plus).toBe(2);
+    expect(mirrorBall(four, freshRunBalls()[0])).toMatchObject({ number: 1, plus: 2 });
+    expect(effectiveIdent(four, { 15: { number: 12, suit: 'stripe' } })).toEqual({ number: 12, suit: 'stripe', plus: 2 });
+    expect(scoreShot(input([{ ...pot(4, 0), plus: 2 }])).total).toBe(scoreShot(input([pot(6, 0)])).total);
   });
 
   it('wild eight, mirror ball, dial in, table wash', () => {

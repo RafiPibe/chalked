@@ -45,6 +45,7 @@ export interface SimBall {
 export interface BallInfo {
   number: number;
   suit: Suit;
+  plus?: number;
   modifier: Modifier | null;
   isMutated: boolean;
 }
@@ -213,6 +214,7 @@ export class PhysicsWorld {
       id: b.id,
       number: info.number,
       suit: info.suit,
+      plus: info.plus,
       modifier: info.modifier,
       isMutated: info.isMutated,
       pocketId,

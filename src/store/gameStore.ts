@@ -17,7 +17,7 @@ import {
 import { BOSSES, CARD_BY_ID, cardCost, CARDS, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
-import { applyBallTransform, effectiveIdent, isMutated, mirrorBall, shiftSkipEight, suitFlip, tableWash } from '../game/transforms';
+import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, sameIdent, shiftSkipEight, shiftUp, suitFlip, tableWash } from '../game/transforms';
 import type {
   CardInstance,
   Finish,
@@ -786,16 +786,9 @@ export const useGameStore = create<GameStore>()(
           if (!s.shop || s.shop.repaintUsed || s.chips < PRICES.repaint) return;
           const ball = s.runBalls.find((b) => b.id === ballId);
           if (!ball) return;
-          let next = { number: ball.number, suit: ball.suit };
-          if (op === 'flip') {
-            if (ball.suit === 'eight') return;
-            next = suitFlip(ball);
-          } else {
-            const n = shiftSkipEight(ball.number, op === 'up' ? 3 : -3);
-            if (n === ball.number) return;
-            next = { number: n, suit: suitForNumber(n) };
-          }
-          set({ chips: s.chips - PRICES.repaint, runBalls: s.runBalls.map((b) => (b.id === ballId ? { ...b, ...next } : b)), shop: { ...s.shop, repaintUsed: true } });
+          const next = { ...ball, ...(op === 'flip' ? suitFlip(ball) : op === 'up' ? shiftUp(ball, 3) : ident(shiftSkipEight(ball.number, -3))) };
+          if (sameIdent(ball, next)) return;
+          set({ chips: s.chips - PRICES.repaint, runBalls: s.runBalls.map((b) => (b.id === ballId ? next : b)), shop: { ...s.shop, repaintUsed: true } });
         },
 
         removeCard(uid) {

@@ -109,6 +109,6 @@ export function suitForNumber(n: number): Suit {
   return n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe';
 }
 
-export function ballValue(n: number): number {
-  return SCORE.ballBase + n * SCORE.perNumber;
+export function ballValue(n: number, plus = 0): number {
+  return SCORE.ballBase + (n + plus) * SCORE.perNumber;
 }

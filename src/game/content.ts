@@ -27,7 +27,7 @@ export const CARDS: CardDef[] = [
   { id: 'early_eight', name: 'Early Eight', cost: 2, archetype: 'rule', text: '8-balls score normally and add +3.0× mult. No bust.' },
   { id: 'chalk_reserve', name: 'Chalk Reserve', cost: 0, archetype: 'rule', text: '+1 Chalk this shot. Draw 1 card.' },
   { id: 'suit_flip', name: 'Suit Flip', cost: 1, archetype: 'transform', permanent: true, text: 'Flip 1 ball to its color twin (3↔11).', targeting: { kind: 'balls', min: 1, max: 1, eligible: nonEight } },
-  { id: 'bump_up', name: 'Bump Up', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go up by 2 (skips 8, max 15).', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
+  { id: 'bump_up', name: 'Bump Up', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go up by 2 (skips 8). 15 becomes 15 +2.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
   { id: 'drop_and_cash', name: 'Drop & Cash', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go down by 2 (skips 8). +$2 each.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
   { id: 'mirror_ball', name: 'Mirror Ball', cost: 2, archetype: 'transform', permanent: true, text: 'The first ball you pick becomes a copy of the second.', targeting: { kind: 'balls', min: 2, max: 2, eligible: anyBall } },
   { id: 'table_wash', name: 'Table Wash', cost: 2, archetype: 'transform', text: 'All non-8 balls turn solid, or all stripe, for this shot.', targeting: { kind: 'choice', min: 0, max: 0 } },

@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { CARD_BY_ID } from '../game/content';
 import { GameEngine } from '../game/engine';
+import { identLabel } from '../game/transforms';
 import { useGameStore } from '../store/gameStore';
 import { BallTooltip } from './BallTooltip';
 import { ScoreToast } from './ScoreToast';
@@ -36,7 +37,7 @@ export function TableCanvas() {
 /** The tray is drawn on the canvas, so screen readers get it as text. */
 function PottedList() {
   const { ids, balls } = useGameStore(useShallow((s) => ({ ids: s.pottedIds, balls: s.runBalls })));
-  return <p className="sr-only">{ids.length ? `Potted balls: ${ids.map((id) => balls.find((b) => b.id === id)?.number).join(', ')}` : 'No balls potted yet'}</p>;
+  return <p className="sr-only">{ids.length ? `Potted balls: ${ids.map((id) => identLabel(balls.find((b) => b.id === id)!)).join(', ')}` : 'No balls potted yet'}</p>;
 }
 
 function TargetingBar() {

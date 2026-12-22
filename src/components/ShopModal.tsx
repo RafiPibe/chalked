@@ -4,7 +4,7 @@ import { sfx } from '../game/audio';
 import { PRICES } from '../game/config';
 import { BOSS_BY_ID, CARD_BY_ID, cardCost, finishName, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
 import { engine } from '../game/engine';
-import { ident, identLabel, shiftSkipEight, suitFlip } from '../game/transforms';
+import { ident, identLabel, sameIdent, shiftSkipEight, shiftUp, suitFlip } from '../game/transforms';
 import type { Ident, RunBall } from '../game/types';
 import { hasRelicRoom, nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
@@ -386,9 +386,9 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
             Turn {identLabel(ball)} into, for ${PRICES.repaint}
           </p>
           <div className="grid grid-cols-3 gap-2">
-            <PaintJob from={ball} to={ball.suit === 'eight' ? ball : suitFlip(ball)} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'flip'), label)} />
-            <PaintJob from={ball} to={ident(shiftSkipEight(ball.number, 3))} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'up'), label)} />
-            <PaintJob from={ball} to={ident(shiftSkipEight(ball.number, -3))} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'down'), label)} />
+            <PaintJob from={ball} to={{ ...ball, ...suitFlip(ball) }} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'flip'), label)} />
+            <PaintJob from={ball} to={shiftUp(ball, 3)} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'up'), label)} />
+            <PaintJob from={ball} to={{ ...ball, ...ident(shiftSkipEight(ball.number, -3)) }} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'down'), label)} />
           </div>
         </div>
       )}
@@ -398,7 +398,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
 
 /** One repaint result, shown as the finished ball. Disabled when it would change nothing. */
 function PaintJob({ from, to, broke, onClick }: { from: Ident; to: Ident; broke: boolean; onClick: (result: string) => void }) {
-  const same = from.number === to.number && from.suit === to.suit;
+  const same = sameIdent(from, to);
   return (
     <button
       disabled={same || broke}

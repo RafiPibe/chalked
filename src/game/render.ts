@@ -338,6 +338,21 @@ export function drawBall(
   }
 }
 
+/** The "+2" of a ball raised past 15. Drawn after all balls so a neighbour cannot cover it. */
+export function drawPlus(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, plus: number) {
+  ctx.save();
+  ctx.font = `700 ${Math.max(10, r * 0.95)}px "Instrument Sans", "Arial Narrow", sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#121212';
+  ctx.fillStyle = '#fff';
+  ctx.strokeText(`+${plus}`, x + r * 0.55, y - r * 0.85);
+  ctx.fillText(`+${plus}`, x + r * 0.55, y - r * 0.85);
+  ctx.restore();
+}
+
 function drawModifierRing(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, m: Modifier, t: number) {
   ctx.save();
   const c = modifierColor(m);

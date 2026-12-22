@@ -13,14 +13,13 @@ function BallGrid({ balls, tableIds }: { balls: RunBall[]; tableIds?: number[] }
   return (
     <div className="grid grid-cols-5 gap-2">
       {balls.map((b) => {
-        const cur = { number: b.number, suit: b.suit };
         const mutated = isMutated(b);
         const offTable = tableIds && !tableIds.includes(b.id);
         return (
           <div key={b.id} className={`flex h-12 items-center gap-2 rounded-lg border border-line bg-card px-2 ${b.shatteredInVenue ? 'opacity-40' : ''}`}>
-            <BallSwatch ident={cur} modifier={b.modifier} size={26} />
+            <BallSwatch ident={b} modifier={b.modifier} size={26} />
             <div className="min-w-0 leading-tight">
-              <div className="text-[13px] font-medium">{identLabel(cur)}</div>
+              <div className="text-[13px] font-medium">{identLabel(b)}</div>
               <div className="truncate text-[12px] text-fg-3">
                 #{b.id}
                 {mutated && <span> · was {b.originalSuit === 'eight' ? '8' : b.originalNumber}</span>}

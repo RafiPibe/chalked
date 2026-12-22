@@ -22,6 +22,7 @@ export interface RunBall {
   originalSuit: Suit;
   number: number;
   suit: Suit;
+  plus?: number;
   modifier: Modifier | null;
   shatteredInVenue: boolean;
   /** Glass wear: separate shots this ball was struck without being potted (resets per venue). */
@@ -31,6 +32,8 @@ export interface RunBall {
 export interface Ident {
   number: number;
   suit: Suit;
+  /** Steps gained past 15, shown as "15 +2". Stays when the number changes. */
+  plus?: number;
 }
 
 export type TempOverrides = Record<number, Ident>;
@@ -76,6 +79,7 @@ export interface PottedBall {
   id: number;
   number: number;
   suit: Suit;
+  plus?: number;
   modifier: Modifier | null;
   isMutated: boolean;
   pocketId: number;

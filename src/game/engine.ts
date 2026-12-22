@@ -3,7 +3,7 @@ import { sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
 import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
-import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
+import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCueStick, drawPlus, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { nextTargetNumbers } from './scoring';
 import type { LineItem, Phase } from './types';
 
@@ -199,7 +199,7 @@ export class GameEngine {
   private infoFor = (id: number) => {
     const r = effectiveOf(store(), id);
     if (!r) return { number: 0, suit: 'solid' as const, modifier: null, isMutated: false };
-    return { number: r.eff.number, suit: r.eff.suit, modifier: r.ball.modifier, isMutated: r.mutated };
+    return { ...r.eff, modifier: r.ball.modifier, isMutated: r.mutated };
   };
 
   loadTable(kind: 'rack' | 'respawn') {
@@ -294,7 +294,7 @@ export class GameEngine {
 
   private appearanceKey(id: number) {
     const r = effectiveOf(store(), id);
-    return r ? `${r.eff.number}|${r.eff.suit}|${r.ball.modifier}` : '';
+    return r ? `${r.eff.number}|${r.eff.suit}|${r.eff.plus}|${r.ball.modifier}` : '';
   }
 
   private snapshotAppearance() {
@@ -851,6 +851,10 @@ export class GameEngine {
       if (b.d === null) drawShadow(ctx, X(b.x), Y(b.y), r);
       drawBall(ctx, X(b.x), Y(b.y), r * out, b.id, ball, ball.modifier, false, b.roll, t);
     }
+    for (const b of this.ballReturn.balls) {
+      const plus = s.runBalls.find((q) => q.id === b.id)?.plus;
+      if (plus && b.age > 0) drawPlus(ctx, X(b.x), Y(b.y), r, plus);
+    }
 
     // sealed pockets
     for (const pid of this.world.sealed) {
@@ -955,6 +959,10 @@ export class GameEngine {
       }
       const info = effectiveOf(s, b.id);
       drawBall(ctx, X(b.x), Y(b.y), r, b.id, info?.eff ?? null, info?.ball.modifier ?? null, info?.mutated ?? false, b.roll, t);
+    }
+    for (const b of this.world.balls) {
+      const plus = b.onTable && !menu && s.runBalls.find((q) => q.id === b.id)?.plus;
+      if (plus) drawPlus(ctx, X(b.x), Y(b.y), r, plus);
     }
 
     // Aim overlay + cue stick
