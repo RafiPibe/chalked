@@ -253,7 +253,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     }
     const high = pots.find((p) => p.number > 9);
     if (high && relic('cloud_nine')) times({ label: RELIC_BY_ID.cloud_nine.name, value: 2, source: 'relic', relicSlot: relics.indexOf('cloud_nine'), ballId: high.id, x: high.x, y: high.y });
-    if (input.cut) times({ label: "Devil's cut", value: input.cut, source: 'rule' });
+    if (input.cut) times({ label: input.cut < 1 ? 'Going easy on you' : "Devil's cut", value: input.cut, source: 'rule' });
     for (const f of input.finishes) if (f.finish === 'shiny') times({ label: `Shiny ${f.name}`, value: 2, source: f.relicSlot === undefined ? 'card' : 'relic', relicSlot: f.relicSlot });
   }
 

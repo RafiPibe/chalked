@@ -3,11 +3,14 @@
  *   npm run balance -- runs 400 0.6      win rate and score per rack, for an aim error in degrees (0.3 sharp, 0.6 decent, 1.2 casual)
  *   npm run balance -- items 40 0.6      what each card, relic and finish adds to a rack's score (slow; 400+ for steady numbers)
  *   npm run balance -- duel 200 0.6      the same runs against the Devil, on Easy, Normal and Hard
+ *   npm run balance -- deals 100 0.6     Hard again, signing the same deal before every rack, one deal at a time
+ *   npm run balance -- classic 200 0.6   plain 8-ball against each bot
  *   TARGETS=300,700,... npm run balance  try 12 other target scores
  */
 import { createBot, infoFor, UNUSED } from '../src/game/bot';
-import { devilAt, HEAD_SPOT, PRICES, RACKS_PER_VENUE, TARGET_SCORES } from '../src/game/config';
-import { CARDS, FINISHES, LEVELS, RELICS, shopPrice } from '../src/game/content';
+import { CLASSIC_AIM, devilAt, HEAD_SPOT, PRICES, RACKS_PER_VENUE, TARGET_SCORES } from '../src/game/config';
+import { BOSSES, CARDS, DEALS, FINISHES, LEVELS, RELICS, shopPrice } from '../src/game/content';
+import { legalBalls, otherGroup } from '../src/game/classic';
 import { aimedPocket, defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim } from '../src/game/physics';
 import type { CardInstance, Finish, Level, Mode } from '../src/game/types';
 import { devils, globalRack, hasRelicRoom, useGameStore } from '../src/store/gameStore';
@@ -42,7 +45,8 @@ function syncTable() {
   s.setTableIds(balls.map((b) => b.id));
 }
 const aimError = () => {
-  if (st().turn === 'bot') return devilAt(st().level, globalRack(st())).aim;
+  if (st().turn === 'bot') return st().mode === 'classic' ? CLASSIC_AIM[st().level] : devilAt(st().level, globalRack(st())).aim;
+  if (st().curse === 'blind_faith') return sigma * 1.5; // a guess: you have to judge the cut yourself
   return st().relics.includes('laser_sight') ? sigma * 0.65 : sigma; // seeing the whole path helps
 };
 const bot = createBot(world, aimError);
@@ -77,6 +81,26 @@ function takeShot() {
   }
   st().setTableIds(world.objectBalls().map((b) => b.id));
   st().endScoring(world.objectBalls().map((b) => b.id));
+}
+
+/** Classic: play the shot and put the cue ball or the 8 back as the ruling says (settleClassic in engine.ts). */
+function classicShot() {
+  const s = st();
+  const you = s.turn === 'you';
+  const legal = legalBalls(you ? s.classic.group : otherGroup(s.classic.group), s.tableIds);
+  const cue = world.cue()!;
+  if (s.ballInHand) {
+    Object.assign(cue, bot.spot((x, y) => bot.lookFrom(x, y, legal)), { onTable: true });
+    s.setBallInHand(false);
+  }
+  const { dx, dy, power } = bot.wobble(bot.choosePot(you ? 1 : s.level, legal)); // you: take the likeliest pot
+  world.beginShot(dx, dy, power, { x: 0, y: 0 }, s.fireShot(0), infoFor);
+  for (let i = 0; i < 60 * 40 && !world.isSettled(); i++) world.tick();
+  world.events = [];
+  const r = st().resolveClassic(world.telemetry, world.objectBalls().map((b) => b.id));
+  if (r.respotEight) Object.assign(world.balls.find((b) => b.id === 8)!, world.findClearSpot(), { vx: 0, vy: 0, onTable: true });
+  if (r.foul && !r.over) cue.onTable = false;
+  return { you, foul: !!r.foul, pots: world.telemetry.pots.length };
 }
 
 // ── Shopping ────────────────────────────────────────────────────────
@@ -121,9 +145,11 @@ interface RackLog {
   chips: number;
   shotsLeft: number;
   devil: number;
+  boss: string | null;
 }
 
-function playRun(n: number, mode: Mode = 'chalked', level: Level = 0): RackLog[] {
+/** `deal` puts the same offer on the table before every rack and signs it; null turns every offer down. */
+function playRun(n: number, mode: Mode = 'chalked', level: Level = 0, deal?: string | null): RackLog[] {
   seed(n);
   st().newRun(mode, level);
   const out: RackLog[] = [];
@@ -133,37 +159,74 @@ function playRun(n: number, mode: Mode = 'chalked', level: Level = 0): RackLog[]
     if (s.phase === 'AIMING') {
       takeShot();
       const e = st();
-      if (e.phase !== 'AIMING') out.push({ score: e.currentScore, won: e.phase !== 'GAME_OVER', chips: e.chips, shotsLeft: e.shotsLeft, devil: devils(e)?.currentScore ?? 0 });
-    } else if (s.phase === 'DEAL') s.answerDeal(Math.random() < 0.5);
+      if (e.phase !== 'AIMING') out.push({ score: e.currentScore, won: e.phase !== 'GAME_OVER', chips: e.chips, shotsLeft: e.shotsLeft, devil: devils(e)?.currentScore ?? 0, boss: s.activeBoss });
+    } else if (s.phase === 'DEAL') {
+      if (deal) useGameStore.setState({ deal });
+      s.answerDeal(deal === undefined ? Math.random() < 0.5 : !!deal);
+    }
     else if (s.phase === 'VENUE_CLEAR') s.continueFromVenue();
     else if (s.phase === 'SHOP') {
       shop();
       st().leaveShop();
-    } else break;
+    } else if (s.phase === 'VICTORY') s.goEndless();
+    else break;
   }
   return out;
 }
 
+/** Share of runs that won the Grand Final, and how far those got in endless. */
+function wins(all: RackLog[][]) {
+  const won = all.filter((r) => r[11]?.won);
+  return `${((100 * won.length) / all.length).toFixed(1)}% won, then ${avg(won.map((r) => r.filter((x) => x.won).length - 12)).toFixed(1)} racks of endless`;
+}
+
 function runs(count: number, from: number) {
   const all = Array.from({ length: count }, (_, i) => playRun(from + i));
-  log(`${count} runs, aim error ${sigma}°: ${((100 * all.filter((r) => r.length === 12 && r[11].won).length) / count).toFixed(1)}% won`);
+  log(`${count} runs, aim error ${sigma}°: ${wins(all)}`);
   TARGET_SCORES.flat().forEach((target, i) => {
     const r = all.flatMap((run) => run[i] ?? []);
     if (!r.length) return;
     const median = r.map((x) => x.score).sort((a, b) => a - b)[r.length >> 1];
     log(`rack ${i + 1}: target ${target}, reached ${((100 * r.length) / count).toFixed(0)}%, cleared ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}%, median ${median}, shots left ${avg(r.map((x) => x.shotsLeft)).toFixed(1)}, chips $${avg(r.map((x) => x.chips)).toFixed(0)}`);
   });
+  for (const b of BOSSES) {
+    const r = all.flatMap((run) => run.slice(0, 12)).filter((x) => x.boss === b.id);
+    log(`${b.name}: cleared ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}% of ${r.length}`);
+  }
 }
 
 function duels(count: number, from: number) {
   const mid = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
   for (const level of [0, 1, 2] as const) {
     const all = Array.from({ length: count }, (_, i) => playRun(from + i, 'devil', level));
-    log(`${LEVELS[level]}, aim error ${sigma}°: ${((100 * all.filter((r) => r.length === 12 && r[11].won).length) / count).toFixed(1)}% won`);
+    log(`${LEVELS[level]}, aim error ${sigma}°: ${wins(all)}`);
     for (let i = 0; i < 12; i++) {
       const r = all.flatMap((run) => run[i] ?? []);
       if (r.length) log(`  rack ${i + 1}: reached ${((100 * r.length) / count).toFixed(0)}%, won ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}%, median ${mid(r.map((x) => x.score))} against ${mid(r.map((x) => x.devil))}, chips $${avg(r.map((x) => x.chips)).toFixed(0)}`);
     }
+  }
+}
+
+function deals(count: number, from: number) {
+  for (const deal of [null, ...DEALS.map((d) => d.id)]) {
+    const all = Array.from({ length: count }, (_, i) => playRun(from + i, 'devil', 2, deal));
+    log(`${(deal ?? 'no deals').padEnd(14)} ${avg(all.map((r) => r.slice(0, 12).filter((x) => x.won).length)).toFixed(1)} racks, ${wins(all)}`);
+  }
+}
+
+function classics(count: number, from: number) {
+  for (const level of [0, 1, 2] as const) {
+    const games = Array.from({ length: count }, (_, i) => {
+      seed(from + i);
+      st().newRun('classic', level);
+      syncTable();
+      const shots: ReturnType<typeof classicShot>[] = [];
+      while (st().phase === 'AIMING' && shots.length < 300) shots.push(classicShot());
+      const visits = shots.reduce<number[]>((a, x, k) => (x.you ? a : k && !shots[k - 1].you ? [...a.slice(0, -1), a.at(-1)! + 1] : [...a, 1]), []);
+      return { won: st().phase === 'VICTORY', stuck: st().phase === 'AIMING', shots, longest: Math.max(0, ...visits), sank8: st().classic.call.includes('but') || st().classic.call.includes('early') };
+    });
+    const per = (you: boolean, f: (x: ReturnType<typeof classicShot>) => boolean) => avg(games.map((g) => g.shots.filter((x) => x.you === you && f(x)).length)).toFixed(1);
+    log(`${LEVELS[level]}, aim error ${sigma}°: ${(100 * avg(games.map((g) => +g.won))).toFixed(1)}% won, ${games.filter((g) => g.stuck).length} stuck, your shots ${per(true, () => true)} (${per(true, (x) => x.foul)} fouls), bot's ${per(false, () => true)} (${per(false, (x) => x.foul)} fouls), its longest visit ${avg(games.map((g) => g.longest)).toFixed(1)}, lost on the 8 ${(100 * avg(games.map((g) => +g.sank8))).toFixed(0)}%`);
   }
 }
 
@@ -216,4 +279,6 @@ const [mode, count = mode === 'items' ? '40' : '200', err = '0.6', from = '1'] =
 sigma = Number(err);
 if (mode === 'items') items(Number(count), Number(from));
 else if (mode === 'duel') duels(Number(count), Number(from));
+else if (mode === 'deals') deals(Number(count), Number(from));
+else if (mode === 'classic') classics(Number(count), Number(from));
 else runs(Number(count), Number(from));

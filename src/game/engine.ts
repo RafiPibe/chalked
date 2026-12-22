@@ -548,7 +548,7 @@ export class GameEngine {
     }
     const legal = () => legalBalls(otherGroup(s.classic.group), s.tableIds);
     const q = (this.rival ??= { step: 'think', t: 0 } as Rival);
-    q.t += dt;
+    q.t += dt * 1.4;
     if (q.step === 'think') {
       if (q.t < 0.9) return;
       if (s.ballInHand) {
@@ -707,6 +707,8 @@ export class GameEngine {
 
   private updateScoring(dt: number) {
     const q = this.seq!;
+    // his score counts up faster than yours: you are waiting for your turn (a coin in the air keeps its own time)
+    if (store().turn === 'bot' && !store().coinInAir) dt *= 1.8;
     if (q.done) {
       q.hold -= dt;
       if (q.hold <= 0) {
@@ -1238,20 +1240,22 @@ export class GameEngine {
       ctx.setLineDash([]);
     };
 
-    if (heavy && !blind) {
+    if (heavy) {
       ctx.save();
       ctx.shadowColor = AMBER;
       ctx.shadowBlur = 10;
       line(pred.cuePath, 'rgba(230,162,60,0.55)', 4, []);
       ctx.restore();
     }
-    if (!blind) line(pred.cuePath, laser ? 'rgba(120,190,240,0.85)' : 'rgba(240,236,225,0.55)', laser ? 1.6 : 1.2, laser ? [] : [5, 5]);
-    if (pred.ghost && !blind) {
+    line(pred.cuePath, laser ? 'rgba(120,190,240,0.85)' : 'rgba(240,236,225,0.55)', laser ? 1.6 : 1.2, laser ? [] : [5, 5]);
+    if (pred.ghost) {
       ctx.strokeStyle = 'rgba(240,236,225,0.7)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(X(pred.ghost.x), Y(pred.ghost.y), r, 0, Math.PI * 2);
       ctx.stroke();
+    }
+    if (pred.ghost && !blind) {
       line(pred.targetPath, laser ? 'rgba(230,162,60,0.85)' : 'rgba(230,162,60,0.9)', laser ? 1.6 : 2, []);
       const last = pred.targetPath.at(-1);
       if (last) {

@@ -55,7 +55,7 @@ export const SPIN_SIDE = 0.38;
 // ── Run structure ───────────────────────────────────────────────────
 export const VENUES = ['Dive Bar', 'Neon Parlor', 'High-Roller Lounge', 'Grand Final'] as const;
 export const RACKS_PER_VENUE = 3;
-// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 95 / 89 / 86 / 82%, and wins about 1 run in 3.
+// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 95 / 90 / 87 / 84%, and wins about 1 run in 3.
 export const TARGET_SCORES: number[][] = [
   [300, 700, 1200],
   [1800, 2600, 3500],
@@ -74,21 +74,23 @@ export function targetFor(venue: number, rack: number): number {
 export const SHOTS_PER_RACK = 7;
 /** Devil's Dealing: shots each per rack. The break is free, and the table changes hands after every shot. */
 export const DUEL_SHOTS = 5;
-/** The Devil by level: aim error in degrees on rack 1 and how much of it he loses each rack, and how his multiplier grows. */
+/** The Devil by level: aim error in degrees on rack 1 and how much of it he loses each rack, his multiplier on rack 1 and how it grows. */
+// A decent bot beats him in about 80 / 50 / 30% of runs, a casual one (1.2°) in 50 / 17 / 12% (`npm run balance -- duel`).
 export const DEVIL = [
-  { aim: 3.4, steady: 0.26, growth: 1.14 },
-  { aim: 4, steady: 0.3, growth: 1.04 },
-  { aim: 3.6, steady: 0.3, growth: 1.11 },
+  { aim: 6, steady: 0.35, start: 0.6, growth: 1.22 },
+  { aim: 4.5, steady: 0.3, start: 0.6, growth: 1.13 },
+  { aim: 4, steady: 0.28, start: 0.6, growth: 1.15 },
 ];
-/** How the Devil plays rack `n` (1 is the first): aim error in degrees, and what his shots are multiplied by. */
+/** How the Devil plays rack `n` (1 is the first): aim error in degrees, and what his shots are multiplied by. Endless raises that as fast as it raises targets. */
 export const devilAt = (level: Level, n: number) => {
   const d = DEVIL[level];
-  return { aim: Math.max(0.45, d.aim - d.steady * (n - 1)), cut: Math.round(d.growth ** (n - 1) * 10) / 10 };
+  const past = Math.max(0, n - VENUES.length * RACKS_PER_VENUE);
+  return { aim: Math.max(0.45, d.aim - d.steady * (n - 1)), cut: Math.round(d.start * d.growth ** (n - 1 - past) * ENDLESS_GROWTH ** past * 10) / 10 };
 };
 /** Head start for a borrowed relic, as a share of what a Chalked rack would ask for. */
 export const LOAN_START = 0.25;
-/** Classic bot by level: aim error in degrees. */
-export const CLASSIC_AIM = [1.7, 0.8, 0.35];
+/** Classic bot by level: aim error in degrees. A decent player wins about 90 / 60 / 30% of games, a casual one 80 / 35 / 10%. */
+export const CLASSIC_AIM = [1.7, 0.9, 0.4];
 export const HAND_SIZE = 5;
 export const BASE_CHALK = 3;
 export const MAX_RELICS = 5;

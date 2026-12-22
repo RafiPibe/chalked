@@ -123,7 +123,7 @@ export interface BossDef {
 }
 
 export const BOSSES: BossDef[] = [
-  { id: 'bouncer', name: 'The Bouncer', text: 'Two pockets are sealed with brass bumpers.' },
+  { id: 'bouncer', name: 'The Bouncer', text: 'A corner pocket is sealed with a brass bumper.' },
   { id: 'slick_slate', name: 'Slick Slate', text: 'Felt friction −35%.' },
   { id: 'tax_collector', name: 'Tax Collector', text: 'Pot nothing and a card in your next hand is locked.' },
   { id: 'phantom_8', name: 'Phantom 8', text: 'On a scratch or a miss, an 8-ball swaps places with another ball.' },
@@ -143,12 +143,12 @@ export interface DealDef {
 }
 
 export const DEALS: DealDef[] = [
-  { id: 'blood_money', name: 'Blood money', gain: '$12, cash in hand.', curse: 'You get one shot fewer this rack.' },
+  { id: 'blood_money', name: 'Blood money', gain: '$16, cash in hand.', curse: 'You get one shot fewer this rack.' },
   { id: 'loan', name: 'A small loan', gain: 'A relic off his own shelf.', curse: 'He starts this rack with points on the board.' },
   { id: 'marked_card', name: 'Marked card', gain: 'A Foil card for your deck.', curse: 'You get 1 less Chalk on every shot this rack.' },
-  { id: 'gold_teeth', name: 'Gold teeth', gain: 'Two of your balls turn gold.', curse: 'You only hold 3 cards this rack.' },
-  { id: 'blind_faith', name: 'Blind faith', gain: '$15, no questions asked.', curse: 'No aim line this rack.' },
-  { id: 'greased_palm', name: 'Greased palm', gain: '$10, slipped under the table.', curse: 'The felt is slick on your shots this rack: 35% less friction.' },
+  { id: 'gold_teeth', name: 'Gold teeth', gain: 'Three of your balls turn gold.', curse: 'You only hold 3 cards this rack.' },
+  { id: 'blind_faith', name: 'Blind faith', gain: '$20, no questions asked.', curse: 'This rack, your aim line stops at the first ball.' },
+  { id: 'greased_palm', name: 'Greased palm', gain: '$12, slipped under the table.', curse: 'His shots score 30% more this rack.' },
 ];
 export const DEAL_BY_ID: Record<string, DealDef> = Object.fromEntries(DEALS.map((d) => [d.id, d]));
 

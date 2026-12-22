@@ -462,7 +462,7 @@ const spareRelics = (s: Pick<Data, 'relics'>) => RELICS.filter((r) => !r.rare &&
 export const loanStart = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => Math.round((targetFor(s.venueIndex, s.rackIndex) * LOAN_START) / 10) * 10;
 /** A deal you could take right now. */
 const rollDeal = (s: Data) =>
-  shuffle(DEALS.filter((d) => (d.id === 'loan' ? hasRelicRoom(s) && spareRelics(s).length > 0 : d.id === 'gold_teeth' ? s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue).length > 1 : true)))[0].id;
+  shuffle(DEALS.filter((d) => (d.id === 'loan' ? hasRelicRoom(s) && spareRelics(s).length > 0 : d.id === 'gold_teeth' ? s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue).length > 2 : true)))[0].id;
 
 export const globalRack = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => s.venueIndex * RACKS_PER_VENUE + s.rackIndex + 1;
 /** The rack after this one: what the player is shopping for. */
@@ -523,7 +523,8 @@ export const useGameStore = create<GameStore>()(
         let runBalls = s.runBalls;
         if (freshVenue) runBalls = runBalls.map((b) => ({ ...b, shatteredInVenue: false, glassHits: 0 }));
         const activeBoss = bossOf(s, venueIndex, rackIndex);
-        const sealedPockets = activeBoss === 'bouncer' ? shuffle([0, 1, 2, 3, 4, 5]).slice(0, 2) : [];
+        // two sealed pockets made this boss far harder than the other three
+        const sealedPockets = activeBoss === 'bouncer' ? [shuffle([0, 2, 3, 5])[0]] : [];
         const allCards = shuffle([...s.deck, ...s.hand, ...s.discard, ...s.played.map(toCard)]);
         set({
           venueIndex,
@@ -650,11 +651,11 @@ export const useGameStore = create<GameStore>()(
           const s = get();
           if (s.phase !== 'DEAL' || !s.deal) return;
           if (sign) {
-            const plain = () => shuffle(s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue)).slice(0, 2).map((b) => b.id);
+            const plain = () => shuffle(s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue)).slice(0, 3).map((b) => b.id);
             const patch: Partial<Data> = { curse: s.deal };
-            if (s.deal === 'blood_money') Object.assign(patch, { chips: s.chips + 12, shotsLeft: s.shotsLeft - 1 });
-            if (s.deal === 'blind_faith') patch.chips = s.chips + 15;
-            if (s.deal === 'greased_palm') patch.chips = s.chips + 10;
+            if (s.deal === 'blood_money') Object.assign(patch, { chips: s.chips + 16, shotsLeft: s.shotsLeft - 1 });
+            if (s.deal === 'blind_faith') patch.chips = s.chips + 20;
+            if (s.deal === 'greased_palm') patch.chips = s.chips + 12;
             if (s.deal === 'loan') {
               patch.relics = [...s.relics, shuffle(spareRelics(s))[0].id];
               patch.bench = { ...s.bench!, currentScore: loanStart(s) };
@@ -772,7 +773,7 @@ export const useGameStore = create<GameStore>()(
           const mods = deriveShotMods(
             s.played.map((p) => p.cardId),
             s.relics,
-            s.turn === 'you' && s.curse === 'greased_palm' ? 'slick_slate' : s.activeBoss,
+            s.activeBoss,
             pocket,
           );
           set({ phase: 'SIMULATING', shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
@@ -801,7 +802,7 @@ export const useGameStore = create<GameStore>()(
             transformedIds,
             lastShot: !s.isBreak && s.shotsLeft === 0,
             coinHeads: Math.random() < 0.5,
-            cut: s.mode === 'devil' && s.turn === 'bot' ? devilAt(s.level, globalRack(s)).cut : undefined,
+            cut: s.mode === 'devil' && s.turn === 'bot' ? Math.round(devilAt(s.level, globalRack(s)).cut * (s.curse === 'greased_palm' ? 13 : 10)) / 10 : undefined,
           });
           const chips = Math.max(0, s.chips + result.chips); // Hold My Beer can only take what you have
 

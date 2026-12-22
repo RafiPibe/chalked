@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BallReturn, traySlot } from '../src/game/ballReturn';
 import { judge, legalBalls } from '../src/game/classic';
-import { BALL_R, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
+import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
 import { applyBallTransform, bumpUp, dialIn, dropAndCash, effectiveIdent, identLabel, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
@@ -685,12 +685,20 @@ describe("Devil's Dealing", () => {
     for (let i = 0; i < DUEL_SHOTS * 2 && st().phase === 'AIMING'; i++) score(st().turn === 'bot' ? 50 : 0);
     expect([st().phase, st().hasRun, st().turn]).toEqual(['GAME_OVER', false, 'you']);
   });
+  it('the Devil starts soft, gets worse every rack, and keeps up with endless targets', () => {
+    for (const level of [0, 1, 2] as const) {
+      const cuts = Array.from({ length: 15 }, (_, i) => devilAt(level, i + 1).cut);
+      expect(cuts[0]).toBeLessThan(1);
+      expect(cuts.every((c, i) => !i || c >= cuts[i - 1])).toBe(true);
+      expect(cuts[14] / cuts[11]).toBeCloseTo(targetFor(4, 2) / targetFor(3, 2), 0);
+    }
+  });
   it('offers a deal on Hard, and the curse only lasts the rack', () => {
     st().newRun('devil', 2);
     expect(st().phase).toBe('DEAL');
     useGameStore.setState({ deal: 'blood_money' });
     st().answerDeal(true);
-    expect([st().phase, st().chips, st().shotsLeft, devils(st())!.shotsLeft]).toEqual(['AIMING', 16, DUEL_SHOTS - 1, DUEL_SHOTS]);
+    expect([st().phase, st().chips, st().shotsLeft, devils(st())!.shotsLeft]).toEqual(['AIMING', 20, DUEL_SHOTS - 1, DUEL_SHOTS]);
     st().leaveShop();
     expect([st().phase, st().curse, st().shotsLeft]).toEqual(['DEAL', null, DUEL_SHOTS]);
     useGameStore.setState({ deal: 'loan' });
