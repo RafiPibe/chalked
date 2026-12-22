@@ -7,8 +7,12 @@ let noiseBuf: AudioBuffer | null = null;
 const samples: Record<string, AudioBuffer> = {};
 let levels = { sound: 1, music: 0.5 };
 let lastClack = 0;
-let wantMusic = false;
-let music: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+// Each tune is followed by its own first second, so looping inside it skips the silence MP3 adds at the ends.
+const LOOP_START = 0.4;
+const TUNE_SECONDS = { shop: 88, table: 123.871 };
+type Tune = keyof typeof TUNE_SECONDS;
+let wantMusic: Tune | null = null;
+let music: { tune: Tune; src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
 /** Volumes 0..1. Muted is just both at 0. */
 export function setLevels(sound: number, music: number) {
@@ -37,42 +41,42 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'shop'])
+    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'shop', 'table'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
         .then((buf) => {
           samples[name] = buf;
-          if (name === 'shop') shopMusic(wantMusic); // the shop may already be open, e.g. after a reload
+          if (name === wantMusic) playMusic(wantMusic); // it was asked for before it finished loading
         })
         .catch(() => {}); // a missing sample only silences that one sound
   }
   if (ctx.state === 'suspended') void ctx.resume();
 }
 
-/** Fade the looping shop tune in or out. Volume 0 only silences it, so it is still going when turned back up. */
-export function shopMusic(on: boolean) {
-  wantMusic = on;
-  if (!ctx || !musicBus) return;
+/** Crossfade to a looping tune, or to silence. Volume 0 only silences it, so it is still going when turned back up. */
+export function playMusic(tune: Tune | null) {
+  wantMusic = tune;
+  if (!ctx || !musicBus || music?.tune === tune) return;
   const t = ctx.currentTime;
-  if (on && !music && samples.shop) {
+  if (music) {
+    music.gain.gain.cancelScheduledValues(t);
+    music.gain.gain.setTargetAtTime(0, t, 0.2);
+    music.src.stop(t + 1.2);
+    music = null;
+  }
+  if (tune && samples[tune]) {
     const src = ctx.createBufferSource();
-    src.buffer = samples.shop;
-    // the 88s tune is followed by its own first second, so looping inside it skips the silence MP3 adds at the ends
+    src.buffer = samples[tune];
     src.loop = true;
-    src.loopStart = 0.4;
-    src.loopEnd = 88.4;
+    src.loopStart = LOOP_START;
+    src.loopEnd = LOOP_START + TUNE_SECONDS[tune];
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0, t);
     gain.gain.linearRampToValueAtTime(1, t + 0.8);
     src.connect(gain).connect(musicBus);
     src.start();
-    music = { src, gain };
-  } else if (!on && music) {
-    music.gain.gain.cancelScheduledValues(t);
-    music.gain.gain.setTargetAtTime(0, t, 0.2);
-    music.src.stop(t + 1.2);
-    music = null;
+    music = { tune, src, gain };
   }
 }
 

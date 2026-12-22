@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { sfx, shopMusic, unlockAudio } from '../game/audio';
+import { playMusic, sfx, unlockAudio } from '../game/audio';
 import { shakeScreen } from '../game/engine';
 import { useGameStore } from '../store/gameStore';
 
@@ -201,9 +201,9 @@ function SubView({ view, onBack }: { view: View; onBack: () => void }) {
 
 function Settings() {
   const s = useGameStore(useShallow((st) => ({ sound: st.soundVolume, music: st.musicVolume, shake: st.screenShake, muted: st.muted, set: st.setSettings })));
-  // the music slider plays the shop tune so you can hear it; outside the shop it stops again on the way out
+  // the title screen has no music, so the slider plays the table tune there until you leave the page
   useEffect(() => () => {
-    if (useGameStore.getState().phase !== 'SHOP') shopMusic(false);
+    if (useGameStore.getState().phase === 'MENU') playMusic(null);
   }, []);
   return (
     <div className="space-y-5">
@@ -219,7 +219,7 @@ function Settings() {
         onChange={(v) => {
           unlockAudio();
           s.set({ musicVolume: v, muted: false });
-          shopMusic(true);
+          if (useGameStore.getState().phase === 'MENU') playMusic('table');
         }}
       />
       <label className="flex cursor-pointer items-center justify-between text-[16px] font-medium">
@@ -263,9 +263,9 @@ function Credits() {
         </dd>
       </div>
       <div>
-        <dt>Shop music</dt>
+        <dt>Music</dt>
         <dd>
-          “Buy something!” by CleytonKauffman, from <Link href="https://opengameart.org/content/shop-theme">OpenGameArt</Link>
+          Shop: “<Link href="https://opengameart.org/content/shop-theme">Buy something!</Link>” by CleytonKauffman. Table: “<Link href="https://opengameart.org/content/icy-cold-blues">Icy Cold Blues</Link>” by Julie Damsgaard (Spring Spring).
         </dd>
       </div>
       <div>

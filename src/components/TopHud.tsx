@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { setLevels } from '../game/audio';
+import { playMusic, setLevels } from '../game/audio';
 import { BOSS_BY_ID } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
@@ -30,6 +30,8 @@ export function TopHud() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => setLevels(s.muted ? 0 : s.sound, s.muted ? 0 : s.music), [s.muted, s.sound, s.music]);
+  const tune = s.phase === 'SHOP' ? 'shop' : s.phase === 'MENU' || s.phase === 'GAME_OVER' || s.phase === 'VICTORY' ? null : 'table';
+  useEffect(() => playMusic(tune), [tune]);
   if (s.phase === 'MENU') return null;
 
   const pct = Math.min(1, s.score / s.target);

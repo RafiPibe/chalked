@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { sfx, shopMusic } from '../game/audio';
+import { sfx } from '../game/audio';
 import { MAX_RELICS, PRICES } from '../game/config';
 import { BOSS_BY_ID, CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
 import { engine } from '../game/engine';
@@ -43,10 +43,6 @@ function ShopSheet() {
   const [preview, setPreview] = useState<number | null>(null);
   const [spent, setSpent] = useState({ amount: 0, id: 0 });
   const [line, setLine] = useState('Step right up');
-  useEffect(() => {
-    shopMusic(true);
-    return () => shopMusic(false);
-  }, []);
   if (!s.shop) return null;
   const shop = s.shop;
   const rerollCost = PRICES.reroll + shop.rerolls;

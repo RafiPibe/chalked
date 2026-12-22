@@ -42,3 +42,5 @@ Deploys to Vercel as a static Vite site with no extra config (build `npm run bui
 Relic and boss icons are from [game-icons.net](https://game-icons.net) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): crossed chains, poker hand and horned skull by Lorc; chameleon by DarkZaitzev; the rest by Delapouite. The cue is from [UIX Icons](https://github.com/mdrakibshekh/uix-icons) (MIT). Icons were recoloured.
 
 Shop music is "Buy something!" by CleytonKauffman, from [OpenGameArt](https://opengameart.org/content/shop-theme) (CC0).
+
+Table music is "Icy Cold Blues" by Julie Damsgaard (Spring Spring), from [OpenGameArt](https://opengameart.org/content/icy-cold-blues) (CC0). The organ and piano versions are joined into one loop.
