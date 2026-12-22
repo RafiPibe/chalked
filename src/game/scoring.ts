@@ -115,6 +115,16 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     addMult({ label: `RUN ×${s.length}`, value: s.bonus, source: 'trick', ballId: p.id, x: p.x, y: p.y });
   }
 
+  const potted = input.pottedNumbers.slice();
+  for (const p of pots) {
+    const same = potted.filter((n) => n === p.number).length;
+    potted.push(p.number);
+    if (!same) continue;
+    const v = SCORE.pair * same;
+    bumpTrick(p.id, v);
+    addMult({ label: same === 1 ? `Pair of ${p.number}s` : `${same + 1} of a kind`, value: v, source: 'trick', ballId: p.id, x: p.x, y: p.y });
+  }
+
   // 3. Cards, in play order (each card counted once)
   const seen = new Set<string>();
   for (const id of played) {

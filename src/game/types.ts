@@ -128,6 +128,7 @@ export interface ScoringInput {
   relics: string[]; // relic ids in slot order
   finishes: { finish: Finish; name: string; relicSlot?: number }[]; // on the played cards, then on the relics
   streak: RunStreakState;
+  pottedNumbers: number[]; // by earlier shots this rack
   glassPolishUsed: boolean;
   transformedIds: number[];
 }

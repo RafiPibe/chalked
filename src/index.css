@@ -368,6 +368,103 @@ button:disabled {
   color: #e6dcff;
   background: #3a3348;
 }
+/* What to do with a picked card: two stubs torn off a ticket. */
+.stub {
+  height: 30px;
+  padding: 2px 11px 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1;
+  white-space: nowrap;
+  color: #2a1a0e;
+  background: radial-gradient(circle at 0 50%, transparent 4px, #efe0bf 4.5px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 4px, #efe0bf 4.5px) 100% 0 / 51% 100% no-repeat;
+  filter: drop-shadow(0 3px 5px rgb(0 0 0 / 0.6));
+  transition: translate 120ms var(--ease-out);
+}
+.stub-play {
+  color: #fff3dc;
+  background: radial-gradient(circle at 0 50%, transparent 4px, #a3211c 4.5px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 4px, #a3211c 4.5px) 100% 0 / 51% 100% no-repeat;
+}
+.stub:hover:not(:disabled) {
+  translate: 0 -2px;
+}
+.stub:disabled {
+  filter: grayscale(0.7) brightness(0.7);
+}
+/* Wooden sign with a brass screw at each end. */
+.plaque {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 1px 15px 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1;
+  white-space: nowrap;
+  color: #f6e3bf;
+  border-radius: 4px;
+  background:
+    radial-gradient(circle at 7px 50%, #e3c581 1.6px, #3a2110 2px 2.6px, transparent 3px),
+    radial-gradient(circle at calc(100% - 7px) 50%, #e3c581 1.6px, #3a2110 2px 2.6px, transparent 3px),
+    repeating-linear-gradient(1deg, rgb(0 0 0 / 0.13) 0 1px, transparent 1px 5px),
+    linear-gradient(#74482a, #4d2c17);
+  box-shadow:
+    inset 0 1px 0 rgb(255 220 170 / 0.3),
+    inset 0 -2px 0 rgb(0 0 0 / 0.3),
+    0 2px 6px rgb(0 0 0 / 0.5);
+  transition: filter 150ms, transform 120ms var(--ease-out);
+}
+.plaque:hover {
+  filter: brightness(1.18);
+}
+.plaque:active {
+  transform: translateY(1px);
+}
+/* The ball cabinet on the wall: wood frame, felt back, balls on shelves. */
+.cabinet {
+  border: 14px solid;
+  border-color: #6b4326 #4d2c17 #3a2110 #573319;
+  border-radius: 8px;
+  background: #14422f;
+  box-shadow:
+    inset 0 5px 16px rgb(0 0 0 / 0.55),
+    0 20px 56px rgb(0 0 0 / 0.6);
+}
+.brass-plate {
+  padding: 5px 22px 2px;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1;
+  color: #2e2009;
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 9px 50%, #5c4219 2px, transparent 2.6px),
+    radial-gradient(circle at calc(100% - 9px) 50%, #5c4219 2px, transparent 2.6px),
+    linear-gradient(165deg, #f0d79a, #b8914c 65%, #d3ad66);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
+}
+.shelf-lip {
+  height: 21px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 21px;
+  text-align: center;
+  color: #f6e3bf;
+  background: linear-gradient(#7a4d2d, #57331b 4px, #452713);
+  box-shadow: 0 5px 7px rgb(0 0 0 / 0.35);
+}
+/* Cardstock slip for the ball under the pointer. */
+.ball-tag {
+  padding: 10px 14px 10px 10px;
+  color: #2a1a0e;
+  border-radius: 3px;
+  background: linear-gradient(160deg, #f3ead6, #dfcfae);
+  box-shadow:
+    inset 0 0 0 1px rgb(110 74 30 / 0.35),
+    0 8px 18px rgb(0 0 0 / 0.55);
+}
 /* Masking tape stuck on the table's rail, with the house's note on it. */
 .tape {
   position: absolute;
@@ -429,11 +526,11 @@ button:disabled {
   -webkit-text-stroke: 5px var(--g);
   paint-order: stroke fill;
 }
-.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .matchbook-text {
+.card-peek:is(:hover, .picked, :focus-visible, :has(:focus-visible)) .matchbook-text {
   transform: none;
 }
-.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .matchbook-text::before,
-.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .matchbook-text p {
+.card-peek:is(:hover, .picked, :focus-visible, :has(:focus-visible)) .matchbook-text::before,
+.card-peek:is(:hover, .picked, :focus-visible, :has(:focus-visible)) .matchbook-text p {
   opacity: 1;
 }
 /* the plain version of a card with a finish, held up above it */
@@ -447,9 +544,12 @@ button:disabled {
   pointer-events: none;
   transition: opacity 150ms;
 }
-.card-peek:is(:hover, :focus-visible, :has(:focus-visible)) .card-original {
+.card-peek:is(:hover, .picked, :focus-visible, :has(:focus-visible)) .card-original {
   visibility: visible;
   opacity: 1;
+}
+.picked .card-original {
+  display: none;
 }
 .card-original .tape {
   top: -9px;

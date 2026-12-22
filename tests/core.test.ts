@@ -42,6 +42,7 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
     relics: [],
     finishes: [],
     streak: EMPTY_STREAK,
+    pottedNumbers: [],
     glassPolishUsed: false,
     transformedIds: [],
     ...over,
@@ -49,6 +50,17 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
 }
 
 describe('scoring formula', () => {
+  it('potting a number again makes a pair, then three of a kind', () => {
+    const first = scoreShot(input([pot(5, 0)]));
+    const pair = scoreShot(input([pot(5, 0)], { pottedNumbers: [5, 9] }));
+    expect(pair.mult).toBeCloseTo(first.mult + 1.5);
+    expect(pair.items.map((i) => i.label)).toContain('Pair of 5s');
+    expect(scoreShot(input([pot(5, 0)], { pottedNumbers: [5, 5] })).mult).toBeCloseTo(first.mult + 3);
+    // both in one shot
+    const both = scoreShot(input([{ ...pot(5, 0), id: 1 }, { ...pot(5, 1), id: 2 }]));
+    expect(both.items.filter((i) => i.label === 'Pair of 5s')).toHaveLength(1);
+  });
+
   it('starter basics add a little only when a ball is potted', () => {
     const played = ['chalk_up', 'little_extra', 'tip_jar'];
     const plain = scoreShot(input([pot(1, 0)]));
@@ -438,6 +450,24 @@ describe('finishes', () => {
     st().resolveShot({ pots: [], cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: null }, st().tableIds);
     st().endScoring(st().tableIds);
     expect([...st().hand, ...st().deck, ...st().discard]).toEqual([card]);
+  });
+
+  it('a discarded card stays gone when cards are taken back, and the next shot refills the hand', () => {
+    st().newRun();
+    const card = (uid: string, cardId = 'chalk_up') => ({ uid, cardId });
+    const hand = [card('a'), card('b', 'chalk_reserve')];
+    const deck = ['c', 'd', 'e', 'f', 'g', 'h'].map((u) => card(u));
+    useGameStore.setState({ hand, deck, discard: [], turnSnapshot: { ...st().turnSnapshot!, hand, deck, discard: [] } });
+    st().playCard('b'); // draws c
+    expect(st().discardCard('c')).toBe(false); // drawn during this shot
+    expect(st().discardCard('a')).toBe(true);
+    st().clearPlayed();
+    expect(st().hand.map((c) => c.uid)).toEqual(['b']);
+    expect(st().discard.map((c) => c.uid)).toEqual(['a']);
+    st().fireShot(0);
+    st().resolveShot({ pots: [], cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: null }, st().tableIds);
+    st().endScoring(st().tableIds);
+    expect(st().hand.map((c) => c.uid)).toEqual(['b', 'c', 'd', 'e', 'f']);
   });
 
   it('a Shadow relic fits when the slots are full, and selling it takes its slot away', () => {

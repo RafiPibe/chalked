@@ -274,6 +274,12 @@ function Credits() {
           From <Link href="https://www.myinstants.com">Myinstants</Link>
         </dd>
       </div>
+      <div>
+        <dt>Cards</dt>
+        <dd>
+          <Link href="https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips">Casino Audio</Link> by Kenney, CC0
+        </dd>
+      </div>
     </dl>
   );
 }

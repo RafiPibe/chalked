@@ -264,6 +264,7 @@ interface Data {
   sealedPockets: number[];
   intro: 'block' | 'laugh' | 'leave' | null; // opening of a boss rack, run by the engine
   tableIds: number[];
+  pottedNumbers: number[]; // scored since the balls were racked, for pairs
   pottedIds: number[]; // off the table this rack, in the order they dropped
   turnSnapshot: TurnSlice | null;
   glassPolishUsed: boolean;
@@ -301,6 +302,7 @@ interface Actions {
   quitToMenu(): void;
   recoverAfterReload(): void;
   playCard(uid: string): boolean;
+  discardCard(uid: string): boolean;
   unplayCard(uid: string): void;
   clearPlayed(): void;
   pickTarget(ballId: number): boolean;
@@ -361,6 +363,7 @@ const initialData = (): Data => ({
   sealedPockets: [],
   intro: null,
   tableIds: [],
+  pottedNumbers: [],
   pottedIds: [],
   turnSnapshot: null,
   glassPolishUsed: false,
@@ -480,6 +483,7 @@ export const useGameStore = create<GameStore>()(
           shotsLeft: SHOTS_PER_RACK,
           isBreak: true,
           rackRunStreak: EMPTY_STREAK,
+          pottedNumbers: [],
           glassPolishUsed: false,
           rackChipsEarned: 0,
           lastShotHadEight: false,
@@ -569,6 +573,17 @@ export const useGameStore = create<GameStore>()(
           return commitPlay({ uid, cardId: def.id });
         },
 
+        /** Throw a card away; the next shot draws a new one. Only cards held since the shot began, or taking back Chalk Reserve could dig through the deck. */
+        discardCard(uid) {
+          const s = get();
+          const snap = s.turnSnapshot;
+          const card = s.hand.find((c) => c.uid === uid);
+          if (s.phase !== 'AIMING' || !card || uid === s.lockedCardUid || !snap?.hand.some((c) => c.uid === uid)) return false;
+          const drop = (t: TurnSlice) => ({ hand: t.hand.filter((c) => c.uid !== uid), discard: [...t.discard, card] });
+          set({ ...drop(s), turnSnapshot: { ...snap, ...drop(snap) }, targeting: null });
+          return true;
+        },
+
         unplayCard(uid) {
           const s = get();
           if (s.phase !== 'AIMING' || !s.turnSnapshot) return;
@@ -650,6 +665,7 @@ export const useGameStore = create<GameStore>()(
               ...s.relics.map((id, relicSlot) => ({ finish: s.relicFinishes[id], name: RELIC_BY_ID[id].name, relicSlot })),
             ].flatMap(({ finish, ...f }) => (finish ? [{ finish, ...f }] : [])),
             streak: s.rackRunStreak,
+            pottedNumbers: s.pottedNumbers,
             glassPolishUsed: s.glassPolishUsed,
             transformedIds,
           });
@@ -686,6 +702,7 @@ export const useGameStore = create<GameStore>()(
             chips: s.chips + result.chips,
             rackChipsEarned: s.rackChipsEarned + result.chips,
             rackRunStreak: result.nextStreak,
+            pottedNumbers: result.busted ? s.pottedNumbers : [...s.pottedNumbers, ...t.pots.map((p) => p.number)],
             glassPolishUsed: result.glassPolishUsed,
             bonusChalkNext: s.bonusChalkNext + result.bonusChalkNext,
             pendingLock: s.activeBoss === 'tax_collector' && result.lockNextCard,
@@ -736,7 +753,7 @@ export const useGameStore = create<GameStore>()(
           }
           if (tableEmpty) {
             const ids = s.runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id);
-            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true });
+            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true, pottedNumbers: [] });
           }
           set(startTurn());
           return { clearBonus, won: false, respawn: tableEmpty };

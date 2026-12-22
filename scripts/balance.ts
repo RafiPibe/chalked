@@ -154,7 +154,7 @@ function worth(shot: Shot, cards: CardInstance[], wash?: 'solid' | 'stripe'): nu
     totalCushionHits: 3, totalCollisions: 3, scratch: false, earlyEightPotted: early,
     played: ids, relics: s.relics,
     finishes: [...cards.map((c) => ({ finish: c.finish, name: '' })), ...s.relics.map((id) => ({ finish: s.relicFinishes[id], name: '' }))].flatMap((f) => (f.finish ? [{ finish: f.finish, name: '' }] : [])),
-    streak: s.rackRunStreak, glassPolishUsed: s.glassPolishUsed, transformedIds: changed,
+    streak: s.rackRunStreak, pottedNumbers: s.pottedNumbers, glassPolishUsed: s.glassPolishUsed, transformedIds: changed,
   };
   const r = scoreShot(input);
   // a longer run pays again on later shots, if the next number is still up

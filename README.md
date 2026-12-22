@@ -2,7 +2,7 @@
 
 A single-player 8-ball pool roguelike deckbuilder. Stack the deck. Bend the felt.
 
-4 venues × 3 racks, 7 shots per rack. Pot balls in number order for Run Streak mult, play cards onto each shot, and permanently repaint your 15-ball roster as the run goes on. Everything runs in the browser; progress lives in `localStorage`.
+4 venues × 3 racks, 7 shots per rack. Pot balls in number order for Run Streak mult, pot the same number twice in a rack for a pair, play cards onto each shot, and permanently repaint your 15-ball roster as the run goes on. Everything runs in the browser; progress lives in `localStorage`.
 
 ## Run it
 

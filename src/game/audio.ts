@@ -41,7 +41,7 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'beep', 'chime', 'shop', 'table'])
+    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'laugh', 'beep', 'chime', 'card', 'shop', 'table'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
@@ -204,6 +204,10 @@ export const sfx = {
     const g = env(c, 0.18, 0.015, 0.11);
     noise(c, g, 'bandpass', 5200, 0.9, 0.16);
     noise(c, env(c, 0.08, 0.004, 0.05), 'highpass', 7000, 0.5, 0.07);
+  },
+  /** A card sliding over the table: dealt into the hand, or slower when thrown away. */
+  card(rate = 0.95 + Math.random() * 0.15) {
+    playSample('card', 0.6, 0.25, 0.4, 0.03, rate);
   },
   /** Cash register for purchases. */
   kaching() {

@@ -9,6 +9,7 @@ import type { Ident, RunBall } from '../game/types';
 import { hasRelicRoom, nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
+import { RackIcon } from './HandDock';
 import { BossIcon, RelicIcon } from './RelicIcon';
 import { FinishLine, RelicRack } from './RelicRack';
 
@@ -81,7 +82,8 @@ function ShopSheet() {
             <button className="btn btn-secondary" onClick={() => setPeek(true)}>
               Show table
             </button>
-            <button className="btn btn-secondary" onClick={() => s.inspector(true)}>
+            <button className="plaque" onClick={() => s.inspector(true)}>
+              <RackIcon />
               Rack inspector
             </button>
           </div>

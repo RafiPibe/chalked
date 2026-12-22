@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
+import { SCORE } from '../game/config';
 import { MODIFIER_BY_ID } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import { applyBallTransform, effectiveIdent, formatBeforeAfter, identLabel, isMutated, mirrorBall, previewLabel, scoredValue, suitName } from '../game/transforms';
@@ -14,6 +15,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
       runBalls: st.runBalls,
       temp: st.tempOverrides,
       streak: st.rackRunStreak,
+      potted: st.pottedNumbers,
       played: st.played,
       tableIds: st.tableIds,
       targeting: st.targeting,
@@ -44,8 +46,8 @@ export function BallTooltip({ width, height }: { width: number; height: number }
         <div className="flex items-center gap-2">
           <BallSwatch ident={null} cue size={26} />
           <div>
-            <div className="text-[15px] font-medium leading-5">Cue ball</div>
-            <div className="text-[12px] text-fg-2">Set spin bottom right, pull back to shoot</div>
+            <div className="font-display text-[24px] leading-none">Cue ball</div>
+            <div className="text-[13px] leading-4">Set spin bottom right, pull back to shoot</div>
           </div>
         </div>
       );
@@ -63,6 +65,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
     });
     const nexts = nextTargetNumbers(s.streak, bridgeActive(s));
     const inRun = nexts.includes(eff.number);
+    const same = s.potted.filter((n) => n === eff.number).length;
     const runLen = s.streak.rackRunSequence.length + 1;
 
     let preview: { text: string; warn?: string } | null = null;
@@ -95,45 +98,50 @@ export function BallTooltip({ width, height }: { width: number; height: number }
         <div className="flex items-center gap-2">
           <BallSwatch ident={eff} modifier={ball.modifier} size={28} />
           <div className="min-w-0">
-            <div className="text-[15px] font-medium leading-5">{identLabel(eff)}</div>
-            <div className="text-[12px] text-fg-2">
-              Base <span className="font-medium tabular-nums text-fg">{value}</span>
+            <div className="font-display text-[24px] leading-none">{identLabel(eff)}</div>
+            <div className="text-[13px] leading-4">
+              Base <span className="font-semibold tabular-nums">{value}</span>
               {ball.modifier === 'glass' && <span> (×2.5 glass)</span>}
-              {s.temp[ball.id] && <span className="text-teal"> · washed this shot</span>}
+              {s.temp[ball.id] && <span className="text-[#0f5a51]">, washed this shot</span>}
             </div>
           </div>
         </div>
         {(ball.modifier || (eff.suit === 'eight' && otherNonEight && !earlyEightCard)) && (
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px]">
             {ball.modifier && (
-              <span className="flex items-center gap-1.5 text-fg">
+              <span className="flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: MODIFIER_BY_ID[ball.modifier].color }} />
                 {ball.modifier === 'gold' ? 'Gold +$4' : MODIFIER_BY_ID[ball.modifier].name}
                 {ball.modifier === 'glass' && ball.glassHits > 0 ? ', cracked' : ''}
               </span>
             )}
             {eff.suit === 'eight' && otherNonEight && !earlyEightCard && (
-              <span className="flex items-center gap-1.5 text-neg">
-                <span className="h-1.5 w-1.5 rounded-full bg-neg" />
+              <span className="flex items-center gap-1.5 text-[#a3211c]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#a3211c]" />
                 Early-8 bust
               </span>
             )}
           </div>
         )}
         {mutated && (
-          <div className="mt-1 text-[12px] text-fg-3">
-            Was {suitName(ball.originalSuit) === 'Eight' ? '8-Ball' : `${suitName(ball.originalSuit)} ${ball.originalNumber}`} · Slot #{ball.id}
+          <div className="mt-1 text-[12px] text-[#5f452c]">
+            Was {suitName(ball.originalSuit) === 'Eight' ? '8-Ball' : `${suitName(ball.originalSuit)} ${ball.originalNumber}`}
           </div>
         )}
         {inRun && (
-          <div className="mt-2 text-[12px] font-medium text-amber">
-            Next in run → +{runStepBonus(runLen).toFixed(1)}× mult
+          <div className="mt-2 text-[12px] font-semibold text-[#8a4b08]">
+            Next in run, +{runStepBonus(runLen).toFixed(1)}× mult
+          </div>
+        )}
+        {same > 0 && (
+          <div className="mt-2 text-[12px] font-semibold text-[#0f5a51]">
+            {same === 1 ? 'Makes a pair' : `Makes ${same + 1} of a kind`}, +{(SCORE.pair * same).toFixed(1)}× mult
           </div>
         )}
         {preview && (
-          <div className="mt-2 border-t border-line pt-2 text-[12px] text-teal">
+          <div className="mt-2 border-t border-[#2a1a0e]/25 pt-2 text-[12px] font-medium text-[#0f5a51]">
             {preview.text}
-            {preview.warn && <div className="text-neg">{preview.warn}</div>}
+            {preview.warn && <div className="text-[#a3211c]">{preview.warn}</div>}
           </div>
         )}
       </>
@@ -144,7 +152,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
   return (
     <div
       ref={ref}
-      className="surface pointer-events-none absolute z-20 max-w-64 rounded-xl p-3 shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
+      className="ball-tag pointer-events-none absolute z-20 max-w-64"
       style={{ left, top }}
     >
       {body}

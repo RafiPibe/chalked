@@ -86,6 +86,7 @@ export const SCORE = {
   multiPot: 0.5,
   clean: 25,
   runStep: 1,
+  pair: 1.5, // for each earlier pot of the same number this rack
 };
 
 // ── Ball colours (classic billiard pairs) ───────────────────────────
