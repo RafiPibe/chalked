@@ -9,7 +9,7 @@ import type { Ident, RunBall } from '../game/types';
 import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
-import { RelicIcon } from './RelicIcon';
+import { BossIcon, RelicIcon } from './RelicIcon';
 import { RelicRack } from './RelicRack';
 
 type Service = 'modifier' | 'repaint' | 'remove' | null;
@@ -146,13 +146,20 @@ function ShopSheet() {
             <div className="flex min-h-0 flex-col gap-4">
               <Workbench buy={buy} onPreview={setPreview} />
               <div className="flex items-center justify-between gap-4">
-                <p className="text-[13px] leading-5 text-fg-2">
+                <div className="text-[13px] leading-5 text-fg-2">
                   {venueName(next.venue)}, rack {next.rack + 1}
                   <span className="block">
                     Beat <span className="font-medium tabular-nums text-fg">{next.target.toLocaleString()}</span>
                   </span>
-                  {next.boss && <span className="block text-neg">Boss: {BOSS_BY_ID[next.boss].name}</span>}
-                </p>
+                  {next.boss && (
+                    <span className="mt-1 flex items-center gap-2">
+                      <BossIcon className="size-7 shrink-0 text-[#ff5a52]" />
+                      <span className="leading-4">
+                        Impending doom: <span className="block font-medium text-[#ff5a52]">{BOSS_BY_ID[next.boss].name}</span>
+                      </span>
+                    </span>
+                  )}
+                </div>
                 <button onClick={s.leave} className="btn btn-primary btn-lg">
                   Next rack
                 </button>

@@ -82,7 +82,7 @@ function Summary() {
         <h2 className="chalked font-display text-[52px] leading-none">{venueDone ? `${venueName(s.venueIndex)} cleared` : `Rack ${s.rackIndex + 1} cleared`}</h2>
         <RackProgress venue={venueName(s.venueIndex)} cleared={s.rackIndex + 1} />
       </div>
-      {s.boss && <p className="relative z-10 mt-1 text-[14px] text-fg-2">You beat the boss table, {BOSS_BY_ID[s.boss].name}</p>}
+      {s.boss && <p className="relative z-10 mt-1 text-[14px] text-fg-2">You survived the impending doom: {BOSS_BY_ID[s.boss].name}</p>}
 
       <div className="mt-4 flex items-end justify-between gap-6 tabular-nums">
         <span className="relative isolate">
@@ -127,7 +127,7 @@ function Summary() {
             <p className="flex items-center gap-3 font-display text-[28px] leading-none text-[#ff5a52]">
               <BossIcon className="size-11 shrink-0" />
               <span>
-                <span className="sr-only">Next is a boss table: </span>
+                <span className="mb-1 block font-ui text-[13px] text-fg-2">Impending doom:</span>
                 {BOSS_BY_ID[next.boss].name}
               </span>
             </p>

@@ -6,6 +6,7 @@ import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
 import { bridgeActive, globalRack, useGameStore, venueName } from '../store/gameStore';
 import { PauseMenu } from './Menu';
+import { BossIcon } from './RelicIcon';
 
 export function TopHud() {
   const s = useGameStore(
@@ -59,7 +60,8 @@ export function TopHud() {
         {boss && (
           <div title={boss.text}>
             <div className="flex items-center gap-2 truncate text-[14px] font-medium leading-5">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-neg" />
+              <BossIcon className="size-5 shrink-0 text-[#ff5a52]" />
+              <span className="sr-only">Impending doom:</span>
               {boss.name}
             </div>
             <div className="line-clamp-2 text-[12px] leading-4 text-fg-2">{boss.text}</div>
