@@ -18,7 +18,7 @@ export function CardView({ cardId, finish, dim, locked, selected }: { cardId: st
       >
         <CardArt id={cardId} />
         <div className="absolute left-1.5 top-2">
-          <ChalkCost cost={cardCost({ cardId, finish })} />
+          <ChalkCost cost={cardCost({ cardId, finish })} was={def.cost} />
         </div>
         <div className="matchbook-text">
           <div className="whitespace-nowrap font-display text-[18px] leading-[18px]">{def.name}</div>
@@ -82,14 +82,21 @@ function Chain({ angle, delay }: { angle: number; delay: number }) {
   );
 }
 
-/** The signature: a cube of cue chalk with the cost pressed into it. */
-export function ChalkCost({ cost }: { cost: number }) {
+/** The signature: a cube of cue chalk with the cost pressed into it. A discount leaves the old cost crossed out beside it. */
+function ChalkCost({ cost, was }: { cost: number; was: number }) {
+  const cut = cost < was;
   return (
     <span
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded font-display text-base leading-none text-white"
+      className="flex h-6 min-w-6 shrink-0 items-center justify-center gap-1.5 rounded px-1.5 font-display text-base leading-none text-white"
       style={{ background: '#4b8ec2', boxShadow: 'inset 0 -2px 0 rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.3)' }}
-      title={`${cost} Chalk`}
+      title={cut ? `${cost} Chalk, was ${was}` : `${cost} Chalk`}
     >
+      {cut && (
+        <s className="relative no-underline">
+          {was}
+          <span className="absolute -inset-x-[3px] top-1/2 h-[1.5px] -translate-y-1/2 -rotate-[30deg] bg-[#0b0d14]" />
+        </s>
+      )}
       {cost}
     </span>
   );
