@@ -131,6 +131,29 @@ export const BOSSES: BossDef[] = [
 
 export const BOSS_BY_ID: Record<string, BossDef> = Object.fromEntries(BOSSES.map((b) => [b.id, b]));
 
+/** What the Devil draws from: two more cards every venue. */
+const DEVIL_CARDS = ['chalk_up', 'little_extra', 'rail_tax', 'power_break', 'stripe_fever', 'double_or_nothing', 'solid_surge', 'magnetic_pocket', 'clean_sweep', 'last_call'];
+export const devilDeck = (venue: number) => DEVIL_CARDS.slice(0, 4 + venue * 2);
+
+export interface DealDef {
+  id: string;
+  name: string;
+  gain: string;
+  curse: string; // for the rack about to start
+}
+
+export const DEALS: DealDef[] = [
+  { id: 'blood_money', name: 'Blood money', gain: '$12, cash in hand.', curse: 'You get one shot fewer this rack.' },
+  { id: 'loan', name: 'A small loan', gain: 'A relic off his own shelf.', curse: 'He starts this rack with points on the board.' },
+  { id: 'marked_card', name: 'Marked card', gain: 'A Foil card for your deck.', curse: 'You get 1 less Chalk on every shot this rack.' },
+  { id: 'gold_teeth', name: 'Gold teeth', gain: 'Two of your balls turn gold.', curse: 'You only hold 3 cards this rack.' },
+  { id: 'blind_faith', name: 'Blind faith', gain: '$15, no questions asked.', curse: 'No aim line this rack.' },
+  { id: 'greased_palm', name: 'Greased palm', gain: '$10, slipped under the table.', curse: 'The felt is slick on your shots this rack: 35% less friction.' },
+];
+export const DEAL_BY_ID: Record<string, DealDef> = Object.fromEntries(DEALS.map((d) => [d.id, d]));
+
+export const LEVELS = ['Easy', 'Normal', 'Hard'] as const;
+
 export const ARCHETYPE_STYLE: Record<Archetype, { label: string; color: string; strip: string }> = {
   physics: { label: 'Physics', color: '#4b8ec2', strip: '#24506f' },
   chaos: { label: 'Chaos', color: '#d0603a', strip: '#7c2f17' },

@@ -4,7 +4,7 @@ import { sfx } from '../game/audio';
 import { RACK_CHIPS_PER_SHOT, RACKS_PER_VENUE } from '../game/config';
 import { BOSS_BY_ID } from '../game/content';
 import { scoreHeat } from '../game/scoring';
-import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
+import { devils, nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { Flames } from './Flames';
 import { BossIcon } from './RelicIcon';
 
@@ -44,17 +44,18 @@ function Summary() {
       payout: st.payout,
       boss: st.activeBoss,
       score: st.currentScore,
-      target: st.targetScore,
+      duel: st.mode === 'devil',
+      target: devils(st)?.currentScore ?? st.targetScore,
       runScore: st.runScore,
       glassBroke: st.runBalls.some((b) => b.shatteredInVenue),
       next: st.continueFromVenue,
     })),
   );
-  const shots = s.payout?.shotsLeft ?? 0;
+  const shots = s.duel ? 0 : (s.payout?.shotsLeft ?? 0); // a duel pays nothing for them
   const eight = s.payout?.eightBonus ?? 0;
   const baseAt = COUNT_MS + 200;
   const shotsAt = baseAt + ROW_MS;
-  const eightAt = shotsAt + ROW_MS + shots * MARK_MS;
+  const eightAt = shotsAt + (s.duel ? 0 : ROW_MS) + shots * MARK_MS;
   const totalAt = eightAt + (eight ? ROW_MS : 0) + 100;
   const [ms, skip] = useElapsed(totalAt);
 
@@ -62,7 +63,7 @@ function Summary() {
   const marks = Math.max(0, Math.min(shots, Math.floor((ms - shotsAt) / MARK_MS)));
   const beat = score >= s.target;
   const done = ms >= totalAt;
-  const heat = scoreHeat(score, s.target);
+  const heat = scoreHeat(score, Math.max(1, s.target));
   // the bar runs past the target, so clearing it is something you watch happen
   const barMax = Math.max(s.score, s.target * 1.1);
 
@@ -91,7 +92,7 @@ function Summary() {
         </span>
         <p className="text-right text-[15px] text-fg-2">
           Next: {venueDone ? `${venueName(next.venue)}, rack 1` : `rack ${next.rack + 1}`}
-          <span className="block font-display text-[32px] leading-none text-fg">Beat {next.target.toLocaleString()}</span>
+          <span className="block font-display text-[32px] leading-none text-fg">{s.duel ? 'Beat the Devil' : `Beat ${next.target.toLocaleString()}`}</span>
         </p>
       </div>
       <div className="relative mt-4 h-2 rounded-full bg-black/35">
@@ -99,20 +100,22 @@ function Summary() {
         <div className={`absolute -top-1 h-4 w-0.5 ${beat ? 'bg-fg' : 'bg-fg-3'}`} style={{ left: `${(s.target / barMax) * 100}%` }} />
       </div>
       <div className="mt-2 flex justify-between text-[13px] tabular-nums text-fg-2">
-        <span>Target {s.target.toLocaleString()}</span>
+        <span>{s.duel ? 'The Devil' : 'Target'} {s.target.toLocaleString()}</span>
         <span>Run score {s.runScore.toLocaleString()}</span>
       </div>
 
       {s.payout && (
         <dl className="mt-5 tabular-nums">
-          <Line on={ms >= baseAt} label="Rack clear" amount={s.payout.base} />
-          <Line
-            on={ms >= shotsAt}
-            label={shots === 0 ? 'No shots left' : shots === 1 ? '1 shot left' : `${shots} shots left, $${RACK_CHIPS_PER_SHOT} each`}
-            amount={marks * RACK_CHIPS_PER_SHOT}
-          >
-            <Tally count={marks} />
-          </Line>
+          <Line on={ms >= baseAt} label={s.duel ? 'The Devil pays up' : 'Rack clear'} amount={s.payout.base} />
+          {!s.duel && (
+            <Line
+              on={ms >= shotsAt}
+              label={shots === 0 ? 'No shots left' : shots === 1 ? '1 shot left' : `${shots} shots left, $${RACK_CHIPS_PER_SHOT} each`}
+              amount={marks * RACK_CHIPS_PER_SHOT}
+            >
+              <Tally count={marks} />
+            </Line>
+          )}
           {eight > 0 && <Line on={ms >= eightAt} label={`8-ball on the last shot doubles the $${eight} this rack made`} amount={eight} />}
           <div className={`mt-2 flex items-baseline justify-between border-t-2 border-dashed border-fg/25 pt-3 transition-opacity duration-150 ${done ? 'opacity-100' : 'opacity-0'}`}>
             <dt className="text-[15px] font-medium">You earned</dt>

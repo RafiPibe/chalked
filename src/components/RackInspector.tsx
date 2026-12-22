@@ -2,7 +2,7 @@ import { useShallow } from 'zustand/shallow';
 import { CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
 import { identLabel, isMutated } from '../game/transforms';
 import type { CardInstance, RunBall } from '../game/types';
-import { canSellRelic, relicSlots, useGameStore } from '../store/gameStore';
+import { canSellRelic, mine, relicSlots, useGameStore } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 import { RelicIcon } from './RelicIcon';
@@ -41,7 +41,7 @@ function BallShelves({ balls, tableIds }: { balls: RunBall[]; tableIds?: number[
 
 export function RackInspector() {
   const { open, toggle, balls, tableIds, phase, deck, hand, discard, played, relics, finishes, slots, sellable } = useGameStore(
-    useShallow((s) => ({ open: s.inspectorOpen, toggle: s.toggleInspector, balls: s.runBalls, tableIds: s.tableIds, phase: s.phase, deck: s.deck, hand: s.hand, discard: s.discard, played: s.played, relics: s.relics, finishes: s.relicFinishes, slots: relicSlots(s), sellable: canSellRelic(s) })),
+    useShallow((s) => ({ open: s.inspectorOpen, toggle: s.toggleInspector, balls: s.runBalls, tableIds: s.tableIds, phase: s.phase, deck: mine(s).deck, hand: mine(s).hand, discard: mine(s).discard, played: mine(s).played, relics: mine(s).relics, finishes: mine(s).relicFinishes, slots: relicSlots(mine(s)), sellable: canSellRelic(s) })),
   );
   if (!open) return null;
   const counts = { solid: 0, stripe: 0, eight: 0 };

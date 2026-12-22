@@ -2,7 +2,11 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
   BASE_CHALK,
+  devilAt,
+  DUEL_CHIPS,
+  DUEL_SHOTS,
   HAND_SIZE,
+  LOAN_START,
   MAX_RELICS,
   PRICES,
   RACK_CHIPS_BASE,
@@ -15,7 +19,8 @@ import {
   targetFor,
   VENUES,
 } from '../game/config';
-import { BOSSES, CARD_BY_ID, cardCost, CARDS, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
+import { judge, otherGroup, type Group, type Ruling } from '../game/classic';
+import { BOSSES, CARD_BY_ID, cardCost, CARDS, DEALS, devilDeck, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
 import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, sameIdent, shiftSkipEight, shiftUp, suitFlip, tableWash } from '../game/transforms';
@@ -23,6 +28,8 @@ import type {
   CardInstance,
   Finish,
   HoverSnapshot,
+  Level,
+  Mode,
   Modifier,
   Phase,
   PlayedCard,
@@ -33,6 +40,7 @@ import type {
   ShopState,
   ShotMods,
   ShotTelemetry,
+  Side,
   Spin,
   TargetingState,
   TempOverrides,
@@ -239,7 +247,21 @@ export interface EndScoringOutcome {
   respawn: boolean;
 }
 
+/** What each side of a duel has of its own. On the Devil's turn his things are the live ones and yours wait on the `bench`. */
+const SEAT = [
+  'deck', 'hand', 'discard', 'played', 'chalk', 'chips', 'relics', 'relicFinishes', 'rackRunStreak', 'pottedNumbers', 'currentScore', 'shotsLeft',
+  'glassPolishUsed', 'rackChipsEarned', 'lastShotHadEight', 'bonusChalkNext', 'pendingLock', 'lockedCardUid',
+] as const;
+type Seat = Pick<Data, (typeof SEAT)[number]>;
+
 interface Data {
+  mode: Mode;
+  level: Level;
+  turn: Side;
+  bench: Seat | null; // Devil's Dealing only
+  deal: string | null; // on offer, in the DEAL phase
+  curse: string | null; // the deal you took, for this rack
+  classic: { group: Group | null; call: string }; // your group (the bot has the other), and what the referee last said
   phase: Phase;
   venueIndex: number;
   rackIndex: number;
@@ -300,7 +322,8 @@ interface Data {
 }
 
 interface Actions {
-  newRun(): void;
+  newRun(mode?: Mode, level?: Level): void;
+  answerDeal(sign: boolean): void;
   quitToMenu(): void;
   recoverAfterReload(): void;
   playCard(uid: string): boolean;
@@ -315,6 +338,7 @@ interface Actions {
   fireShot(aimedPocket: number): ShotMods;
   resolveShot(t: ShotTelemetry, tableIds: number[]): ShotResolution;
   endScoring(tableIds: number[]): EndScoringOutcome;
+  resolveClassic(t: ShotTelemetry, tableIds: number[]): Ruling;
   continueFromVenue(): void;
   goEndless(): void;
   leaveShop(): void;
@@ -343,6 +367,13 @@ interface Actions {
 export type GameStore = Data & Actions;
 
 const initialData = (): Data => ({
+  mode: 'chalked',
+  level: 0,
+  turn: 'you',
+  bench: null,
+  deal: null,
+  curse: null,
+  classic: { group: null, call: '' },
   phase: 'MENU',
   venueIndex: 0,
   rackIndex: 0,
@@ -418,7 +449,20 @@ export const relicSellPrice = (id: string, finish?: Finish) => Math.floor(((RELI
 /** Every Shadow relic brings its own slot. */
 export const relicSlots = (s: Pick<Data, 'relics' | 'relicFinishes'>) => MAX_RELICS + s.relics.filter((id) => s.relicFinishes[id] === 'shadow').length;
 export const hasRelicRoom = (s: Pick<Data, 'relics' | 'relicFinishes'>, finish?: Finish) => finish === 'shadow' || s.relics.length < relicSlots(s);
-export const canSellRelic = (s: Pick<Data, 'phase'>) => s.phase === 'SHOP' || s.phase === 'AIMING';
+export const canSellRelic = (s: Pick<Data, 'phase' | 'turn'>) => s.phase === 'SHOP' || (s.phase === 'AIMING' && s.turn === 'you');
+
+/** The state with your own hand, score and relics in it, whoever's turn it is. */
+export const mine = <T extends Data>(s: T): T => (s.turn === 'bot' && s.bench ? { ...s, ...s.bench } : s);
+/** The Devil's side of a duel. */
+export const devils = (s: Data): Seat | null => (s.turn === 'bot' ? s : s.bench);
+
+const bestOf = (s: Data) => (s.mode === 'chalked' ? Math.max(s.bestRunScore, s.runScore) : s.bestRunScore);
+const spareRelics = (s: Pick<Data, 'relics'>) => RELICS.filter((r) => !r.rare && !s.relics.includes(r.id));
+/** Points the Devil starts with when you owe him for a relic. */
+export const loanStart = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => Math.round((targetFor(s.venueIndex, s.rackIndex) * LOAN_START) / 10) * 10;
+/** A deal you could take right now. */
+const rollDeal = (s: Data) =>
+  shuffle(DEALS.filter((d) => (d.id === 'loan' ? hasRelicRoom(s) && spareRelics(s).length > 0 : d.id === 'gold_teeth' ? s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue).length > 1 : true)))[0].id;
 
 export const globalRack = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => s.venueIndex * RACKS_PER_VENUE + s.rackIndex + 1;
 /** The rack after this one: what the player is shopping for. */
@@ -453,10 +497,11 @@ export const useGameStore = create<GameStore>()(
       /** Begin a turn: draw up to 5, reset Chalk, snapshot for undo. */
       const startTurn = (): Partial<Data> => {
         const s = get();
-        const drawn = drawCards(s, Math.max(0, HAND_SIZE - s.hand.length));
+        const cursed = (id: string) => s.turn === 'you' && s.curse === id;
+        const drawn = drawCards(s, Math.max(0, (cursed('gold_teeth') ? 3 : HAND_SIZE) - s.hand.length));
         let locked: string | null = null;
         if (s.pendingLock && s.activeBoss === 'tax_collector' && drawn.hand.length) locked = drawn.hand[randInt(0, drawn.hand.length - 1)].uid;
-        const chalk = BASE_CHALK + s.bonusChalkNext + (s.relics.includes('high_roller') && s.chips >= 15 ? 1 : 0);
+        const chalk = BASE_CHALK + s.bonusChalkNext + (s.relics.includes('high_roller') && s.chips >= 15 ? 1 : 0) - (cursed('marked_card') ? 1 : 0);
         const patch: Partial<Data> = {
           ...drawn,
           chalk,
@@ -507,13 +552,62 @@ export const useGameStore = create<GameStore>()(
           tableIds: runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id),
           tableNonce: s.tableNonce + 1,
           tableLoadKind: 'rack',
+          curse: null,
         });
+        if (s.mode === 'devil') {
+          const hell = devilDeck(venueIndex).map((cardId, i) => ({ uid: `d${i}`, cardId }));
+          const { currentScore, rackRunStreak, pottedNumbers, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock } = get();
+          set({
+            shotsLeft: DUEL_SHOTS,
+            bench: {
+              currentScore, rackRunStreak, pottedNumbers, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock,
+              deck: s.level === 0 ? [] : shuffle(hell), hand: [], discard: [], played: [], chalk: BASE_CHALK, chips: 0, relics: [], relicFinishes: {}, shotsLeft: DUEL_SHOTS, bonusChalkNext: 0, lockedCardUid: null,
+            },
+          });
+          if (s.level === 2) return set({ phase: 'DEAL', deal: rollDeal(get()) });
+        }
+        set(startTurn()); // in a duel you always break: the break is a free shot, and worth a lot
+      };
+
+      /** Duel: put a side in the shooter's seat, and the other one's things on the bench. */
+      const sit = (side: Side) => {
+        const s = get();
+        if (s.turn === side || !s.bench) return;
+        set({ ...s.bench, bench: Object.fromEntries(SEAT.map((k) => [k, s[k]])) as Seat, turn: side });
+      };
+
+      /** Duel: pass the table on, or settle the rack once whoever is behind has no shots left. */
+      const passTable = (): 'won' | 'lost' | null => {
+        const you = mine(get());
+        const devil = devils(get())!;
+        const ahead = you.currentScore >= devil.currentScore;
+        if (ahead ? devil.shotsLeft <= 0 : you.shotsLeft <= 0) {
+          sit('you');
+          if (ahead) winRack({ base: DUEL_CHIPS, shots: 0 });
+          else finishRun('GAME_OVER');
+          return ahead ? 'won' : 'lost';
+        }
+        if (get().bench!.shotsLeft > 0) sit(get().turn === 'you' ? 'bot' : 'you');
+        // only for the flames on the score: this far ahead of the other side, and never of next to nothing
+        set({ targetScore: Math.max(get().bench!.currentScore, targetFor(get().venueIndex, get().rackIndex) / 2) });
         set(startTurn());
+        return null;
+      };
+
+      const winRack = ({ base, shots }: { base: number; shots: number }) => {
+        const s = get();
+        const eightBonus = s.lastShotHadEight ? base + shots + s.rackChipsEarned : 0;
+        const payout: RackPayout = { base, shots, shotsLeft: s.shotsLeft, earnedDuringRack: s.rackChipsEarned, eightBonus, total: base + shots + eightBonus };
+        set({ chips: s.chips + payout.total, payout });
+        const lastVenue = s.venueIndex === VENUES.length - 1;
+        const lastRack = s.rackIndex === RACKS_PER_VENUE - 1;
+        if (lastVenue && lastRack) finishRun('VICTORY');
+        else set({ phase: 'VENUE_CLEAR', bestRunScore: bestOf(s) }); // rack summary, then the shop
       };
 
       const finishRun = (phase: Phase) => {
         const s = get();
-        set({ phase, bestRunScore: Math.max(s.bestRunScore, s.runScore), hasRun: false, turnSnapshot: null, targeting: null });
+        set({ phase, bestRunScore: bestOf(s), hasRun: false, turnSnapshot: null, targeting: null });
       };
 
       const commitPlay = (play: PlayedCard): boolean => {
@@ -527,7 +621,7 @@ export const useGameStore = create<GameStore>()(
       return {
         ...initialData(),
 
-        newRun() {
+        newRun(mode = 'chalked', level = 0) {
           const prev = get();
           let uid = 0;
           const deck = shuffle(STARTER_DECK.map((cardId) => ({ uid: `c${uid++}`, cardId })));
@@ -544,8 +638,36 @@ export const useGameStore = create<GameStore>()(
             chips: 4,
             bossTwists: shuffle(BOSSES.map((b) => b.id)),
             hasRun: true,
+            mode,
+            level,
           });
-          setupRack(0, 0, true);
+          if (mode === 'classic') set({ phase: 'AIMING', deck: [], tableIds: get().runBalls.map((b) => b.id), tableNonce: prev.tableNonce + 1, tableLoadKind: 'rack' });
+          else setupRack(0, 0, true);
+        },
+
+        /** Take the Devil's deal or wave it away. Either way the rack starts. */
+        answerDeal(sign) {
+          const s = get();
+          if (s.phase !== 'DEAL' || !s.deal) return;
+          if (sign) {
+            const plain = () => shuffle(s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue)).slice(0, 2).map((b) => b.id);
+            const patch: Partial<Data> = { curse: s.deal };
+            if (s.deal === 'blood_money') Object.assign(patch, { chips: s.chips + 12, shotsLeft: s.shotsLeft - 1 });
+            if (s.deal === 'blind_faith') patch.chips = s.chips + 15;
+            if (s.deal === 'greased_palm') patch.chips = s.chips + 10;
+            if (s.deal === 'loan') {
+              patch.relics = [...s.relics, shuffle(spareRelics(s))[0].id];
+              patch.bench = { ...s.bench!, currentScore: loanStart(s) };
+            }
+            if (s.deal === 'marked_card') Object.assign(patch, { deck: shuffle([...s.deck, { uid: `c${s.uid}`, cardId: shuffle(CARDS.filter((c) => !c.basic))[0].id, finish: 'foil' as const }]), uid: s.uid + 1 });
+            if (s.deal === 'gold_teeth') {
+              const ids = plain();
+              patch.runBalls = s.runBalls.map((b) => (ids.includes(b.id) ? { ...b, modifier: 'gold' as const } : b));
+            }
+            set(patch);
+          }
+          set({ deal: null });
+          set(startTurn());
         },
 
         quitToMenu() {
@@ -562,7 +684,8 @@ export const useGameStore = create<GameStore>()(
           if (s.phase === 'SIMULATING' || s.phase === 'SCORING') {
             // a shot was interrupted by the reload: settle the turn without its result
             set({ discard: [...s.discard, ...s.played.map(toCard)], played: [], tempOverrides: {} });
-            if (get().shotsLeft <= 0) finishRun('GAME_OVER');
+            if (s.mode === 'devil') passTable();
+            else if (s.mode === 'chalked' && s.shotsLeft <= 0) finishRun('GAME_OVER');
             else set(startTurn());
           }
         },
@@ -649,7 +772,7 @@ export const useGameStore = create<GameStore>()(
           const mods = deriveShotMods(
             s.played.map((p) => p.cardId),
             s.relics,
-            s.activeBoss,
+            s.turn === 'you' && s.curse === 'greased_palm' ? 'slick_slate' : s.activeBoss,
             pocket,
           );
           set({ phase: 'SIMULATING', shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
@@ -678,6 +801,7 @@ export const useGameStore = create<GameStore>()(
             transformedIds,
             lastShot: !s.isBreak && s.shotsLeft === 0,
             coinHeads: Math.random() < 0.5,
+            cut: s.mode === 'devil' && s.turn === 'bot' ? devilAt(s.level, globalRack(s)).cut : undefined,
           });
           const chips = Math.max(0, s.chips + result.chips); // Hold My Beer can only take what you have
 
@@ -710,7 +834,7 @@ export const useGameStore = create<GameStore>()(
             breakdownShown: 0,
             coinInAir: false,
             currentScore: s.currentScore + result.total,
-            runScore: s.runScore + result.total,
+            runScore: s.turn === 'you' ? s.runScore + result.total : s.runScore,
             chips,
             rackChipsEarned: s.rackChipsEarned + chips - s.chips,
             rackRunStreak: result.nextStreak,
@@ -741,34 +865,56 @@ export const useGameStore = create<GameStore>()(
           let runScore = s.runScore;
           let clearBonus = 0;
           const tableEmpty = tableIds.length === 0;
-          if (tableEmpty && score < s.targetScore) {
+          if (tableEmpty && s.mode === 'chalked' && score < s.targetScore) {
             clearBonus = TABLE_CLEAR_BONUS * globalRack(s);
             score += clearBonus;
             runScore += clearBonus;
           }
           set({ currentScore: score, runScore, lastClearBonus: clearBonus });
 
-          if (score >= s.targetScore) {
-            const shots = RACK_CHIPS_PER_SHOT * s.shotsLeft;
-            const eightBonus = s.lastShotHadEight ? RACK_CHIPS_BASE + shots + s.rackChipsEarned : 0;
-            const payout: RackPayout = { base: RACK_CHIPS_BASE, shots, shotsLeft: s.shotsLeft, earnedDuringRack: s.rackChipsEarned, eightBonus, total: RACK_CHIPS_BASE + shots + eightBonus };
-            set({ chips: get().chips + payout.total, payout, bestRunScore: Math.max(s.bestRunScore, runScore) });
-            const lastVenue = s.venueIndex === VENUES.length - 1;
-            const lastRack = s.rackIndex === RACKS_PER_VENUE - 1;
-            if (lastVenue && lastRack) finishRun('VICTORY');
-            else set({ phase: 'VENUE_CLEAR' }); // rack summary, then the shop
-            return { clearBonus, won: true, respawn: false };
+          if (s.mode === 'chalked') {
+            if (score >= s.targetScore) {
+              winRack({ base: RACK_CHIPS_BASE, shots: RACK_CHIPS_PER_SHOT * s.shotsLeft });
+              return { clearBonus, won: true, respawn: false };
+            }
+            if (s.shotsLeft <= 0) {
+              finishRun('GAME_OVER');
+              return { clearBonus, won: false, respawn: false };
+            }
           }
-          if (s.shotsLeft <= 0) {
-            finishRun('GAME_OVER');
-            return { clearBonus, won: false, respawn: false };
-          }
+          if (s.mode === 'devil') {
+            const settled = passTable();
+            if (settled) return { clearBonus, won: settled === 'won', respawn: false };
+          } else set(startTurn());
           if (tableEmpty) {
             const ids = s.runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id);
-            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true, pottedNumbers: [] });
+            const { bench } = get();
+            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true, pottedNumbers: [], bench: bench && { ...bench, pottedNumbers: [] } });
           }
-          set(startTurn());
           return { clearBonus, won: false, respawn: tableEmpty };
+        },
+
+        /** Classic: no points, just the rules of 8-ball. */
+        resolveClassic(t, tableIds) {
+          const s = get();
+          const you = s.turn === 'you';
+          const r = judge(s.isBreak, you ? s.classic.group : otherGroup(s.classic.group), s.tableIds, t);
+          const ids = r.respotEight ? [...tableIds, 8] : tableIds;
+          const group = you ? r.group : otherGroup(r.group);
+          const why = r.foul && { scratch: 'scratched', miss: 'hit nothing', wrong: 'hit the wrong ball first', rail: 'never reached a rail' }[r.foul];
+          const call = r.over
+            ? r.over === 'win'
+              ? `${you ? 'You' : 'The bot'} sank the 8`
+              : `${you ? 'You' : 'The bot'} sank the 8 ${why ? `but ${why}` : 'too early'}`
+            : why
+              ? `${you ? 'You' : 'The bot'} ${why}`
+              : group !== s.classic.group
+                ? `You have ${group}s`
+                : '';
+          set({ classic: { group, call }, tableIds: ids, isBreak: false, ballInHand: !!r.foul && !r.over });
+          if (r.over) finishRun((r.over === 'win') === you ? 'VICTORY' : 'GAME_OVER');
+          else set({ turn: r.again === you ? 'you' : 'bot', phase: 'AIMING' });
+          return r;
         },
 
         continueFromVenue() {
@@ -777,7 +923,7 @@ export const useGameStore = create<GameStore>()(
 
         /** Carry a won run on past the Grand Final. */
         goEndless() {
-          if (get().phase !== 'VICTORY') return;
+          if (get().phase !== 'VICTORY' || get().mode === 'classic') return;
           set({ hasRun: true });
           get().continueFromVenue();
         },

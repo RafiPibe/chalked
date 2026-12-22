@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BallReturn, traySlot } from '../src/game/ballReturn';
-import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
+import { judge, legalBalls } from '../src/game/classic';
+import { BALL_R, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
 import { applyBallTransform, bumpUp, dialIn, dropAndCash, effectiveIdent, identLabel, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
-import { freshRunBalls, laserCardToRelic, relicSlots, useGameStore } from '../src/store/gameStore';
+import { devils, freshRunBalls, laserCardToRelic, mine, relicSlots, useGameStore } from '../src/store/gameStore';
 
 const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
 
@@ -609,6 +610,96 @@ describe('endless', () => {
     }
     expect(st().relics).toEqual(relics);
     expect(targetFor(0, 0)).toBe(TARGET_SCORES[0][0]);
+  });
+});
+
+describe('Classic rules', () => {
+  const all = Array.from({ length: 15 }, (_, i) => i + 1);
+  const shot = (first: number | null, ids: number[] = [], extra = {}) => ({ firstContactId: first, pots: ids.map((n, i) => pot(n, i)), scratch: false, totalCushionHits: 1, ...extra });
+
+  it('leaves the table open after the break, then the first clean pot picks the groups', () => {
+    expect(judge(true, null, all, shot(1, [3]))).toMatchObject({ foul: null, group: null, again: true });
+    expect(judge(true, null, all, shot(1))).toMatchObject({ foul: null, again: false });
+    expect(judge(false, null, all, shot(1, [11, 2]))).toMatchObject({ group: 'stripe', again: true });
+    expect(judge(false, null, all, shot(1, [11], { scratch: true }))).toMatchObject({ foul: 'scratch', group: null, again: false });
+  });
+  it('calls fouls', () => {
+    expect(judge(false, 'solid', all, shot(null)).foul).toBe('miss');
+    expect(judge(false, 'solid', all, shot(9, [1])).foul).toBe('wrong');
+    expect(judge(false, null, all, shot(8)).foul).toBe('wrong');
+    expect(judge(false, 'solid', all, shot(1, [], { totalCushionHits: 0 })).foul).toBe('rail');
+    expect(judge(false, 'solid', all, shot(1, [12]))).toMatchObject({ foul: null, again: false }); // only theirs went in
+  });
+  it('is decided on the 8', () => {
+    expect(legalBalls('solid', [8, 9, 10])).toEqual([8]);
+    expect(judge(false, 'solid', [8, 9], shot(8, [8])).over).toBe('win');
+    expect(judge(false, 'solid', [8, 9], shot(8, [8], { scratch: true })).over).toBe('loss');
+    expect(judge(false, 'solid', [1, 8, 9], shot(1, [1, 8])).over).toBe('loss'); // it was not the 8's turn yet
+    expect(judge(true, null, all, shot(1, [8]))).toMatchObject({ over: null, respotEight: true, again: true });
+  });
+  it('plays through the store: turns, ball in hand, the end', () => {
+    const st = () => useGameStore.getState();
+    st().newRun('classic', 1);
+    expect([st().phase, st().turn, st().hand.length]).toEqual(['AIMING', 'you', 0]);
+    const play = (first: number | null, ids: number[] = []) => {
+      st().fireShot(0);
+      st().resolveClassic({ ...shot(first, ids), cushionHitsByBall: {}, totalCollisions: 1, earlyEightPotted: false, struckCount: {} }, st().tableIds.filter((id) => !ids.includes(id)));
+    };
+    play(1); // dry break
+    expect(st().turn).toBe('bot');
+    play(9, [9]); // the bot takes stripes and stays
+    expect([st().turn, st().classic.group]).toEqual(['bot', 'solid']);
+    play(null);
+    expect([st().turn, st().ballInHand]).toEqual(['you', true]);
+    play(1, [1, 2, 3, 4, 5, 6, 7]);
+    play(8, [8]);
+    expect([st().phase, st().hasRun, st().classic.call]).toEqual(['VICTORY', false, 'You sank the 8']);
+  });
+});
+
+describe("Devil's Dealing", () => {
+  const st = () => useGameStore.getState();
+  const score = (points: number) => {
+    useGameStore.setState({ currentScore: st().currentScore + points, phase: 'SCORING', shotsLeft: st().shotsLeft - (st().isBreak ? 0 : 1) });
+    st().endScoring(st().tableIds);
+  };
+
+  it('swaps seats every shot and settles when whoever is behind runs out', () => {
+    st().newRun('devil', 1);
+    expect([st().phase, st().turn, st().shotsLeft]).toEqual(['AIMING', 'you', DUEL_SHOTS]);
+    const hand = st().hand;
+    const chips = st().chips;
+    score(100); // the break costs no shot
+    expect([st().turn, st().currentScore, st().shotsLeft]).toEqual(['bot', 0, DUEL_SHOTS]);
+    expect(st().hand.every((c) => c.uid.startsWith('d'))).toBe(true);
+    expect([mine(st()).hand, mine(st()).currentScore, devils(st())!.currentScore]).toEqual([hand, 100, 0]);
+    expect(st().playCard(hand[0].uid)).toBe(false); // your cards are out of reach on his turn
+    for (let i = 0; i < DUEL_SHOTS * 2 - 1; i++) score(10);
+    expect([st().phase, st().turn, st().currentScore]).toEqual(['VENUE_CLEAR', 'you', 140]);
+    expect(st().chips).toBe(chips + DUEL_CHIPS);
+    expect(st().bestRunScore).toBe(0);
+  });
+  it('ends the run when the Devil is ahead', () => {
+    st().newRun('devil', 0);
+    score(0);
+    for (let i = 0; i < DUEL_SHOTS * 2 && st().phase === 'AIMING'; i++) score(st().turn === 'bot' ? 50 : 0);
+    expect([st().phase, st().hasRun, st().turn]).toEqual(['GAME_OVER', false, 'you']);
+  });
+  it('offers a deal on Hard, and the curse only lasts the rack', () => {
+    st().newRun('devil', 2);
+    expect(st().phase).toBe('DEAL');
+    useGameStore.setState({ deal: 'blood_money' });
+    st().answerDeal(true);
+    expect([st().phase, st().chips, st().shotsLeft, devils(st())!.shotsLeft]).toEqual(['AIMING', 16, DUEL_SHOTS - 1, DUEL_SHOTS]);
+    st().leaveShop();
+    expect([st().phase, st().curse, st().shotsLeft]).toEqual(['DEAL', null, DUEL_SHOTS]);
+    useGameStore.setState({ deal: 'loan' });
+    st().answerDeal(true);
+    expect(st().relics).toHaveLength(1);
+    expect(devils(st())!.currentScore).toBeGreaterThan(0);
+    st().leaveShop();
+    st().answerDeal(false);
+    expect([st().phase, st().curse, devils(st())!.currentScore]).toEqual(['AIMING', null, 0]);
   });
 });
 

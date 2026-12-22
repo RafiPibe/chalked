@@ -2,15 +2,15 @@
  * Balance bot: plays whole runs on the real store and physics, with human-sized aiming error.
  *   npm run balance -- runs 400 0.6      win rate and score per rack, for an aim error in degrees (0.3 sharp, 0.6 decent, 1.2 casual)
  *   npm run balance -- items 40 0.6      what each card, relic and finish adds to a rack's score (slow; 400+ for steady numbers)
+ *   npm run balance -- duel 200 0.6      the same runs against the Devil, on Easy, Normal and Hard
  *   TARGETS=300,700,... npm run balance  try 12 other target scores
  */
-import { BALL_R, HEAD_SPOT, MAX_SHOT_SPEED, PRICES, POCKETS, RACKS_PER_VENUE, SCORE, SIDE_MOUTH, TABLE_H, TABLE_W, TARGET_SCORES } from '../src/game/config';
-import { cardCost, CARDS, FINISHES, RELICS, shopPrice } from '../src/game/content';
+import { createBot, infoFor, UNUSED } from '../src/game/bot';
+import { devilAt, HEAD_SPOT, PRICES, RACKS_PER_VENUE, TARGET_SCORES } from '../src/game/config';
+import { CARDS, FINISHES, LEVELS, RELICS, shopPrice } from '../src/game/content';
 import { aimedPocket, defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim } from '../src/game/physics';
-import { scoreShot } from '../src/game/scoring';
-import { applyBallTransform, isMutated, suitFlip } from '../src/game/transforms';
-import type { CardInstance, Finish, Ident, PottedBall, ScoringInput } from '../src/game/types';
-import { effectiveOf, hasRelicRoom, useGameStore } from '../src/store/gameStore';
+import type { CardInstance, Finish, Level, Mode } from '../src/game/types';
+import { devils, globalRack, hasRelicRoom, useGameStore } from '../src/store/gameStore';
 
 const st = () => useGameStore.getState();
 const world = new PhysicsWorld();
@@ -26,10 +26,7 @@ function seed(n: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-/** Chance that a normal error stays within `t` standard deviations. */
-const within = (t: number) => Math.tanh((t * 2) / Math.sqrt(2 * Math.PI) * 1.05);
 
 // ── Table glue (what engine.ts does around a shot) ──────────────────
 let nonce = -1;
@@ -44,199 +41,22 @@ function syncTable() {
   world.mods = defaultMods();
   s.setTableIds(balls.map((b) => b.id));
 }
-const infoFor = (id: number) => {
-  const r = effectiveOf(st(), id)!;
-  return { ...r.eff, modifier: r.ball.modifier, isMutated: r.mutated };
+const aimError = () => {
+  if (st().turn === 'bot') return devilAt(st().level, globalRack(st())).aim;
+  return st().relics.includes('laser_sight') ? sigma * 0.65 : sigma; // seeing the whole path helps
 };
-
-// ── Reading the table ───────────────────────────────────────────────
-interface Shot {
-  ballId: number;
-  pocket: number;
-  dx: number;
-  dy: number;
-  power: number;
-  p: number; // chance to pot
-  pMagnet: number;
-}
-
-const blocked = (x1: number, y1: number, x2: number, y2: number, skip: number[]) => {
-  const l = Math.hypot(x2 - x1, y2 - y1) || 1;
-  const ux = (x2 - x1) / l;
-  const uy = (y2 - y1) / l;
-  return world.balls.some((b) => {
-    if (!b.onTable || skip.includes(b.id)) return false;
-    const t = (b.x - x1) * ux + (b.y - y1) * uy;
-    return t > 0 && t < l && Math.abs((b.x - x1) * uy - (b.y - y1) * ux) < BALL_R * 1.95;
-  });
-};
-
-const aimError = () => (st().relics.includes('laser_sight') ? sigma * 0.65 : sigma); // seeing the whole path helps
-const speedFor = (dist: number, end = 0) => Math.sqrt(end * end + 110 * dist) + 0.42 * dist;
-
-function findShots(cx: number, cy: number): Shot[] {
-  const out: Shot[] = [];
-  const err = (aimError() * Math.PI) / 180;
-  for (const b of world.objectBalls()) {
-    for (const p of POCKETS) {
-      if (world.sealed.has(p.id)) continue;
-      // a side pocket is entered through its mouth, which narrows the flatter the angle
-      const side = p.type === 'side';
-      const py = side ? (p.y < 0 ? 0 : TABLE_H) : p.y;
-      const d = Math.hypot(p.x - b.x, py - b.y) || 1;
-      const ux = (p.x - b.x) / d;
-      const uy = (py - b.y) / d;
-      const gap = side ? SIDE_MOUTH * Math.abs(uy) - BALL_R + 0.6 : p.capture - 0.6; // a jaw can still knock it in
-      if (gap < 0.5) continue;
-      const gx = b.x - ux * BALL_R * 2;
-      const gy = b.y - uy * BALL_R * 2;
-      if (gx < BALL_R || gx > TABLE_W - BALL_R || gy < BALL_R || gy > TABLE_H - BALL_R) continue;
-      const D = Math.hypot(gx - cx, gy - cy) || 1;
-      const dx = (gx - cx) / D;
-      const dy = (gy - cy) / D;
-      const cos = dx * ux + dy * uy;
-      if (cos < 0.25 || blocked(cx, cy, gx, gy, [0, b.id]) || blocked(b.x, b.y, p.x, py, [0, b.id])) continue;
-      const need = speedFor(D, speedFor(d) / (0.96 * cos)) * 1.35;
-      if (need > MAX_SHOT_SPEED) continue;
-      const spread = Math.hypot((D * err) / (BALL_R * 2 * cos), 0.01);
-      const open = Math.atan(gap / d);
-      out.push({ ballId: b.id, pocket: p.id, dx, dy, power: Math.max(0.3, need / MAX_SHOT_SPEED), p: within(open / spread), pMagnet: within((open * 1.6) / spread) });
-    }
-  }
-  return out;
-}
-
-const fakePot = (id: number, who: Ident, pocketId: number, mutated: boolean): PottedBall => ({
-  id, ...who, modifier: st().runBalls.find((b) => b.id === id)?.modifier ?? null, isMutated: mutated, pocketId, pocketType: POCKETS[pocketId].type,
-  order: 0, time: 0, bankShot: false, cleanPocket: true, comboLinks: 0, cushionHits: 0, earlyEight: false, x: 0, y: 0,
-});
-
-// ── Choosing cards and a shot ───────────────────────────────────────
-interface Plan {
-  value: number;
-  shot: Shot | null;
-  cards: CardInstance[];
-  wash?: 'solid' | 'stripe';
-}
-const ON_BALL = ['suit_flip', 'bump_up', 'drop_and_cash', 'dial_in', 'wild_eight'];
-const UNUSED = ['mirror_ball', 'ghost_ball']; // the bot has no plan for these
-
-function subsets(hand: CardInstance[], chalk: number): CardInstance[][] {
-  let out: CardInstance[][] = [[]];
-  for (const c of hand) {
-    if (UNUSED.includes(c.cardId) || c.uid === st().lockedCardUid) continue;
-    out = out.concat(out.filter((s) => s.reduce((n, q) => n + cardCost(q), cardCost(c)) <= chalk).map((s) => [...s, c]));
-  }
-  return out;
-}
-
-function worth(shot: Shot, cards: CardInstance[], wash?: 'solid' | 'stripe'): number {
-  const s = st();
-  const ids = cards.map((c) => c.cardId);
-  const run = s.runBalls.find((b) => b.id === shot.ballId)!;
-  let ball = { ...run, ...infoFor(shot.ballId) };
-  const changed: number[] = [];
-  for (const id of ids) {
-    if (!ON_BALL.includes(id)) continue;
-    const r = applyBallTransform(id, ball, s.rackRunStreak);
-    if (!r) return -1;
-    ball = { ...ball, ...r.next };
-    changed.push(ball.id);
-  }
-  if (wash && ball.suit !== 'eight') {
-    if (ball.suit !== wash) ball = { ...ball, ...suitFlip(ball) };
-    changed.push(ball.id);
-  }
-  const lone = world.objectBalls().every((b) => b.id === shot.ballId || infoFor(b.id).suit === 'eight');
-  const early = ball.suit === 'eight' && !lone;
-  if (early && !ids.includes('early_eight')) return -1;
-  const input: ScoringInput = {
-    pots: [{ ...fakePot(ball.id, { number: ball.number, suit: ball.suit, plus: ball.plus }, shot.pocket, isMutated(run, ball)), earlyEight: early }],
-    totalCushionHits: 3, totalCollisions: 3, scratch: false, earlyEightPotted: early,
-    played: ids, relics: s.relics,
-    finishes: [...cards.map((c) => ({ finish: c.finish, name: '' })), ...s.relics.map((id) => ({ finish: s.relicFinishes[id], name: '' }))].flatMap((f) => (f.finish ? [{ finish: f.finish, name: '' }] : [])),
-    streak: s.rackRunStreak, pottedNumbers: s.pottedNumbers, glassPolishUsed: s.glassPolishUsed, transformedIds: changed,
-    lastShot: !s.isBreak && s.shotsLeft === 1, coinHeads: false,
-  };
-  const r = scoreShot(input);
-  // a longer run pays again on later shots, if the next number is still up
-  const next = world.objectBalls().some((b) => b.id !== shot.ballId && infoFor(b.id).number === ball.number + 1);
-  const later = next ? r.base * SCORE.runStep * r.nextStreak.rackRunSequence.length * 0.35 : 0;
-  const p = ids.includes('magnetic_pocket') ? shot.pMagnet : shot.p;
-  const coin = ids.includes('double_or_nothing') ? 1.5 : 1;
-  return p * (r.total * coin + later + r.chips * 12) * (ids.includes('mulligan_chalk') ? 1.04 : 1);
-}
-
-function plan(cx: number, cy: number, withCards = true): Plan {
-  const s = st();
-  const shots = findShots(cx, cy).map((shot) => ({ shot, v: worth(shot, []) })).sort((a, b) => b.v - a.v).slice(0, 10);
-  let best: Plan = { value: 0, shot: null, cards: [] };
-  for (const cards of withCards ? subsets(s.hand, s.chalk) : [[]]) {
-    const washes = cards.some((c) => c.cardId === 'table_wash') ? (['solid', 'stripe'] as const) : [undefined];
-    for (const wash of washes) for (const { shot } of shots) {
-      const value = worth(shot, cards, wash) - cards.length * 0.01;
-      if (value > best.value) best = { value, shot, cards, wash };
-    }
-  }
-  return best;
-}
-
-/** On a break or with nothing on: whatever adds points if something happens to drop. */
-function luckyCards(): CardInstance[] {
-  const any = world.objectBalls().find((b) => infoFor(b.id).suit !== 'eight');
-  if (!any) return [];
-  const shot: Shot = { ballId: any.id, pocket: 0, dx: 1, dy: 0, power: 1, p: 1, pMagnet: 1 };
-  const skip = [...ON_BALL, 'table_wash', 'magnetic_pocket'];
-  let best = { v: -1, cards: [] as CardInstance[] };
-  for (const cards of subsets(st().hand.filter((c) => !skip.includes(c.cardId)), st().chalk)) {
-    const harder = cards.filter((c) => c.cardId === 'power_break' || c.cardId === 'heavy_cue').length;
-    const v = worth(shot, cards) * [0.22, 0.58, 0.75][Math.min(2, harder)]; // measured chance that a break pots something
-    if (v > best.v) best = { v, cards };
-  }
-  return best.cards;
-}
-
-function play(p: Plan) {
-  for (const c of p.cards) {
-    if (!st().playCard(c.uid)) continue;
-    const kind = st().targeting?.kind;
-    if (kind === 'balls') {
-      if (st().pickTarget(p.shot!.ballId) && st().targeting) st().confirmTargeting();
-    } else if (kind === 'choice') st().chooseWash(p.wash!);
-    else if (kind === 'pocket') st().choosePocket(p.shot!.pocket);
-    if (st().targeting) st().cancelTargeting();
-  }
-}
+const bot = createBot(world, aimError);
 
 function takeShot() {
   const cue = world.cue()!;
   if (st().ballInHand) {
-    let best = { v: -1, x: cue.x, y: cue.y };
-    for (let i = 0; i < 40; i++) {
-      const x = BALL_R + Math.random() * (TABLE_W - 2 * BALL_R);
-      const y = BALL_R + Math.random() * (TABLE_H - 2 * BALL_R);
-      if (!world.isClear(x, y, 0)) continue;
-      const v = plan(x, y, false).value;
-      if (v > best.v) best = { v, x, y };
-    }
-    Object.assign(cue, { x: best.x, y: best.y });
+    Object.assign(cue, bot.spot());
     st().setBallInHand(false);
   }
   for (const c of st().hand.filter((h) => h.cardId === 'chalk_reserve')) st().playCard(c.uid);
-  const racked = st().isBreak;
-  let p: Plan = racked ? { value: 0, shot: null, cards: luckyCards() } : plan(cue.x, cue.y);
-  let aim = p.shot;
-  if (!aim) {
-    p = { ...p, cards: luckyCards() };
-    // full power at the pack, or a firm hit at the nearest ball
-    const t = world.objectBalls().reduce((a, b) => (Math.hypot(a.x - cue.x, a.y - cue.y) < Math.hypot(b.x - cue.x, b.y - cue.y) ? a : b));
-    aim = { ballId: t.id, pocket: 0, dx: t.x - cue.x, dy: t.y - cue.y, power: racked ? 1 : 0.7, p: 0, pMagnet: 0 };
-  }
-  play(p);
-  const a = Math.atan2(aim.dy, aim.dx) + (gauss() * aimError() * Math.PI) / 180;
-  const dx = Math.cos(a);
-  const dy = Math.sin(a);
-  const power = Math.min(1, aim.power * (1 + gauss() * 0.08));
+  const p = bot.choose();
+  for (const c of p.cards) bot.play(p, c);
+  const { dx, dy, power } = bot.wobble(p.shot);
   const mods = st().fireShot(aimedPocket(world, predictAim(world, dx, dy, { bounces: 0, detailed: false, skipFirstBall: false })));
   world.beginShot(dx, dy, power, { x: 0, y: 0 }, mods, infoFor);
   for (let i = 0; i < 60 * 40 && !world.isSettled(); i++) world.tick();
@@ -300,20 +120,22 @@ interface RackLog {
   won: boolean;
   chips: number;
   shotsLeft: number;
+  devil: number;
 }
 
-function playRun(n: number): RackLog[] {
+function playRun(n: number, mode: Mode = 'chalked', level: Level = 0): RackLog[] {
   seed(n);
-  st().newRun();
+  st().newRun(mode, level);
   const out: RackLog[] = [];
-  for (let guard = 0; guard < 400; guard++) {
+  for (let guard = 0; guard < 800; guard++) {
     syncTable();
     const s = st();
     if (s.phase === 'AIMING') {
       takeShot();
       const e = st();
-      if (e.phase !== 'AIMING') out.push({ score: e.currentScore, won: e.phase !== 'GAME_OVER', chips: e.chips, shotsLeft: e.shotsLeft });
-    } else if (s.phase === 'VENUE_CLEAR') s.continueFromVenue();
+      if (e.phase !== 'AIMING') out.push({ score: e.currentScore, won: e.phase !== 'GAME_OVER', chips: e.chips, shotsLeft: e.shotsLeft, devil: devils(e)?.currentScore ?? 0 });
+    } else if (s.phase === 'DEAL') s.answerDeal(Math.random() < 0.5);
+    else if (s.phase === 'VENUE_CLEAR') s.continueFromVenue();
     else if (s.phase === 'SHOP') {
       shop();
       st().leaveShop();
@@ -331,6 +153,18 @@ function runs(count: number, from: number) {
     const median = r.map((x) => x.score).sort((a, b) => a - b)[r.length >> 1];
     log(`rack ${i + 1}: target ${target}, reached ${((100 * r.length) / count).toFixed(0)}%, cleared ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}%, median ${median}, shots left ${avg(r.map((x) => x.shotsLeft)).toFixed(1)}, chips $${avg(r.map((x) => x.chips)).toFixed(0)}`);
   });
+}
+
+function duels(count: number, from: number) {
+  const mid = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
+  for (const level of [0, 1, 2] as const) {
+    const all = Array.from({ length: count }, (_, i) => playRun(from + i, 'devil', level));
+    log(`${LEVELS[level]}, aim error ${sigma}°: ${((100 * all.filter((r) => r.length === 12 && r[11].won).length) / count).toFixed(1)}% won`);
+    for (let i = 0; i < 12; i++) {
+      const r = all.flatMap((run) => run[i] ?? []);
+      if (r.length) log(`  rack ${i + 1}: reached ${((100 * r.length) / count).toFixed(0)}%, won ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}%, median ${mid(r.map((x) => x.score))} against ${mid(r.map((x) => x.devil))}, chips $${avg(r.map((x) => x.chips)).toFixed(0)}`);
+    }
+  }
 }
 
 /** One rack played out in full (no target), always the same luck for every item. */
@@ -381,4 +215,5 @@ env.TARGETS?.split(',').forEach((v, i) => (TARGET_SCORES[Math.floor(i / RACKS_PE
 const [mode, count = mode === 'items' ? '40' : '200', err = '0.6', from = '1'] = (globalThis as any).process.argv.slice(2) as string[];
 sigma = Number(err);
 if (mode === 'items') items(Number(count), Number(from));
+else if (mode === 'duel') duels(Number(count), Number(from));
 else runs(Number(count), Number(from));

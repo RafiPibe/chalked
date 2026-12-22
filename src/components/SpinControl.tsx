@@ -4,7 +4,7 @@ import { useGameStore } from '../store/gameStore';
 
 /** Circular cue-ball spin picker: x = left/right English, y = follow (+) / draw (−). */
 export function SpinControl() {
-  const { spin, setSpin, phase } = useGameStore(useShallow((s) => ({ spin: s.spin, setSpin: s.setSpin, phase: s.phase })));
+  const { spin, setSpin, aiming } = useGameStore(useShallow((s) => ({ spin: s.spin, setSpin: s.setSpin, aiming: s.phase === 'AIMING' && s.turn === 'you' })));
   const ref = useRef<HTMLDivElement>(null);
 
   const fromEvent = (e: React.PointerEvent) => {
@@ -23,7 +23,7 @@ export function SpinControl() {
   const vert = spin.y > 0.15 ? 'Follow' : spin.y < -0.15 ? 'Draw' : '';
   const side = Math.abs(spin.x) > 0.15 ? (spin.x > 0 ? 'right' : 'left') : '';
   const label = !vert && !side ? 'Centre' : vert && side ? `${vert}, ${side}` : vert || (side === 'right' ? 'Right' : 'Left');
-  const disabled = phase !== 'AIMING';
+  const disabled = !aiming;
 
   return (
     <div className="flex items-center gap-3">

@@ -5,8 +5,14 @@ export type Finish = 'foil' | 'shiny' | 'shadow';
 export type Archetype = 'physics' | 'chaos' | 'scoring' | 'rule' | 'transform';
 export type PocketType = 'corner' | 'side';
 
+export type Mode = 'chalked' | 'devil' | 'classic';
+/** Easy, Normal, Hard: for the Devil and the Classic bot. */
+export type Level = 0 | 1 | 2;
+export type Side = 'you' | 'bot';
+
 export type Phase =
   | 'MENU'
+  | 'DEAL' // the Devil has put a contract on the table
   | 'AIMING'
   | 'SIMULATING'
   | 'SCORING'
@@ -134,6 +140,7 @@ export interface ScoringInput {
   transformedIds: number[];
   lastShot: boolean; // no shots left after this one
   coinHeads: boolean; // for Double or Nothing, flipped by the caller
+  cut?: number; // the Devil's own multiplier
 }
 
 export interface StreakStep {

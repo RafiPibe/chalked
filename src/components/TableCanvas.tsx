@@ -6,6 +6,7 @@ import { GameEngine } from '../game/engine';
 import { identLabel } from '../game/transforms';
 import { useGameStore } from '../store/gameStore';
 import { BallTooltip } from './BallTooltip';
+import { DevilCards } from './Duel';
 import { ScoreToast } from './ScoreToast';
 
 export function TableCanvas() {
@@ -29,6 +30,7 @@ export function TableCanvas() {
       <PottedList />
       <BallTooltip width={size.w} height={size.h} />
       <ScoreToast />
+      <DevilCards />
       <TargetingBar />
     </div>
   );
@@ -46,6 +48,9 @@ function TargetingBar() {
       phase: st.phase,
       targeting: st.targeting,
       ballInHand: st.ballInHand,
+      mode: st.mode,
+      turn: st.turn,
+      call: st.classic.call,
       confirm: st.confirmTargeting,
       cancel: st.cancelTargeting,
       wash: st.chooseWash,
@@ -56,12 +61,15 @@ function TargetingBar() {
     })),
   );
   if (s.phase !== 'AIMING' || !s.hasRun || s.intro) return null;
+  // on the other side's turn the note says whose shot it is; in Classic it opens with what the referee called
+  const call = s.call && `${s.call}. `;
+  if (s.turn === 'bot') return <div className="tape">{s.mode === 'classic' ? `${call}The bot ${s.isBreak ? 'breaks' : 'is up'}` : 'The Devil is lining up'}</div>;
   const t = s.targeting;
 
   if (!t) {
     if (s.ballInHand)
-      return <div className="tape">Ball in hand, click a clear spot to place the cue ball</div>;
-    return s.isBreak && <div className="tape">Break shot</div>;
+      return <div className="tape">{call}Ball in hand, click a clear spot to place the cue ball</div>;
+    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot</div>;
   }
 
   const def = CARD_BY_ID[t.cardId];

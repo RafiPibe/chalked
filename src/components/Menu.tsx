@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { playMusic, sfx, unlockAudio } from '../game/audio';
 import { shakeScreen } from '../game/engine';
+import type { Level, Mode } from '../game/types';
 import { useGameStore } from '../store/gameStore';
+import { ModeWall } from './ModeWall';
 
-type View = 'main' | 'settings' | 'credits' | 'abandon';
+type View = 'main' | 'settings' | 'credits' | 'abandon' | 'modes';
 
 /** Butcher paper slapped onto the table, then each piece of ink stamped on. */
-function Paper({ children }: { children: ReactNode }) {
+export function Paper({ children }: { children: ReactNode }) {
   useEffect(() => {
     // timed to the paper landing (see .paper in index.css)
     const hit = setTimeout(() => {
@@ -20,7 +22,7 @@ function Paper({ children }: { children: ReactNode }) {
 }
 
 /** Stamped in `order` after the headline, each with its own gunshot. */
-function Ink({ order = 0, className = '', children }: { order?: number; className?: string; children: ReactNode }) {
+export function Ink({ order = 0, className = '', children }: { order?: number; className?: string; children: ReactNode }) {
   const delay = 360 + order * 180;
   useEffect(() => {
     // 110ms into .ink the text hits the paper
@@ -37,7 +39,7 @@ function Ink({ order = 0, className = '', children }: { order?: number; classNam
   );
 }
 
-function Item({ onClick, children, primary, danger, autoFocus }: { onClick: () => void; children: ReactNode; primary?: boolean; danger?: boolean; autoFocus?: boolean }) {
+export function Item({ onClick, children, primary, danger, autoFocus }: { onClick: () => void; children: ReactNode; primary?: boolean; danger?: boolean; autoFocus?: boolean }) {
   return (
     <button
       autoFocus={autoFocus}
@@ -52,7 +54,7 @@ function Item({ onClick, children, primary, danger, autoFocus }: { onClick: () =
   );
 }
 
-function Heading({ children }: { children: ReactNode }) {
+export function Heading({ children }: { children: ReactNode }) {
   return (
     <Ink>
       <h2 className="inked font-display text-[72px] leading-[0.9]">{children}</h2>
@@ -64,10 +66,16 @@ export function TitleScreen() {
   const { phase, best, newRun } = useGameStore(useShallow((s) => ({ phase: s.phase, best: s.bestRunScore, newRun: s.newRun })));
   const [view, setView] = useState<View>('main');
   if (phase !== 'MENU') return null;
+  const start = (mode: Mode, level?: Level) => {
+    unlockAudio();
+    sfx.cueCrack(0.7);
+    setView('main'); // for the next time the title comes up
+    newRun(mode, level);
+  };
   return (
     <div className="absolute inset-0 z-40 flex overflow-auto bg-[radial-gradient(ellipse_at_center,rgba(18,17,15,0.2),rgba(18,17,15,0.8))] p-6">
       <div className="m-auto">
-        <Paper>
+        {view === 'modes' ? <ModeWall onStart={start} onBack={() => setView('main')} /> : <Paper>
           {view === 'main' ? (
             <div className="text-center">
               <Ink>
@@ -81,11 +89,10 @@ export function TitleScreen() {
                   primary
                   onClick={() => {
                     unlockAudio();
-                    sfx.cueCrack(0.7);
-                    newRun();
+                    setView('modes');
                   }}
                 >
-                  Start run
+                  Play
                 </Item>
               </Ink>
               <div className="relative mt-3">
@@ -108,7 +115,7 @@ export function TitleScreen() {
           ) : (
             <SubView view={view} onBack={() => setView('main')} />
           )}
-        </Paper>
+        </Paper>}
       </div>
     </div>
   );
@@ -117,6 +124,8 @@ export function TitleScreen() {
 /** Opened by the Menu button during a run. A native dialog, so focus stays inside and Escape closes it. */
 export function PauseMenu({ onClose }: { onClose: () => void }) {
   const quit = useGameStore((s) => s.quitToMenu);
+  const classic = useGameStore((s) => s.mode === 'classic');
+  const abandon = classic ? 'Quit game' : 'Abandon run';
   const [view, setView] = useState<View>('main');
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -148,15 +157,15 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
             </Ink>
             <Ink order={4}>
               <Item danger onClick={() => setView('abandon')}>
-                Abandon run
+                {abandon}
               </Item>
             </Ink>
           </div>
         ) : view === 'abandon' ? (
           <div key="abandon" className="text-center">
-            <Heading>Abandon run?</Heading>
+            <Heading>{abandon}?</Heading>
             <Ink order={1}>
-              <p className="mt-3 text-[15px] leading-6">Your deck, relics and chips are lost. Your best score is kept.</p>
+              <p className="mt-3 text-[15px] leading-6">{classic ? 'The game ends here, with no winner.' : 'Your deck, relics and chips are lost. Your best score is kept.'}</p>
             </Ink>
             <Ink order={2} className="mt-6">
               <Item primary autoFocus onClick={() => setView('main')}>
@@ -171,7 +180,7 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
                   quit();
                 }}
               >
-                Abandon run
+                {abandon}
               </Item>
             </Ink>
           </div>

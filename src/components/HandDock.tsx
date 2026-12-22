@@ -3,9 +3,10 @@ import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { CARD_BY_ID, cardCost, finishName } from '../game/content';
 import { engine } from '../game/engine';
-import { useGameStore } from '../store/gameStore';
+import { mine, useGameStore } from '../store/gameStore';
 import { CardView } from './CardView';
 import { ComboBoard } from './ComboBoard';
+import { ClassicDock } from './Duel';
 import { SpinControl } from './SpinControl';
 
 const DEAL_MS = 110; // between two cards
@@ -25,16 +26,19 @@ function deal(el: HTMLElement, i: number) {
 export function HandDock() {
   const s = useGameStore(
     useShallow((st) => ({
+      mode: st.mode,
+      turn: st.turn,
       phase: st.phase,
-      hand: st.hand,
-      deck: st.deck.length,
-      discard: st.discard.length,
-      played: st.played,
+      // your things stay in the dock on the Devil's turn
+      hand: mine(st).hand,
+      deck: mine(st).deck.length,
+      discard: mine(st).discard.length,
+      played: mine(st).played,
       heldSince: st.turnSnapshot?.hand,
       rack: st.tableNonce,
       newRack: st.tableLoadKind === 'rack',
-      chalk: st.chalk,
-      locked: st.lockedCardUid,
+      chalk: mine(st).chalk,
+      locked: mine(st).lockedCardUid,
       targeting: st.targeting,
       play: st.playCard,
       throwAway: st.discardCard,
@@ -72,13 +76,14 @@ export function HandDock() {
   }, [picked]);
 
   if (s.phase === 'MENU') return null;
+  if (s.mode === 'classic') return <ClassicDock />;
   const play = (uid: string) => {
     if (!s.play(uid)) return;
     setPicked(null);
     sfx.chalkBrush();
     engine?.cardPuff();
   };
-  const aiming = s.phase === 'AIMING';
+  const aiming = s.phase === 'AIMING' && s.turn === 'you';
   const pips = Math.max(3, s.chalk);
 
   return (

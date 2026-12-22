@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { playMusic, setLevels } from '../game/audio';
 import { RACKS_PER_VENUE, VENUES } from '../game/config';
-import { BOSS_BY_ID } from '../game/content';
+import { BOSS_BY_ID, DEAL_BY_ID, LEVELS } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { RunStreakState } from '../game/types';
-import { bridgeActive, globalRack, useGameStore, venueName } from '../store/gameStore';
+import { bridgeActive, devils, globalRack, mine, useGameStore, venueName } from '../store/gameStore';
 import { PauseMenu } from './Menu';
 import { BossIcon } from './RelicIcon';
 
@@ -16,16 +16,22 @@ export function TopHud() {
       venueIndex: st.venueIndex,
       rackIndex: st.rackIndex,
       target: st.targetScore,
-      score: st.currentScore,
-      shots: st.shotsLeft,
-      chips: st.chips,
+      mode: st.mode,
+      level: st.level,
+      turn: st.turn,
+      curse: st.curse,
+      devil: devils(st)?.currentScore ?? 0,
+      devilShots: devils(st)?.shotsLeft ?? 0,
+      score: mine(st).currentScore,
+      shots: mine(st).shotsLeft,
+      chips: mine(st).chips,
       boss: st.activeBoss,
       intro: st.intro,
       muted: st.muted,
       sound: st.soundVolume,
       music: st.musicVolume,
-      streak: st.rackRunStreak,
-      bridge: bridgeActive(st),
+      streak: mine(st).rackRunStreak,
+      bridge: bridgeActive(mine(st)),
       toggleMute: st.toggleMute,
     })),
   );
@@ -36,7 +42,11 @@ export function TopHud() {
   useEffect(() => playMusic(tune), [tune]);
   if (s.phase === 'MENU') return null;
 
-  const pct = Math.min(1, s.score / s.target);
+  const duel = s.mode === 'devil';
+  const classic = s.mode === 'classic';
+  // against the Devil the bar is a tug of war
+  const pct = duel ? (s.score + s.devil ? s.score / (s.score + s.devil) : 0.5) : Math.min(1, s.score / s.target);
+  const curse = s.curse ? DEAL_BY_ID[s.curse] : null;
   const boss = s.boss ? BOSS_BY_ID[s.boss] : null;
 
   return (
@@ -44,25 +54,44 @@ export function TopHud() {
       {/* Scoreboard */}
       <div className="min-w-44 shrink-0 whitespace-nowrap">
         <div className="text-[13px] text-fg-2">
-          {venueName(s.venueIndex)} · Rack {s.rackIndex + 1} of 3
+          {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${venueName(s.venueIndex)} · Rack ${s.rackIndex + 1} of 3`}
         </div>
-        <div className="flex items-baseline gap-2 tabular-nums">
-          <span id="hud-score" className="font-display text-[32px] leading-none">{s.score.toLocaleString()}</span>
-          <span className="text-[13px] text-fg-3">of {s.target.toLocaleString()}</span>
-        </div>
-        <div className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-raised">
-          <div className="h-full bg-chalk transition-transform duration-300" style={{ transform: `scaleX(${pct})`, transformOrigin: 'left' }} />
-        </div>
+        {classic ? (
+          <div className="font-display text-[32px] leading-none">{s.turn === 'you' ? 'Your table' : "The bot's table"}</div>
+        ) : duel ? (
+          <div className="flex items-baseline justify-between gap-6 tabular-nums">
+            {/* the total of a shot flies to whoever took it */}
+            <DuelScore name="You" score={s.score} up={s.turn === 'you'} />
+            <DuelScore name="Devil" score={s.devil} up={s.turn === 'bot'} devil />
+          </div>
+        ) : (
+          <div className="flex items-baseline gap-2 tabular-nums">
+            <span id="hud-score" className="font-display text-[32px] leading-none">{s.score.toLocaleString()}</span>
+            <span className="text-[13px] text-fg-3">of {s.target.toLocaleString()}</span>
+          </div>
+        )}
+        {!classic && (
+          <div className={`mt-1 w-full overflow-hidden rounded-full ${duel ? 'h-1 bg-[#ff5a52]' : 'h-0.5 bg-raised'}`}>
+            <div className="h-full bg-chalk transition-transform duration-300" style={{ transform: `scaleX(${pct})`, transformOrigin: 'left' }} />
+          </div>
+        )}
       </div>
 
-      <Stat label="Shots" value={s.shots} warn={s.shots <= 2} />
-      <Stat label="Chips" value={`$${s.chips}`} />
-      <Stat label="Rack" value={s.venueIndex < VENUES.length ? `${globalRack(s)}/${VENUES.length * RACKS_PER_VENUE}` : globalRack(s)} />
+      {!classic && <Stat label="Shots" value={s.shots} warn={s.shots <= 2} />}
+      {duel && <Stat label="His shots" value={s.devilShots} />}
+      {!classic && <Stat label="Chips" value={`$${s.chips}`} />}
+      {!classic && <Stat label="Rack" value={s.venueIndex < VENUES.length ? `${globalRack(s)}/${VENUES.length * RACKS_PER_VENUE}` : globalRack(s)} />}
 
       {/* takes the slack, so the boss rule wraps instead of squeezing its neighbours */}
-      <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 items-center gap-6">
+        {curse && (
+          <div title={curse.curse} className="min-w-0">
+            <div className="truncate text-[14px] font-medium leading-5 text-[#ff5a52]">{curse.name}</div>
+            <div className="line-clamp-2 text-[12px] leading-4 text-fg-2">{curse.curse}</div>
+          </div>
+        )}
         {boss && (
-          <div title={boss.text}>
+          <div title={boss.text} className="min-w-0">
             <div className="flex items-center gap-2 truncate text-[14px] font-medium leading-5">
               {/* the big skull lands here when the opening ends */}
               <span id="hud-boss" className={`size-5 shrink-0 text-[#ff5a52] ${s.intro ? 'opacity-0' : 'pop-in'}`}>
@@ -75,7 +104,7 @@ export function TopHud() {
           </div>
         )}
       </div>
-      <StreakTracker streak={s.streak} bridge={s.bridge} />
+      {!classic && <StreakTracker streak={s.streak} bridge={s.bridge} />}
 
       <div className="flex items-center gap-2">
         <button onClick={s.toggleMute} className="btn btn-secondary btn-sm w-8 px-0" aria-label={s.muted ? 'Unmute' : 'Mute'} title={s.muted ? 'Unmute' : 'Mute'}>
@@ -87,6 +116,16 @@ export function TopHud() {
         {menuOpen && <PauseMenu onClose={() => setMenuOpen(false)} />}
       </div>
     </header>
+  );
+}
+
+function DuelScore({ name, score, up, devil }: { name: string; score: number; up: boolean; devil?: boolean }) {
+  return (
+    <span className={`flex items-baseline gap-1.5 transition-opacity duration-150 ${up ? '' : 'opacity-60'}`}>
+      {devil && <BossIcon className="size-6 self-center text-[#ff5a52]" />}
+      <span className={devil ? 'sr-only' : 'text-[13px] text-fg-2'}>{name}</span>
+      <span id={up ? 'hud-score' : undefined} className={`font-display text-[32px] leading-none ${devil ? 'text-[#ff5a52]' : ''}`}>{score.toLocaleString()}</span>
+    </span>
   );
 }
 

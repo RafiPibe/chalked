@@ -1,3 +1,4 @@
+import { DealScreen } from './components/Duel';
 import { DoomIntro } from './components/DoomIntro';
 import { TextureDefs, TitleScreen } from './components/Menu';
 import { EndScreen } from './components/Overlays';
@@ -26,6 +27,7 @@ export default function App() {
         <DoomIntro />
         <ShopModal />
         <RackSummary />
+        <DealScreen />
         <EndScreen />
         <RackInspector />
       </div>

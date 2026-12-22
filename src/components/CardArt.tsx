@@ -42,7 +42,7 @@ const W = 'var(--w)';
 const A = 'var(--a)';
 const B = 'var(--b)';
 
-function Ball({ x, y, r, n, c = A, stripe, tilt = 0 }: { x: number; y: number; r: number; n?: number; c?: string; stripe?: boolean; tilt?: number }) {
+export function Ball({ x, y, r, n, c = A, stripe, tilt = 0 }: { x: number; y: number; r: number; n?: number; c?: string; stripe?: boolean; tilt?: number }) {
   return (
     <g transform={`translate(${x} ${y}) rotate(${tilt})`}>
       <circle r={r} fill={stripe ? W : c} />
@@ -61,7 +61,7 @@ function Ball({ x, y, r, n, c = A, stripe, tilt = 0 }: { x: number; y: number; r
 }
 
 /** Cube of cue chalk seen from above one corner, worn in the middle. */
-function Cube({ x, y, s, c = A }: { x: number; y: number; s: number; c?: string }) {
+export function Cube({ x, y, s, c = A }: { x: number; y: number; s: number; c?: string }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`} strokeLinejoin="round">
       <path d="M0 -10 L12 -4 L12 9 L0 16 L-12 9 L-12 -4Z" fill={c} />
@@ -73,8 +73,8 @@ function Cube({ x, y, s, c = A }: { x: number; y: number; s: number; c?: string 
 }
 
 /** Sunburst behind the subject. */
-function Rays({ x, y, n, c, o = 1 }: { x: number; y: number; n: number; c: string; o?: number }) {
-  const at = (a: number) => `${x + Math.cos(a) * 130} ${y + Math.sin(a) * 130}`;
+export function Rays({ x, y, n, c, o = 1, r = 130 }: { x: number; y: number; n: number; c: string; o?: number; r?: number }) {
+  const at = (a: number) => `${x + Math.cos(a) * r} ${y + Math.sin(a) * r}`;
   const step = (Math.PI * 2) / n;
   return <path fill={c} opacity={o} d={Array.from({ length: n }, (_, i) => `M${x} ${y}L${at(i * step)}L${at((i + 0.5) * step)}Z`).join('')} />;
 }

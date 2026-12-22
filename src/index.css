@@ -1097,3 +1097,172 @@ button:disabled {
     box-shadow: 0 0 6px 2px rgb(255 196 90 / 0.6);
   }
 }
+
+/* Bills for the three games: three inks on cheap poster paper, held up with a strip of tape. */
+.bill {
+  position: relative;
+  width: 250px;
+  flex-shrink: 0;
+  text-align: center;
+  color: var(--w);
+  transition:
+    translate 200ms var(--ease-out),
+    rotate 200ms var(--ease-out),
+    scale 200ms var(--ease-out);
+  animation: paper-slap 340ms cubic-bezier(0.3, 0, 0.2, 1) backwards;
+}
+.bill:is(button):is(:hover, :focus-visible) {
+  z-index: 1;
+  rotate: 0deg !important;
+  translate: 0 -8px;
+  scale: 1.04;
+}
+.bill:is(button):active {
+  scale: 1;
+}
+.bill-on {
+  animation: none;
+}
+.bill-sheet {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  height: 384px;
+  background: var(--g);
+  box-shadow:
+    inset 0 0 0 5px var(--g),
+    inset 0 0 0 7px var(--w),
+    0 14px 30px rgb(0 0 0 / 0.6);
+  clip-path: polygon(0 0.6%, 12% 0, 31% 0.7%, 55% 0, 78% 0.6%, 100% 0, 99.3% 22%, 100% 41%, 99.2% 66%, 100% 99.4%, 83% 100%, 61% 99.3%, 38% 100%, 17% 99.4%, 0 100%, 0.7% 74%, 0 52%, 0.8% 27%);
+}
+/* print dots, fold lines and dirt over everything */
+.bill-sheet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 5px), rgb(0 0 0 / 0.2) 50%, rgb(255 255 255 / 0.16) calc(50% + 1px), transparent calc(50% + 7px)),
+    linear-gradient(transparent calc(50% - 5px), rgb(0 0 0 / 0.2) 50%, rgb(255 255 255 / 0.16) calc(50% + 1px), transparent calc(50% + 7px)),
+    radial-gradient(circle, rgb(0 0 0 / 0.17) 0.6px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(ellipse at 50% 45%, transparent 55%, rgb(20 8 0 / 0.4));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.3);
+}
+.bill-text {
+  position: absolute;
+  inset: auto 7px 7px;
+  display: flex;
+  height: 124px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  background: var(--k);
+}
+.bill-name {
+  font-family: var(--font-display);
+  line-height: 0.84;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--w);
+  text-shadow: 3px 3px 0 var(--a);
+}
+.bill-tape {
+  top: -11px;
+  width: 92px;
+  height: 27px;
+  rotate: 2deg;
+}
+.bill-skull {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  width: 196px;
+  height: 196px;
+  translate: -50% 0;
+  color: var(--k);
+}
+.bill .held,
+.bill .bob,
+.bill .scatter,
+.bill-skull {
+  transition: transform 260ms var(--ease-out);
+}
+.bill:is(:hover, :focus-visible, .bill-on) .held {
+  transform: translateY(-13px);
+}
+.bill:is(:hover, :focus-visible, .bill-on) .scatter {
+  transform: translate(var(--dx), var(--dy));
+}
+@keyframes bob {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes lick {
+  50% {
+    transform: scale(0.9, 1.22) skewX(-4deg);
+  }
+}
+@keyframes cackle {
+  50% {
+    transform: translateY(46px);
+  }
+}
+@keyframes fleck {
+  from {
+    transform: translateY(-14px);
+  }
+  to {
+    transform: translateY(26px);
+    opacity: 0;
+  }
+}
+.bill .lick {
+  transform-origin: 50% 100%;
+  transform-box: fill-box;
+  animation: lick 900ms ease-in-out infinite;
+}
+.bill:is(:hover, :focus-visible, .bill-on) .bob {
+  animation: bob 700ms ease-in-out infinite;
+}
+.bill:is(:hover, :focus-visible, .bill-on) .fleck {
+  animation: fleck 900ms ease-in infinite;
+}
+.bill:is(:hover, :focus-visible, .bill-on) .bill-skull path:last-child {
+  animation: cackle 190ms ease-in-out infinite;
+}
+
+/* Admission ticket, one per difficulty. The stub carries the picture. */
+.ticket {
+  display: flex;
+  width: 370px;
+  align-items: stretch;
+  text-align: left;
+  color: #2a1608;
+  background:
+    radial-gradient(circle, rgb(90 50 10 / 0.13) 0.6px, transparent 1px) 0 0 / 4px 4px,
+    #ecd9b0;
+  mask: radial-gradient(circle 9px at 92px 0, transparent 97%, #000) top / 100% 51% no-repeat, radial-gradient(circle 9px at 92px 100%, transparent 97%, #000) bottom / 100% 51% no-repeat;
+  transition: translate 160ms var(--ease-out), rotate 160ms var(--ease-out);
+}
+.ticket:is(:hover, :focus-visible) {
+  translate: 12px 0;
+  rotate: -1deg;
+  background-color: #fbeac4;
+}
+.ticket-mark {
+  width: 92px;
+  min-height: 92px;
+  flex-shrink: 0;
+  padding: 10px;
+  background: var(--stub);
+  border-right: 3px dashed #ecd9b0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bill,
+  .bill * {
+    animation: none !important;
+  }
+}

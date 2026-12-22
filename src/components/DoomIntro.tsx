@@ -18,8 +18,8 @@ export function DoomIntro() {
   );
 }
 
-function Laugh({ leaving }: { leaving: boolean }) {
-  const boss = useGameStore((s) => BOSS_BY_ID[s.activeBoss!]);
+/** The skull, laughing out loud for as long as it is up. `leaving` makes it leap into the top bar. */
+export function LaughingSkull({ leaving = false }: { leaving?: boolean }) {
   const head = useRef<HTMLDivElement>(null);
   const jaw = useRef<SVGPathElement>(null);
 
@@ -43,11 +43,12 @@ function Laugh({ leaving }: { leaving: boolean }) {
     if (still) return laugh?.stop;
     let open = 0;
     let raf = requestAnimationFrame(function tick(now) {
+      if (!head.current || !jaw.current) return; // a last frame can come after the skull is gone
       // the jaw follows the loudness of the laugh; with sound off it just chatters
       const target = laugh ? laugh.level() : Math.abs(Math.sin(now / 95));
       open += (target - open) * 0.45;
-      jaw.current!.style.transform = `translateY(${open * 78}px)`;
-      head.current!.style.transform = `translateY(${open * -14}px) rotate(${Math.sin(now / 260) * 3}deg) scale(${1 + open * 0.07})`;
+      jaw.current.style.transform = `translateY(${open * 78}px)`;
+      head.current.style.transform = `translateY(${open * -14}px) rotate(${Math.sin(now / 260) * 3}deg) scale(${1 + open * 0.07})`;
       raf = requestAnimationFrame(tick);
     });
     return () => {
@@ -55,14 +56,21 @@ function Laugh({ leaving }: { leaving: boolean }) {
       laugh?.stop();
     };
   }, [leaving]);
+  return (
+    <div ref={head} className="relative text-[#ff5a52]">
+      <BossIcon className="block size-[min(300px,38vh)] overflow-visible" jawRef={jaw} />
+    </div>
+  );
+}
+
+function Laugh({ leaving }: { leaving: boolean }) {
+  const boss = useGameStore((s) => BOSS_BY_ID[s.activeBoss!]);
   const fade = `transition-opacity duration-300 ${leaving ? 'opacity-0' : ''}`;
 
   return (
     <div className="doom absolute inset-0 flex flex-col items-center justify-center text-center" role="status">
       <div className={`doom-dark absolute inset-0 ${fade}`} />
-      <div ref={head} className="relative text-[#ff5a52]">
-        <BossIcon className="block size-[min(300px,38vh)] overflow-visible" jawRef={jaw} />
-      </div>
+      <LaughingSkull leaving={leaving} />
       <div className={`relative mt-14 ${fade}`}>
         <p className="text-[15px] text-fg-2">Impending doom</p>
         <p className="font-display text-[64px] leading-none text-[#ff5a52]">{boss.name}</p>

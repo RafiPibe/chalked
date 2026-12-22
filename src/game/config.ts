@@ -1,4 +1,4 @@
-import type { PocketType, Suit } from './types';
+import type { Level, PocketType, Suit } from './types';
 
 // ── Table (logical units: centimetres) ──────────────────────────────
 export const TABLE_W = 254;
@@ -72,6 +72,23 @@ export function targetFor(venue: number, rack: number): number {
   return Math.round((TARGET_SCORES[VENUES.length - 1][RACKS_PER_VENUE - 1] * ENDLESS_GROWTH ** past) / 100) * 100;
 }
 export const SHOTS_PER_RACK = 7;
+/** Devil's Dealing: shots each per rack. The break is free, and the table changes hands after every shot. */
+export const DUEL_SHOTS = 5;
+/** The Devil by level: aim error in degrees on rack 1 and how much of it he loses each rack, and how his multiplier grows. */
+export const DEVIL = [
+  { aim: 3.4, steady: 0.26, growth: 1.14 },
+  { aim: 4, steady: 0.3, growth: 1.04 },
+  { aim: 3.6, steady: 0.3, growth: 1.11 },
+];
+/** How the Devil plays rack `n` (1 is the first): aim error in degrees, and what his shots are multiplied by. */
+export const devilAt = (level: Level, n: number) => {
+  const d = DEVIL[level];
+  return { aim: Math.max(0.45, d.aim - d.steady * (n - 1)), cut: Math.round(d.growth ** (n - 1) * 10) / 10 };
+};
+/** Head start for a borrowed relic, as a share of what a Chalked rack would ask for. */
+export const LOAN_START = 0.25;
+/** Classic bot by level: aim error in degrees. */
+export const CLASSIC_AIM = [1.7, 0.8, 0.35];
 export const HAND_SIZE = 5;
 export const BASE_CHALK = 3;
 export const MAX_RELICS = 5;
@@ -80,6 +97,7 @@ export const TABLE_CLEAR_BONUS = 500; // × global rack number (1..12)
 // ── Economy ─────────────────────────────────────────────────────────
 export const RACK_CHIPS_BASE = 6;
 export const RACK_CHIPS_PER_SHOT = 2;
+export const DUEL_CHIPS = 13; // no shots are left over in a duel, so this stands in for them
 export const PRICES = {
   cardMin: 4,
   cardMax: 7,

@@ -33,6 +33,7 @@ function ShopSheet() {
       venueIndex: st.venueIndex,
       rackIndex: st.rackIndex,
       bossTwists: st.bossTwists,
+      duel: st.mode === 'devil',
       buyCard: st.buyCard,
       buyRelic: st.buyRelic,
       reroll: st.reroll,
@@ -153,7 +154,7 @@ function ShopSheet() {
                 <div className="text-[13px] leading-5 text-fg-2">
                   {venueName(next.venue)}, rack {next.rack + 1}
                   <span className="block">
-                    Beat <span className="font-medium tabular-nums text-fg">{next.target.toLocaleString()}</span>
+                    Beat <span className="font-medium tabular-nums text-fg">{s.duel ? 'the Devil' : next.target.toLocaleString()}</span>
                   </span>
                   {next.boss && (
                     <span className="mt-1 flex items-center gap-2">

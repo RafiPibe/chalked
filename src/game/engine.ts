@@ -1,11 +1,13 @@
-import { useGameStore, effectiveOf, bridgeActive, canTarget } from '../store/gameStore';
+import { useGameStore, effectiveOf, bridgeActive, canTarget, globalRack } from '../store/gameStore';
 import { sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
-import { BALL_R, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
+import { createBot, type Plan, type Shot } from './bot';
+import { legalBalls, otherGroup } from './classic';
+import { BALL_R, CLASSIC_AIM, devilAt, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
 import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawPlus, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { formatChips, nextTargetNumbers } from './scoring';
-import type { LineItem, Phase } from './types';
+import type { LineItem, Phase, Spin } from './types';
 
 interface Particle {
   kind: 'dust' | 'spark' | 'shard' | 'ring' | 'swirl';
@@ -47,6 +49,15 @@ interface ScoringSeq {
   done: boolean;
   hold: number;
   flipped?: boolean;
+}
+
+/** The other player's turn, acted out: look, play cards one by one, line up, pull back. `t` is the time in this step. */
+interface Rival {
+  step: 'think' | 'cards' | 'aim' | 'pull';
+  t: number;
+  plan: Plan & { shot: Shot };
+  shot: { dx: number; dy: number; power: number };
+  from: number;
 }
 
 /** Coin flip, in seconds: up and down, a last hop, then lying still to be read. */
@@ -107,6 +118,11 @@ export class GameEngine {
   private intro: { pockets: number[]; i: number; t: number } | null = null;
   private cam = { x: TABLE_W / 2, y: TABLE_H / 2, zoom: 1 };
   private ballReturn = new BallReturn();
+  private bot = createBot(this.world, () => {
+    const s = store();
+    return s.mode === 'devil' ? devilAt(s.level, globalRack(s)).aim : CLASSIC_AIM[s.level];
+  });
+  private rival: Rival | null = null;
   private appearance = new Map<number, string>();
   private demoWait = 0;
   private demoShots = 0;
@@ -331,7 +347,7 @@ export class GameEngine {
     if (phase === 'MENU') this.demoRack();
     if (prev === 'MENU' && phase === 'AIMING' && !store().hasRun) this.demoRack();
     if (phase === 'AIMING') this.aim.dragging = false;
-    if (prev === 'SHOP' && phase === 'AIMING' && store().activeBoss) {
+    if ((prev === 'SHOP' || prev === 'DEAL') && phase === 'AIMING' && store().activeBoss) {
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       this.intro = { pockets: still ? [] : store().sealedPockets, i: 0, t: 0 };
       store().setIntro('block');
@@ -418,6 +434,7 @@ export class GameEngine {
     }
     if (phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') this.updateDemo(dt);
     if (this.seq) this.updateScoring(dt);
+    this.stepRival(dt);
     if (this.coin) {
       const before = this.coin.t;
       this.coin.t += dt;
@@ -520,15 +537,75 @@ export class GameEngine {
     }
   }
 
+  /** Play the Devil's or the bot's turn, slowly enough to follow. */
+  private stepRival(dt: number) {
+    const s = store();
+    const cue = this.world.cue();
+    if (s.turn !== 'bot' || s.phase !== 'AIMING' || this.seq || this.intro || !cue) {
+      if (this.rival) this.aim.dragging = false;
+      this.rival = null;
+      return;
+    }
+    const legal = () => legalBalls(otherGroup(s.classic.group), s.tableIds);
+    const q = (this.rival ??= { step: 'think', t: 0 } as Rival);
+    q.t += dt;
+    if (q.step === 'think') {
+      if (q.t < 0.9) return;
+      if (s.ballInHand) {
+        Object.assign(cue, this.bot.spot(s.mode === 'classic' ? (x, y) => this.bot.lookFrom(x, y, legal()) : undefined), { onTable: true });
+        s.setBallInHand(false);
+        this.saveTable();
+        sfx.feltThud();
+        q.t = 0.2;
+        return;
+      }
+      q.plan = s.mode === 'classic' ? { value: 0, cards: [], shot: this.bot.choosePot(s.level, legal()) } : this.bot.choose();
+      q.step = 'cards';
+      q.t = 1;
+    }
+    if (q.step === 'cards') {
+      if (q.t < 0.8) return;
+      const card = q.plan.cards.shift();
+      if (card) {
+        this.bot.play(q.plan, card);
+        sfx.card();
+        this.cardPuff();
+        q.t = 0;
+        return;
+      }
+      q.shot = this.bot.wobble(q.plan.shot);
+      q.from = Math.atan2(this.aim.dirY, this.aim.dirX);
+      q.step = 'aim';
+      q.t = 0;
+    }
+    if (q.step === 'aim') {
+      const to = Math.atan2(q.shot.dy, q.shot.dx);
+      const turn = Math.atan2(Math.sin(to - q.from), Math.cos(to - q.from)); // the short way round
+      const a = q.from + turn * (1 - (1 - Math.min(1, q.t / 0.9)) ** 3);
+      this.aim.dirX = Math.cos(a);
+      this.aim.dirY = Math.sin(a);
+      if (q.t < 1.1) return;
+      q.step = 'pull';
+      q.t = 0;
+      this.aim.dragging = true;
+    }
+    this.aim.power = q.shot.power * Math.min(1, q.t / 0.5);
+    if (q.t < 0.65) return;
+    this.rival = null;
+    this.aim.dragging = false;
+    this.aim.power = 0;
+    this.shoot(q.shot.power, { x: 0, y: 0 });
+  }
+
   // ── Shot lifecycle ────────────────────────────────────────────────
-  private shoot(power: number) {
+  private shoot(power: number, spin: Spin = store().spin) {
     const s = store();
     const cue = this.world.cue();
     if (!cue || s.phase !== 'AIMING') return;
     const pred = this.prediction();
     const mods = s.fireShot(aimedPocket(this.world, pred));
     this.world.sealed = new Set(s.sealedPockets);
-    this.world.beginShot(this.aim.dirX, this.aim.dirY, power, s.spin, mods, this.infoFor);
+    this.world.beginShot(this.aim.dirX, this.aim.dirY, power, spin, mods, this.infoFor);
     this.snapshotAppearance();
     sfx.cueCrack(power);
     sfx.chalkBrush();
@@ -541,18 +618,33 @@ export class GameEngine {
     }
   }
 
+  private settleClassic() {
+    const r = store().resolveClassic(this.world.telemetry, this.world.objectBalls().map((b) => b.id));
+    if (r.respotEight) this.respotEight(8);
+    // ball in hand after any foul, so it waits in the tray like after a scratch
+    if (r.foul && !r.over) this.world.cue()!.onTable = false;
+    store().setTableIds(this.world.objectBalls().map((b) => b.id));
+    this.saveTable();
+    if (store().phase === 'VICTORY') sfx.win();
+    else if (r.foul || r.over) sfx.bust();
+    if (r.foul && !r.over) this.popup(TABLE_W / 2, TABLE_H / 2, 'FOUL', '#ff6b57', 34);
+  }
+
+  private respotEight(id: number) {
+    const b = this.world.balls.find((q) => q.id === id);
+    if (!b) return;
+    const spot = this.world.findClearSpot();
+    Object.assign(b, { x: spot.x, y: spot.y, vx: 0, vy: 0, onTable: true });
+    this.popup(spot.x, spot.y - 8, 'RE-SPOT 8', '#ff8f6a', 18);
+  }
+
   private onSettled() {
+    if (store().mode === 'classic') return this.settleClassic();
     const tele = this.world.telemetry;
     const tableIds = this.world.objectBalls().map((b) => b.id);
     const res = store().resolveShot(tele, tableIds);
 
-    for (const id of res.respotIds) {
-      const b = this.world.balls.find((q) => q.id === id);
-      if (!b) continue;
-      const spot = this.world.findClearSpot();
-      Object.assign(b, { x: spot.x, y: spot.y, vx: 0, vy: 0, onTable: true });
-      this.popup(spot.x, spot.y - 8, 'RE-SPOT 8', '#ff8f6a', 18);
-    }
+    for (const id of res.respotIds) this.respotEight(id);
     for (const id of res.shatterIds) {
       const b = this.world.balls.find((q) => q.id === id);
       if (!b) continue;
@@ -738,13 +830,13 @@ export class GameEngine {
   // ── Input ─────────────────────────────────────────────────────────
   private canAim() {
     const s = store();
-    return s.phase === 'AIMING' && !s.targeting && !s.ballInHand && !this.seq && !this.intro;
+    return s.phase === 'AIMING' && s.turn === 'you' && !s.targeting && !s.ballInHand && !this.seq && !this.intro;
   }
 
   private onDown = (e: PointerEvent) => {
     unlockAudio();
     const s = store();
-    if (s.phase !== 'AIMING') return;
+    if (s.phase !== 'AIMING' || s.turn === 'bot') return;
     if (e.button === 2) return;
     const p = this.toTable(e);
     if (s.targeting) {
@@ -785,7 +877,7 @@ export class GameEngine {
     const p = this.toTable(e);
     this.pointer = { x: p.x, y: p.y, inside: true };
     const s = store();
-    if (this.aim.dragging) {
+    if (this.aim.dragging && !this.rival) {
       const ux = Math.cos(this.aim.baseAngle);
       const uy = Math.sin(this.aim.baseAngle);
       const ddx = this.aim.pressX - p.x;
@@ -804,7 +896,7 @@ export class GameEngine {
   };
 
   private onUp = (e: PointerEvent) => {
-    if (!this.aim.dragging || e.button === 2) return;
+    if (!this.aim.dragging || this.rival || e.button === 2) return;
     this.aim.dragging = false;
     if (this.aim.power < DEADZONE) return; // released inside the deadzone: cancel
     this.shoot(this.aim.power);
@@ -823,7 +915,7 @@ export class GameEngine {
   private cancel() {
     const s = store();
     this.skipIntro();
-    if (this.aim.dragging) {
+    if (this.aim.dragging && !this.rival) {
       this.aim.dragging = false;
       this.aim.power = 0;
       return;
@@ -845,7 +937,7 @@ export class GameEngine {
   private updateHover(p: { x: number; y: number }, phase: Phase) {
     const s = store();
     const shop = phase === 'SHOP';
-    if (!shop && (phase !== 'AIMING' || this.aim.dragging || s.ballInHand)) {
+    if (s.mode === 'classic' || (!shop && (phase !== 'AIMING' || this.aim.dragging || s.ballInHand))) {
       s.setHover(null);
       return;
     }
@@ -952,7 +1044,7 @@ export class GameEngine {
 
     // Run-streak halos
     const nexts = s.phase === 'AIMING' || s.phase === 'MENU' ? nextTargetNumbers(s.rackRunStreak, bridgeActive(s)) : [];
-    if (aiming && nexts.length) {
+    if (aiming && s.turn === 'you' && nexts.length) {
       for (const b of this.world.objectBalls()) {
         const info = this.infoFor(b.id);
         if (!nexts.includes(info.number)) continue;
@@ -1024,7 +1116,7 @@ export class GameEngine {
     }
 
     // Ball in hand
-    if (aiming && s.ballInHand && this.pointer.inside) {
+    if (aiming && s.turn === 'you' && s.ballInHand && this.pointer.inside) {
       const ok = this.world.isClear(this.pointer.x, this.pointer.y, 0);
       ctx.globalAlpha = 0.65;
       drawBall(ctx, X(this.pointer.x), Y(this.pointer.y), r, 0, null, null, false, 0, t);
@@ -1131,6 +1223,7 @@ export class GameEngine {
     const r = BALL_R * S;
     const pred = this.prediction();
     const laser = s.relics.includes('laser_sight');
+    const blind = s.turn === 'you' && s.curse === 'blind_faith';
     const heavy = playedIds.includes('heavy_cue') || s.previewCardId === 'heavy_cue';
     const line = (segs: Seg[], color: string, width: number, dash: number[]) => {
       ctx.strokeStyle = color;
@@ -1145,15 +1238,15 @@ export class GameEngine {
       ctx.setLineDash([]);
     };
 
-    if (heavy) {
+    if (heavy && !blind) {
       ctx.save();
       ctx.shadowColor = AMBER;
       ctx.shadowBlur = 10;
       line(pred.cuePath, 'rgba(230,162,60,0.55)', 4, []);
       ctx.restore();
     }
-    line(pred.cuePath, laser ? 'rgba(120,190,240,0.85)' : 'rgba(240,236,225,0.55)', laser ? 1.6 : 1.2, laser ? [] : [5, 5]);
-    if (pred.ghost) {
+    if (!blind) line(pred.cuePath, laser ? 'rgba(120,190,240,0.85)' : 'rgba(240,236,225,0.55)', laser ? 1.6 : 1.2, laser ? [] : [5, 5]);
+    if (pred.ghost && !blind) {
       ctx.strokeStyle = 'rgba(240,236,225,0.7)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -1177,7 +1270,7 @@ export class GameEngine {
     // cue stick + power ring
     const pull = this.aim.dragging ? this.aim.power * 22 : 1.5 + Math.sin(this.time * 2) * 0.4;
     drawCueStick(ctx, X(cx), Y(cy), this.aim.dirX, this.aim.dirY, S, r, pull, 1, heavy);
-    if (this.aim.dragging) this.drawPowerGauge(heavy);
+    if (this.aim.dragging && !this.rival) this.drawPowerGauge(heavy);
   }
 
   // Vertical cue + power bar on the left edge: green at 0%, red at 100%.
