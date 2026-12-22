@@ -304,6 +304,12 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
     setDone(null);
     onPreview(null); // the hovered row unmounts without a pointerleave
   };
+  // back to the bench by itself, once the rip has played out or the result has been read
+  useEffect(() => {
+    if (!done) return;
+    const back = setTimeout(() => open(null), 2300);
+    return () => clearTimeout(back);
+  }, [done]);
   const work = (fn: () => void, result: ReactNode, thanks = 'All done, good as new') => {
     if (buy(fn, thanks)) setDone(result);
   };
