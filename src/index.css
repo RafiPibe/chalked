@@ -645,6 +645,7 @@ button:disabled {
   visibility: visible;
   opacity: 1;
 }
+.remover .card-original, /* no room above the top row */
 .picked .card-original {
   display: none;
 }

@@ -2,10 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { PRICES } from '../game/config';
-import { BOSS_BY_ID, CARD_BY_ID, cardCost, finishName, MODIFIER_BY_ID, RELIC_BY_ID, shopPrice } from '../game/content';
+import { BOSS_BY_ID, CARD_BY_ID, finishName, MODIFIER_BY_ID, RELIC_BY_ID, shopPrice } from '../game/content';
 import { engine } from '../game/engine';
 import { ident, identLabel, sameIdent, shiftSkipEight, shiftUp, suitFlip } from '../game/transforms';
-import type { Ident, RunBall } from '../game/types';
+import type { CardInstance, Ident, RunBall } from '../game/types';
 import { hasRelicRoom, nextRackOf, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
@@ -308,7 +308,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
     if (buy(fn, 'All done, good as new')) setDone(result);
   };
 
-  if (service === null) {
+  if (service === null || (service === 'remove' && !done)) {
     const smallDeck = cards.length <= MIN_DECK;
     return (
       <section className="bench flex flex-1 flex-col p-4">
@@ -349,11 +349,21 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
             onPreview={onPreview}
           />
         </div>
+        {service === 'remove' && (
+          <CardRemover
+            cards={cards}
+            price={price.removal}
+            was={PRICES.removal}
+            chips={chips}
+            onClose={() => open(null)}
+            onRemove={(c) => work(() => s.removeCard(c.uid), `${finishName(CARD_BY_ID[c.cardId].name, c.finish)} is out of your deck.`)}
+          />
+        )}
       </section>
     );
   }
 
-  const title = service === 'modifier' ? `Which ball turns ${mod.name.toLowerCase()}?` : service === 'repaint' ? 'Which ball gets repainted?' : 'Which card goes?';
+  const title = service === 'modifier' ? `Which ball turns ${mod.name.toLowerCase()}?` : 'Which ball gets repainted?';
   return (
     <section className="bench flex min-h-0 flex-1 flex-col p-4">
       <div className="mb-3 flex h-6 items-center justify-between">
@@ -369,20 +379,6 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
         <p className="mt-4 text-[14px] leading-5" aria-live="polite">
           {done}
         </p>
-      ) : service === 'remove' ? (
-        <div className="-mx-1 min-h-0 flex-1 overflow-auto">
-          {cards.map((c) => (
-            <button
-              key={c.uid}
-              disabled={shop.removalUsed || chips < price.removal || cards.length <= MIN_DECK}
-              onClick={() => work(() => s.removeCard(c.uid), `${finishName(CARD_BY_ID[c.cardId].name, c.finish)} is out of your deck.`)}
-              className="flex h-9 w-full items-center justify-between rounded-lg px-3 text-left text-[14px] transition-colors duration-150 hover:bg-black/25 disabled:opacity-40"
-            >
-              <span>{finishName(CARD_BY_ID[c.cardId].name, c.finish)}</span>
-              <span className="tabular-nums text-fg-2">{cardCost(c)} chalk</span>
-            </button>
-          ))}
-        </div>
       ) : !ball ? (
         <p className="mt-4 text-[13px] text-fg-2">Pick a ball. The change lasts the whole run.</p>
       ) : service === 'modifier' ? (
@@ -413,6 +409,63 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
         </div>
       )}
     </section>
+  );
+}
+
+/** The whole deck laid out in the cabinet. Pick a card and its Remove stub pops up, like Play does in the hand. */
+function CardRemover(p: { cards: CardInstance[]; price: number; was: number; chips: number; onClose: () => void; onRemove: (c: CardInstance) => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const short = p.price - p.chips;
+  return (
+    <dialog
+      ref={(d) => {
+        if (d && !d.open) d.showModal();
+      }}
+      onClose={p.onClose}
+      onClick={(e) => e.target === e.currentTarget && p.onClose()}
+      aria-label="Remove a card"
+      className="cabinet remover m-auto max-h-[94vh] w-[800px] max-w-[94vw] overflow-auto text-fg backdrop:bg-black/60"
+    >
+      <div className="px-6 pb-6 pt-5">
+        <div className="mb-9 flex items-center gap-4">
+          <h2 className="brass-plate">Which card goes?</h2>
+          <p className="flex-1 text-[14px]">Pick one of your {p.cards.length} cards. It leaves your deck for good</p>
+          <button onClick={p.onClose} className="plaque">
+            Back
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-x-3 gap-y-5">
+          {p.cards.map((c) => {
+            const open = picked === c.uid;
+            return (
+              <div key={c.uid} className={`card-peek relative hover:z-10 focus-within:z-10 ${open ? 'picked z-20' : ''}`}>
+                <button
+                  aria-expanded={open}
+                  onClick={() => {
+                    setPicked(open ? null : c.uid);
+                    sfx.click();
+                  }}
+                  className="block rounded text-left"
+                >
+                  <CardView cardId={c.cardId} finish={c.finish} selected={open} />
+                </button>
+                {open && (
+                  <button className="stub stub-play absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2" disabled={short > 0} onClick={() => p.onRemove(c)}>
+                    {short > 0 ? (
+                      `$${short} short`
+                    ) : (
+                      <>
+                        Remove&nbsp; <Price price={p.price} was={p.was} />
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </dialog>
   );
 }
 
