@@ -7,7 +7,7 @@ import { BossIcon } from './RelicIcon';
 
 /**
  * A pool-hall matchbook: picture, name, and a striker strip in the colour of its type.
- * Inside a `.card-peek`, hover or focus slides the rule text up, and shows what a finish adds beside the card and the plain card above it.
+ * Inside a `.card-peek`, hover or focus slides the rule text up, and shows what a finish adds on a coaster beside the card and the plain card above it.
  */
 export function CardView({ cardId, finish, dim, locked, selected }: { cardId: string; finish?: Finish; dim?: boolean; locked?: boolean; selected?: boolean }) {
   const def = CARD_BY_ID[cardId];
@@ -33,12 +33,13 @@ export function CardView({ cardId, finish, dim, locked, selected }: { cardId: st
         </div>
         {locked && <Chained />}
       </div>
+      {finish && <span className={`finish-tape finish-tape-card finish-${finish} ${dim ? 'opacity-45' : ''}`}>{FINISH_BY_ID[finish].name}</span>}
       {finish && (
-        <span className={`finish-sticker finish-${finish} absolute -top-2 left-2 rounded px-1.5 text-[11px] font-semibold leading-4 ${dim ? 'opacity-45' : ''}`}>
-          {FINISH_BY_ID[finish].name}
-        </span>
+        <p className={`coaster coaster-${finish}`}>
+          <span className="font-display text-[23px] leading-[21px]">{FINISH_BY_ID[finish].card[0]}</span>
+          <span className="max-w-[62px] text-balance text-[11px] font-semibold leading-[12px]">{FINISH_BY_ID[finish].card[1]}</span>
+        </p>
       )}
-      {finish && <p className={`finish-note finish-${finish}`}>{FINISH_BY_ID[finish].card}</p>}
       {finish && (
         <div className="card-original" aria-hidden>
           <CardView cardId={cardId} />

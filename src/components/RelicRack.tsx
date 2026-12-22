@@ -60,7 +60,7 @@ export function FinishLine({ finish }: { finish?: Finish }) {
   const f = FINISH_BY_ID[finish];
   return (
     <span className="mt-1 flex items-center gap-1.5 text-[13px] leading-4">
-      <span className={`finish-sticker finish-${finish} rounded px-1.5 text-[11px] font-semibold`}>{f.name}</span>
+      <span className={`finish-tape finish-${finish}`}>{f.name}</span>
       {f.relic}
     </span>
   );

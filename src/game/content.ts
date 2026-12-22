@@ -99,16 +99,16 @@ export const MODIFIER_BY_ID = Object.fromEntries(MODIFIERS.map((m) => [m.id, m])
 export interface FinishDef {
   id: Finish;
   name: string;
-  card: string;
+  card: [adds: string, when: string]; // as printed on the coaster beside a card
   relic: string;
   price: number; // added to the shop price
   chance: number; // per item on the shop shelves
 }
 
 export const FINISHES: FinishDef[] = [
-  { id: 'foil', name: 'Foil', card: '+50 base if you pot a ball.', relic: '+50 base if you pot a ball.', price: 3, chance: 0.13 },
-  { id: 'shadow', name: 'Shadow', card: 'Costs 1 less Chalk.', relic: '+1 relic slot.', price: 3, chance: 0.06 },
-  { id: 'shiny', name: 'Shiny', card: '×2 mult.', relic: '×2 mult.', price: 5, chance: 0.06 },
+  { id: 'foil', name: 'Foil', card: ['+50 base', 'if you pot a ball'], relic: '+50 base if you pot a ball.', price: 3, chance: 0.13 },
+  { id: 'shadow', name: 'Shadow', card: ['−1 chalk', 'to play it'], relic: '+1 relic slot.', price: 3, chance: 0.06 },
+  { id: 'shiny', name: 'Shiny', card: ['×2 mult', 'on its shot'], relic: '×2 mult.', price: 5, chance: 0.06 },
 ];
 
 export const FINISH_BY_ID = Object.fromEntries(FINISHES.map((f) => [f.id, f])) as Record<Finish, FinishDef>;
