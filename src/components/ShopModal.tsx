@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { MAX_RELICS, PRICES } from '../game/config';
-import { CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
-import { shiftSkipEight } from '../game/transforms';
-import { useGameStore, venueName } from '../store/gameStore';
+import { BOSS_BY_ID, CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
+import { ident, identLabel, shiftSkipEight, suitFlip } from '../game/transforms';
+import type { Ident, RunBall } from '../game/types';
+import { nextRackOf, useGameStore, venueName } from '../store/gameStore';
+import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
-import { BallGrid } from './RackInspector';
 
 type Service = 'modifier' | 'repaint' | 'remove' | null;
+/** Card removal is blocked at or below this deck size (see removeCard in the store). */
+const MIN_DECK = 5;
 
 export function ShopModal() {
   const open = useGameStore((st) => st.phase === 'SHOP' && !!st.shop);
@@ -19,201 +22,420 @@ export function ShopModal() {
 function ShopSheet() {
   const s = useGameStore(
     useShallow((st) => ({
-      phase: st.phase,
       shop: st.shop,
       chips: st.chips,
       relics: st.relics,
-      payout: st.payout,
-      runBalls: st.runBalls,
-      deck: st.deck,
-      hand: st.hand,
-      discard: st.discard,
       venueIndex: st.venueIndex,
       rackIndex: st.rackIndex,
+      bossTwists: st.bossTwists,
       buyCard: st.buyCard,
       buyRelic: st.buyRelic,
-      buyModifier: st.buyModifier,
-      repaint: st.repaint,
-      removeCard: st.removeCard,
       reroll: st.reroll,
       leave: st.leaveShop,
       inspector: st.toggleInspector,
     })),
   );
-  const [service, setService] = useState<Service>(null);
-  const [ball, setBall] = useState<number | null>(null);
   const [peek, setPeek] = useState(false);
-  if (s.phase !== 'SHOP' || !s.shop) return null;
+  const [preview, setPreview] = useState<number | null>(null);
+  const [spent, setSpent] = useState({ amount: 0, id: 0 });
+  const [line, setLine] = useState('Step right up');
+  if (!s.shop) return null;
   const shop = s.shop;
   const rerollCost = PRICES.reroll + shop.rerolls;
-  const allCards = [...s.deck, ...s.hand, ...s.discard].sort((a, b) => a.cardId.localeCompare(b.cardId));
-  const selBall = s.runBalls.find((b) => b.id === ball);
-  const nextVenue = s.rackIndex === 2;
-  const mod = MODIFIER_BY_ID[shop.modifier.modifier];
+  const next = nextRackOf(s);
+  const relicsFull = s.relics.length >= MAX_RELICS;
 
-  const buy = (fn: () => void) => {
+  /** Runs a purchase; true when chips actually left the purse. */
+  const buy = (fn: () => void, thanks = 'Sold! Good eye') => {
     const before = useGameStore.getState().chips;
     fn();
-    if (useGameStore.getState().chips !== before) sfx.kaching();
+    const paid = before - useGameStore.getState().chips;
+    if (paid <= 0) return false;
+    sfx.kaching();
+    setPreview(null);
+    setSpent((p) => ({ amount: paid, id: p.id + 1 }));
+    setLine(thanks);
+    return true;
   };
 
   return (
     <>
-    <div className={`pointer-events-none absolute inset-0 z-30 bg-black/50 transition-opacity duration-300 ${peek ? 'opacity-0' : ''}`} />
-    <div
-      inert={peek}
-      className={`sheet-in absolute inset-x-0 bottom-0 top-10 z-30 overflow-auto rounded-t-2xl border-t border-line bg-page shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
-    >
-      <div className="awning" aria-hidden />
-      <div className="mx-auto flex min-h-full max-w-[1200px] flex-col gap-6 px-8 pb-6 pt-2">
-        <div className="flex items-end justify-between gap-6">
+      <div className={`pointer-events-none absolute inset-0 z-30 bg-black/50 transition-opacity duration-300 ${peek ? 'opacity-0' : ''}`} />
+      <div
+        inert={peek}
+        className={`sheet-in absolute inset-x-0 bottom-0 top-6 z-30 overflow-auto rounded-t-2xl bg-page shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
+      >
+        <div className="awning" aria-hidden />
+        <div className="scale-up mx-auto flex min-h-[calc(100%-34px)] max-w-[1240px] flex-col gap-4 px-8 pb-5 pt-2">
           <div className="flex items-center gap-6">
             <Marquee>Pro shop</Marquee>
-            <div>
-              <p className="font-display text-[28px] leading-none text-amber">Step right up</p>
-              <p className="mt-2 max-w-md text-[13px] text-fg-2">
-                Next up: {nextVenue ? venueName(s.venueIndex + 1) : venueName(s.venueIndex)}, rack {nextVenue ? 1 : s.rackIndex + 2}
-                {s.payout && (
-                  <span className="text-fg-3">
-                    {' '}
-                    · Rack paid <span className="tabular-nums text-fg">${s.payout.total}</span>: ${s.payout.base} base + ${s.payout.shots} for {s.payout.shotsLeft} shots left
-                    {s.payout.eightBonus ? `, +$${s.payout.eightBonus} for the 8-ball` : ''}
-                  </span>
-                )}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="mr-2 text-right">
-              <div className="text-[12px] text-fg-3">Chips</div>
-              <div className="font-display text-[32px] leading-none tabular-nums">${s.chips}</div>
-            </div>
+            <p className="flex-1 font-display text-[28px] leading-none text-fg" aria-live="polite">
+              {line}
+            </p>
+            <Purse chips={s.chips} preview={preview} spent={spent} />
             <button className="btn btn-secondary" onClick={() => setPeek(true)}>
               Show table
             </button>
             <button className="btn btn-secondary" onClick={() => s.inspector(true)}>
               Rack inspector
             </button>
-            <button disabled={s.chips < rerollCost} onClick={() => buy(s.reroll)} className="btn btn-secondary">
-              Reroll <span className="tabular-nums text-fg-2">${rerollCost}</span>
-            </button>
-            <button onClick={s.leave} className="btn btn-primary">
-              Next rack
-            </button>
           </div>
-        </div>
 
-        <div className="grid flex-1 grid-cols-[1fr_360px] gap-6">
-          <div className="flex flex-col gap-8">
-            <Section title="Cards">
-              <div className="flex gap-4">
+          <div className="grid flex-1 grid-cols-[minmax(0,1fr)_340px] gap-5">
+            <div className="stall flex flex-col justify-around gap-3 px-6 pb-4 pt-4">
+              <Shelf
+                title="Cards"
+                action={
+                  <button
+                    disabled={s.chips < rerollCost}
+                    onClick={() => buy(s.reroll, 'Fresh stock, just for you')}
+                    onPointerEnter={() => setPreview(rerollCost)}
+                    onPointerLeave={() => setPreview(null)}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Reroll all stock <Price chips={s.chips} price={rerollCost} />
+                  </button>
+                }
+              >
                 {shop.cards.map((o, i) => (
-                  <div key={i} className="flex flex-col gap-2">
-                    <CardView cardId={o.cardId} dim={o.sold} />
-                    <button disabled={o.sold || s.chips < o.price} onClick={() => buy(() => s.buyCard(i))} className="btn btn-secondary btn-sm w-full tabular-nums">
-                      {o.sold ? 'Sold' : `Buy $${o.price}`}
-                    </button>
-                  </div>
+                  <Offer key={`${shop.rerolls}-${i}`} i={i} name={CARD_BY_ID[o.cardId].name} price={o.price} sold={o.sold} chips={s.chips} onPreview={setPreview} onBuy={() => buy(() => s.buyCard(i))}>
+                    <CardView cardId={o.cardId} />
+                  </Offer>
                 ))}
-              </div>
-            </Section>
+              </Shelf>
 
-            <Section title={`Relics · ${s.relics.length} of ${MAX_RELICS} slots`} note={s.relics.length >= MAX_RELICS ? 'Slots full, sell one from the top bar or the rack inspector' : undefined}>
-              <div className="flex gap-4">
-                {shop.relics.length === 0 && <p className="text-[13px] text-fg-3">You own every relic</p>}
+              <Shelf title="Relics" note={relicsFull ? 'Your 5 slots are full. Sell one in the rack inspector' : `${s.relics.length} of ${MAX_RELICS} slots used`}>
+                {shop.relics.length === 0 && <p className="py-8 text-[14px] text-fg-2">You own every relic we stock</p>}
                 {shop.relics.map((o, i) => {
                   const def = RELIC_BY_ID[o.relicId];
                   return (
-                    <div key={i} className={`surface flex w-64 flex-col gap-2 rounded-xl p-4 ${o.sold ? 'opacity-40' : ''}`}>
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-raised font-display text-lg leading-none text-fg-2">{def.glyph}</span>
-                        <span className="text-[15px] font-medium">{def.name}</span>
+                    <Offer
+                      key={`${shop.rerolls}-${i}`}
+                      i={i + shop.cards.length}
+                      name={def.name}
+                      price={o.price}
+                      sold={o.sold}
+                      chips={s.chips}
+                      blocked={relicsFull ? 'Slots full' : undefined}
+                      onPreview={setPreview}
+                      onBuy={() => buy(() => s.buyRelic(i))}
+                    >
+                      <div className="flex w-[260px] items-end gap-3 pb-0.5">
+                        <span className="medallion">{def.glyph}</span>
+                        <span>
+                          <span className="block text-[15px] font-medium">{def.name}</span>
+                          <span className="block text-[13px] leading-[18px] text-fg-2">{def.text}</span>
+                        </span>
                       </div>
-                      <p className="flex-1 text-[13px] leading-5 text-fg-2">{def.text}</p>
-                      <button disabled={o.sold || s.chips < o.price || s.relics.length >= MAX_RELICS} onClick={() => buy(() => s.buyRelic(i))} className="btn btn-secondary btn-sm tabular-nums">
-                        {o.sold ? 'Sold' : `Buy $${o.price}`}
-                      </button>
-                    </div>
+                    </Offer>
                   );
                 })}
-              </div>
-            </Section>
+              </Shelf>
+            </div>
 
-            <Section title="Services">
-              <div className="flex gap-4">
-                <ServiceTile title={`${mod.name} ball`} text={mod.text} dot={mod.color} price={shop.modifier.price} used={shop.modifier.sold} active={service === 'modifier'} onClick={() => setService(service === 'modifier' ? null : 'modifier')} />
-                <ServiceTile title="Ball repaint" text="Flip a ball's suit, or shift its number by 3 (skips 8)" price={PRICES.repaint} used={shop.repaintUsed} active={service === 'repaint'} onClick={() => setService(service === 'repaint' ? null : 'repaint')} />
-                <ServiceTile title="Card removal" text="Remove one card from your deck for good" price={PRICES.removal} used={shop.removalUsed} active={service === 'remove'} onClick={() => setService(service === 'remove' ? null : 'remove')} />
+            <div className="flex min-h-0 flex-col gap-4">
+              <Workbench buy={buy} onPreview={setPreview} />
+              <div className="flex items-center justify-between gap-4">
+                <p className="text-[13px] leading-5 text-fg-2">
+                  {venueName(next.venue)}, rack {next.rack + 1}
+                  <span className="block">
+                    Beat <span className="font-medium tabular-nums text-fg">{next.target.toLocaleString()}</span>
+                  </span>
+                  {next.boss && <span className="block text-neg">Boss: {BOSS_BY_ID[next.boss].name}</span>}
+                </p>
+                <button onClick={s.leave} className="btn btn-primary btn-lg">
+                  Next rack
+                </button>
               </div>
-            </Section>
+            </div>
           </div>
-
-          {/* Service workbench */}
-          <aside className="surface flex max-h-[calc(100vh-180px)] flex-col rounded-2xl p-4">
-            {service === null && (
-              <div className="m-auto max-w-56 text-center text-[13px] leading-5 text-fg-3">Pick a service to work on your 15-ball roster or your deck. Both carry through the whole run.</div>
-            )}
-            {(service === 'modifier' || service === 'repaint') && (
-              <>
-                <h3 className="mb-3 text-[15px] font-medium">{service === 'modifier' ? `Choose a ball for ${mod.name}` : 'Choose a ball to repaint'}</h3>
-                <div className="min-h-0 flex-1 overflow-auto [&_.grid]:grid-cols-2">
-                  <BallGrid balls={s.runBalls} selected={ball} onSelect={setBall} />
-                </div>
-                {selBall && service === 'modifier' && (
-                  <button disabled={shop.modifier.sold || s.chips < shop.modifier.price} onClick={() => buy(() => s.buyModifier(selBall.id))} className="btn btn-primary mt-3 tabular-nums">
-                    {selBall.modifier ? `Replace ${MODIFIER_BY_ID[selBall.modifier].name}` : 'Apply'} · ${shop.modifier.price}
-                  </button>
-                )}
-                {selBall && service === 'repaint' && (
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    <button disabled={shop.repaintUsed || selBall.suit === 'eight' || s.chips < PRICES.repaint} onClick={() => buy(() => s.repaint(selBall.id, 'flip'))} className="btn btn-primary btn-sm">
-                      Flip suit
-                    </button>
-                    <button disabled={shop.repaintUsed || shiftSkipEight(selBall.number, 3) === selBall.number || s.chips < PRICES.repaint} onClick={() => buy(() => s.repaint(selBall.id, 'up'))} className="btn btn-primary btn-sm tabular-nums">
-                      +3 → {shiftSkipEight(selBall.number, 3)}
-                    </button>
-                    <button disabled={shop.repaintUsed || shiftSkipEight(selBall.number, -3) === selBall.number || s.chips < PRICES.repaint} onClick={() => buy(() => s.repaint(selBall.id, 'down'))} className="btn btn-primary btn-sm tabular-nums">
-                      −3 → {shiftSkipEight(selBall.number, -3)}
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-            {service === 'remove' && (
-              <>
-                <h3 className="mb-3 text-[15px] font-medium">
-                  Remove a card <span className="text-fg-3">· ${PRICES.removal}</span>
-                </h3>
-                <div className="min-h-0 flex-1 space-y-1 overflow-auto">
-                  {allCards.map((c) => (
-                    <button
-                      key={c.uid}
-                      disabled={shop.removalUsed || s.chips < PRICES.removal || allCards.length <= 5}
-                      onClick={() => buy(() => s.removeCard(c.uid))}
-                      className="flex h-9 w-full items-center justify-between rounded-lg px-3 text-left text-[13px] transition-colors duration-150 hover:bg-raised disabled:opacity-40"
-                    >
-                      <span>{CARD_BY_ID[c.cardId].name}</span>
-                      <span className="tabular-nums text-fg-3">{CARD_BY_ID[c.cardId].cost} chalk</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </aside>
         </div>
       </div>
-    </div>
-    {peek && (
-      <button onClick={() => setPeek(false)} className="btn btn-primary btn-lg rise-in absolute bottom-6 left-1/2 z-30 -translate-x-1/2">
-        Back to shop
-      </button>
-    )}
+      {peek && (
+        <button onClick={() => setPeek(false)} className="btn btn-primary btn-lg rise-in absolute bottom-6 left-1/2 z-30 -translate-x-1/2">
+          Back to shop
+        </button>
+      )}
     </>
   );
 }
 
+/** Chips in hand. Hovering a price shows what would be left; paying floats the amount off. */
+function Purse({ chips, preview, spent }: { chips: number; preview: number | null; spent: { amount: number; id: number } }) {
+  const left = preview === null ? null : chips - preview;
+  return (
+    <div className="relative w-28 text-right tabular-nums">
+      <div className="font-display text-[44px] leading-none">${chips}</div>
+      <div className={`text-[12px] ${left !== null && left < 0 ? 'text-neg' : 'text-fg-2'}`}>{left === null ? 'Your chips' : left < 0 ? `$${-left} short` : `Leaves $${left}`}</div>
+      {spent.id > 0 && (
+        <span key={spent.id} className="spend absolute right-0 top-0 font-display text-[32px] leading-none text-neg" aria-hidden>
+          −${spent.amount}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Price({ chips, price }: { chips: number; price: number }) {
+  return <span className={`tabular-nums ${chips < price ? 'text-neg' : 'text-fg-2'}`}>${price}</span>;
+}
+
+function Shelf({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-2 flex h-8 items-center justify-between">
+        <h3 className="text-[15px] font-medium">
+          {title}
+          {note && <span className="ml-3 text-[13px] font-normal text-fg-2">{note}</span>}
+        </h3>
+        {action}
+      </div>
+      <div className="shelf flex items-end justify-evenly gap-4">{children}</div>
+    </section>
+  );
+}
+
+/** Something standing on a shelf with its price tag hanging off the front edge. The tag is the buy button. */
+function Offer(p: { i: number; name: string; price: number; sold: boolean; chips: number; blocked?: string; onPreview: (n: number | null) => void; onBuy: () => void; children: ReactNode }) {
+  const short = p.price - p.chips;
+  const blocked = p.blocked ?? (short > 0 ? `$${short} short` : null);
+  return (
+    <div className="flex flex-col items-center">
+      <div className="stock-in" style={{ animationDelay: `${p.i * 50}ms` }}>
+        <div className={`transition-[opacity,transform] duration-300 ease-[var(--ease-out)] ${p.sold ? '-translate-y-6 scale-95 opacity-0' : ''}`} inert={p.sold}>
+          {p.children}
+        </div>
+      </div>
+      <div className="tag-string relative pt-2">
+        <button
+          className="tag"
+          disabled={p.sold || !!blocked}
+          onClick={p.onBuy}
+          onPointerEnter={() => !p.sold && p.onPreview(p.price)}
+          onPointerLeave={() => p.onPreview(null)}
+          aria-label={p.sold ? `${p.name}, sold` : `Buy ${p.name} for $${p.price}${blocked ? `, ${blocked}` : ''}`}
+        >
+          {p.sold ? (
+            <span className="text-[13px] font-medium">Sold</span>
+          ) : (
+            <>
+              <span className={`font-display text-[22px] leading-none ${short > 0 ? 'text-[#a8261f]' : ''}`}>${p.price}</span>
+              <span className="text-[13px] font-medium">{blocked ?? 'Buy'}</span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Felt-topped bench: pick a service, then the ball or card to use it on. */
+function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) => boolean; onPreview: (n: number | null) => void }) {
+  const s = useGameStore(
+    useShallow((st) => ({
+      shop: st.shop!,
+      chips: st.chips,
+      runBalls: st.runBalls,
+      deck: st.deck,
+      hand: st.hand,
+      discard: st.discard,
+      buyModifier: st.buyModifier,
+      repaint: st.repaint,
+      removeCard: st.removeCard,
+    })),
+  );
+  const [service, setService] = useState<Service>(null);
+  const [ballId, setBallId] = useState<number | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const { shop, chips } = s;
+  const mod = MODIFIER_BY_ID[shop.modifier.modifier];
+  const cards = [...s.deck, ...s.hand, ...s.discard].sort((a, b) => a.cardId.localeCompare(b.cardId));
+  const ball = s.runBalls.find((b) => b.id === ballId);
+
+  const open = (to: Service) => {
+    setService(to);
+    setBallId(null);
+    setDone(null);
+    onPreview(null); // the hovered row unmounts without a pointerleave
+  };
+  const work = (fn: () => void, result: string) => {
+    if (buy(fn, 'All done, good as new')) setDone(result);
+  };
+
+  if (service === null) {
+    const smallDeck = cards.length <= MIN_DECK;
+    return (
+      <section className="bench flex flex-1 flex-col p-4">
+        <h3 className="mb-2 flex h-6 items-center text-[15px] font-medium">Workbench</h3>
+        <div className="flex flex-1 flex-col gap-2">
+          <ServiceRow
+            icon={<BallSwatch ident={ident(3)} modifier={mod.id} size={36} />}
+            title={`${mod.name} ball`}
+            text={mod.text}
+            price={shop.modifier.price}
+            used={shop.modifier.sold}
+            chips={chips}
+            onClick={() => open('modifier')}
+            onPreview={onPreview}
+          />
+          <ServiceRow
+            icon={<BallSwatch ident={ident(11)} size={36} />}
+            title="Repaint a ball"
+            text="Flip its suit or shift its number by 3"
+            price={PRICES.repaint}
+            used={shop.repaintUsed}
+            chips={chips}
+            onClick={() => open('repaint')}
+            onPreview={onPreview}
+          />
+          <ServiceRow
+            icon={<TornCard />}
+            title="Remove a card"
+            text={smallDeck ? `Needs a deck of more than ${MIN_DECK} cards, you have ${cards.length}` : 'Take one card out of your deck for good'}
+            price={PRICES.removal}
+            used={shop.removalUsed}
+            blocked={smallDeck}
+            chips={chips}
+            onClick={() => open('remove')}
+            onPreview={onPreview}
+          />
+        </div>
+      </section>
+    );
+  }
+
+  const title = service === 'modifier' ? `Which ball turns ${mod.name.toLowerCase()}?` : service === 'repaint' ? 'Which ball gets repainted?' : 'Which card goes?';
+  return (
+    <section className="bench flex min-h-0 flex-1 flex-col p-4">
+      <div className="mb-3 flex h-6 items-center justify-between">
+        <h3 className="text-[15px] font-medium">{done ? 'Finished' : title}</h3>
+        <button onClick={() => open(null)} className="btn btn-secondary btn-sm">
+          Back
+        </button>
+      </div>
+
+      {service !== 'remove' && <BallPicker balls={s.runBalls} selected={ballId} disabled={!!done} onSelect={setBallId} />}
+
+      {done ? (
+        <p className="mt-4 text-[14px] leading-5" aria-live="polite">
+          {done}
+        </p>
+      ) : service === 'remove' ? (
+        <div className="-mx-1 min-h-0 flex-1 overflow-auto">
+          {cards.map((c) => (
+            <button
+              key={c.uid}
+              disabled={shop.removalUsed || chips < PRICES.removal || cards.length <= MIN_DECK}
+              onClick={() => work(() => s.removeCard(c.uid), `${CARD_BY_ID[c.cardId].name} is out of your deck.`)}
+              className="flex h-9 w-full items-center justify-between rounded-lg px-3 text-left text-[14px] transition-colors duration-150 hover:bg-black/25 disabled:opacity-40"
+            >
+              <span>{CARD_BY_ID[c.cardId].name}</span>
+              <span className="tabular-nums text-fg-2">{CARD_BY_ID[c.cardId].cost} chalk</span>
+            </button>
+          ))}
+        </div>
+      ) : !ball ? (
+        <p className="mt-4 text-[13px] text-fg-2">Pick a ball. The change lasts the whole run.</p>
+      ) : service === 'modifier' ? (
+        <div className="mt-4 flex flex-col gap-3">
+          <p className="text-[13px] leading-5 text-fg-2">
+            {identLabel(ball)}
+            {ball.modifier ? ` loses ${MODIFIER_BY_ID[ball.modifier].name}. ` : '. '}
+            {mod.text}
+          </p>
+          <button
+            disabled={shop.modifier.sold || chips < shop.modifier.price}
+            onClick={() => work(() => s.buyModifier(ball.id), `${identLabel(ball)} is now ${mod.name.toLowerCase()}.`)}
+            className="btn btn-primary tabular-nums"
+          >
+            Make it {mod.name.toLowerCase()} for ${shop.modifier.price}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-4">
+          <p className="mb-2 text-[13px] text-fg-2">
+            Turn {identLabel(ball)} into, for ${PRICES.repaint}
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            <PaintJob from={ball} to={ball.suit === 'eight' ? ball : suitFlip(ball)} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'flip'), label)} />
+            <PaintJob from={ball} to={ident(shiftSkipEight(ball.number, 3))} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'up'), label)} />
+            <PaintJob from={ball} to={ident(shiftSkipEight(ball.number, -3))} broke={chips < PRICES.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'down'), label)} />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** One repaint result, shown as the finished ball. Disabled when it would change nothing. */
+function PaintJob({ from, to, broke, onClick }: { from: Ident; to: Ident; broke: boolean; onClick: (result: string) => void }) {
+  const same = from.number === to.number && from.suit === to.suit;
+  return (
+    <button
+      disabled={same || broke}
+      onClick={() => onClick(`${identLabel(from)} is now ${identLabel(to)}.`)}
+      className="flex flex-col items-center gap-1 rounded-lg bg-black/25 py-2 text-[13px] transition-colors duration-150 hover:bg-black/40 disabled:opacity-40 disabled:hover:bg-black/25"
+    >
+      <BallSwatch ident={to} size={32} />
+      {same ? 'No change' : identLabel(to)}
+    </button>
+  );
+}
+
+function BallPicker({ balls, selected, disabled, onSelect }: { balls: RunBall[]; selected: number | null; disabled: boolean; onSelect: (id: number) => void }) {
+  return (
+    <div className="grid grid-cols-5 gap-1">
+      {balls.map((b) => {
+        const label = `${identLabel(b)}${b.modifier ? `, ${MODIFIER_BY_ID[b.modifier].name}` : ''}`;
+        return (
+          <button
+            key={b.id}
+            disabled={disabled}
+            onClick={() => onSelect(b.id)}
+            title={label}
+            aria-label={label}
+            aria-pressed={selected === b.id}
+            className={`flex h-[52px] items-center justify-center rounded-lg transition-colors duration-150 ${selected === b.id ? 'bg-black/45 ring-2 ring-fg' : disabled ? '' : 'hover:bg-black/25'}`}
+          >
+            <BallSwatch ident={b} modifier={b.modifier} size={40} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ServiceRow(p: { icon: ReactNode; title: string; text: string; price: number; used: boolean; blocked?: boolean; chips: number; onClick: () => void; onPreview: (n: number | null) => void }) {
+  const off = p.used || p.blocked;
+  return (
+    <button
+      disabled={off}
+      onClick={p.onClick}
+      onPointerEnter={() => !off && p.onPreview(p.price)}
+      onPointerLeave={() => p.onPreview(null)}
+      className={`flex flex-1 items-center gap-3 rounded-lg bg-black/25 px-3 py-2 text-left transition-colors duration-150 ${off ? '' : 'hover:bg-black/40'}`}
+    >
+      <span className={`flex w-9 shrink-0 justify-center ${off ? 'opacity-45' : ''}`}>{p.icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-medium">{p.title}</span>
+        <span className="block text-[13px] leading-[17px] text-fg-2">{p.text}</span>
+      </span>
+      <span className={`font-display text-[22px] leading-none tabular-nums ${off ? 'text-fg-2' : p.chips < p.price ? 'text-[#ff7a76]' : ''}`}>{p.used ? 'Used' : `$${p.price}`}</span>
+    </button>
+  );
+}
+
+function TornCard() {
+  return (
+    <svg width="28" height="36" viewBox="0 0 28 36" aria-hidden>
+      <path d="M3 1h22a2 2 0 0 1 2 2v11l-5 3-4-3-5 4-4-3-8 4V3a2 2 0 0 1 2-2Z" fill="#efe6d2" />
+      <path d="m1 23 8-4 4 3 5-4 4 3 5-3v15a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2Z" fill="#c9bda2" />
+    </svg>
+  );
+}
+
 /** Carnival sign: bulbs chase around the border (all steady under reduced motion). */
-function Marquee({ children }: { children: React.ReactNode }) {
+function Marquee({ children }: { children: ReactNode }) {
   const across = 11;
   const down = 4;
   const bulbs: { x: number; y: number }[] = [];
@@ -222,42 +444,11 @@ function Marquee({ children }: { children: React.ReactNode }) {
   for (let i = across - 1; i >= 0; i--) bulbs.push({ x: (i / (across - 1)) * 100, y: 100 });
   for (let i = down - 1; i >= 1; i--) bulbs.push({ x: 0, y: (i / down) * 100 });
   return (
-    <div className="marquee relative shrink-0 rounded-xl px-10 py-5">
+    <div className="marquee relative shrink-0 rounded-xl px-9 py-4">
       {bulbs.map((b, i) => (
         <span key={i} className="bulb" style={{ left: `${b.x}%`, top: `${b.y}%`, animationDelay: `${-(i % 3) * 0.3}s` }} />
       ))}
-      <h2 className="relative font-display text-[56px] leading-none text-[#fff3dc] [text-shadow:0_0_12px_rgb(255_190_90/0.55)]">{children}</h2>
+      <h2 className="relative font-display text-[52px] leading-none text-[#fff3dc] [text-shadow:0_0_12px_rgb(255_190_90/0.55)]">{children}</h2>
     </div>
-  );
-}
-
-function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h3 className="mb-3 text-[13px] font-medium text-fg-2">
-        {title}
-        {note && <span className="ml-2 font-normal text-neg">{note}</span>}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
-function ServiceTile({ title, text, price, used, active, dot, onClick }: { title: string; text: string; price: number; used: boolean; active: boolean; dot?: string; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={used}
-      className={`flex w-56 flex-col items-start gap-1 rounded-xl border p-4 text-left transition-colors duration-150 ${active ? 'border-chalk bg-raised' : 'border-line bg-card hover:bg-raised'} ${used ? 'opacity-40' : ''}`}
-    >
-      <div className="flex w-full items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-[14px] font-medium">
-          {dot && <span className="h-2 w-2 rounded-full" style={{ background: dot }} />}
-          {title}
-        </span>
-        <span className="text-[13px] tabular-nums text-fg-2">{used ? 'Used' : `$${price}`}</span>
-      </div>
-      <span className="text-[13px] leading-5 text-fg-3">{text}</span>
-    </button>
   );
 }

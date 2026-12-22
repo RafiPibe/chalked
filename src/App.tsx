@@ -1,6 +1,7 @@
-import { EndScreen, TitleScreen, VenueClear } from './components/Overlays';
+import { EndScreen, TitleScreen } from './components/Overlays';
 import { HandDock } from './components/HandDock';
 import { RackInspector } from './components/RackInspector';
+import { RackSummary } from './components/RackSummary';
 import { ShopModal } from './components/ShopModal';
 import { TableCanvas } from './components/TableCanvas';
 import { TopHud } from './components/TopHud';
@@ -16,7 +17,7 @@ export default function App() {
         </main>
         <HandDock />
         <ShopModal />
-        <VenueClear />
+        <RackSummary />
         <EndScreen />
         <RackInspector />
       </div>

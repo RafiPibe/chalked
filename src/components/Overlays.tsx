@@ -1,7 +1,7 @@
 import { useShallow } from 'zustand/shallow';
 import { sfx, unlockAudio } from '../game/audio';
-import { BOSS_BY_ID } from '../game/content';
 import { globalRack, useGameStore, venueName } from '../store/gameStore';
+import { Slate } from './RackSummary';
 
 export function TitleScreen() {
   const { phase, best, newRun } = useGameStore(useShallow((s) => ({ phase: s.phase, best: s.bestRunScore, newRun: s.newRun })));
@@ -32,37 +32,6 @@ export function TitleScreen() {
   );
 }
 
-/** Summary after every won rack (a venue's last rack gets the venue title), then on to the shop. */
-export function VenueClear() {
-  const s = useGameStore(
-    useShallow((st) => ({ phase: st.phase, venue: st.venueIndex, rack: st.rackIndex, payout: st.payout, next: st.continueFromVenue, boss: st.activeBoss, score: st.runScore, rackScore: st.currentScore, target: st.targetScore })),
-  );
-  if (s.phase !== 'VENUE_CLEAR') return null;
-  const venueDone = s.rack === 2;
-  return (
-    <Center>
-      <div className="text-[13px] text-fg-2">{venueDone ? 'Venue cleared' : `${venueName(s.venue)} · rack ${s.rack + 1} of 3`}</div>
-      <h2 className="mt-1 font-display text-[64px] leading-none">{venueDone ? venueName(s.venue) : `Rack ${s.rack + 1} cleared`}</h2>
-      {s.boss && <p className="mt-2 text-[14px] text-fg-2">Beat the boss table, {BOSS_BY_ID[s.boss].name}</p>}
-      <dl className="mt-6 flex gap-8 tabular-nums">
-        <Figure label="Rack score" value={`${s.rackScore.toLocaleString()} / ${s.target.toLocaleString()}`} />
-        {s.payout && <Figure label="Shots left" value={String(s.payout.shotsLeft)} />}
-        {s.payout && <Figure label="Chips earned" value={`$${s.payout.total}`} />}
-        <Figure label="Run score" value={s.score.toLocaleString()} />
-      </dl>
-      {s.payout && (
-        <p className="mt-4 text-[13px] text-fg-3">
-          ${s.payout.base} base + ${s.payout.shots} for shots left{s.payout.eightBonus ? ` + $${s.payout.eightBonus} for the 8-ball` : ''}
-        </p>
-      )}
-      {venueDone && <p className="mt-2 text-[13px] text-fg-3">Shattered glass balls come back for the next venue</p>}
-      <button onClick={s.next} className="btn btn-primary btn-lg mt-8">
-        Go to pro shop
-      </button>
-    </Center>
-  );
-}
-
 export function EndScreen() {
   const s = useGameStore(
     useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, current: st.currentScore, target: st.targetScore, newRun: st.newRun, quit: st.quitToMenu })),
@@ -71,9 +40,9 @@ export function EndScreen() {
   const won = s.phase === 'VICTORY';
   const best = s.score >= s.best && s.score > 0;
   return (
-    <Center>
+    <Slate className="flex min-w-[420px] flex-col items-center text-center">
       <div className={`text-[13px] ${won ? 'text-fg-2' : 'text-neg'}`}>{won ? 'Grand Final cleared' : 'Out of shots'}</div>
-      <h2 className="mt-1 font-display text-[64px] leading-none">{won ? 'House champion' : 'Last call'}</h2>
+      <h2 className="mt-1 chalked font-display text-[64px] leading-none">{won ? 'House champion' : 'Last call'}</h2>
       {!won && (
         <p className="mt-2 text-[14px] tabular-nums text-fg-2">
           {venueName(s.venue)}, rack {s.rack + 1} (#{globalRack({ venueIndex: s.venue, rackIndex: s.rack })}) · {s.current.toLocaleString()} of {s.target.toLocaleString()}
@@ -91,7 +60,7 @@ export function EndScreen() {
           New run
         </button>
       </div>
-    </Center>
+    </Slate>
   );
 }
 
@@ -100,14 +69,6 @@ function Figure({ label, value }: { label: string; value: string }) {
     <div>
       <dt className="text-[12px] text-fg-3">{label}</dt>
       <dd className="font-display text-[32px] leading-none">{value}</dd>
-    </div>
-  );
-}
-
-function Center({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60">
-      <div className="surface rise-in flex min-w-[420px] flex-col items-center rounded-2xl px-12 py-10 text-center shadow-[0_16px_48px_rgba(0,0,0,0.5)]">{children}</div>
     </div>
   );
 }

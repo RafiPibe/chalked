@@ -9,24 +9,16 @@ import { canSellRelic, relicSellPrice, useGameStore } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 
-/** 15-slot roster grid. Read-only, or selectable when `onSelect` is given (shop services). */
-export function BallGrid({ balls, selected, onSelect, tableIds }: { balls: RunBall[]; selected?: number | null; onSelect?: (id: number) => void; tableIds?: number[] }) {
+/** 15-slot roster grid. */
+function BallGrid({ balls, tableIds }: { balls: RunBall[]; tableIds?: number[] }) {
   return (
     <div className="grid grid-cols-5 gap-2">
       {balls.map((b) => {
         const cur = { number: b.number, suit: b.suit };
         const mutated = isMutated(b);
-        const sel = selected === b.id;
         const offTable = tableIds && !tableIds.includes(b.id);
         return (
-          <button
-            key={b.id}
-            disabled={!onSelect}
-            onClick={() => onSelect?.(b.id)}
-            className={`flex h-12 items-center gap-2 rounded-lg border px-2 text-left transition-colors duration-150 ${
-              sel ? 'border-chalk bg-raised' : 'border-line bg-card'
-            } ${onSelect ? 'hover:bg-raised' : 'cursor-default'} ${b.shatteredInVenue ? 'opacity-40' : ''}`}
-          >
+          <div key={b.id} className={`flex h-12 items-center gap-2 rounded-lg border border-line bg-card px-2 ${b.shatteredInVenue ? 'opacity-40' : ''}`}>
             <BallSwatch ident={cur} modifier={b.modifier} size={26} />
             <div className="min-w-0 leading-tight">
               <div className="text-[13px] font-medium">{identLabel(cur)}</div>
@@ -38,7 +30,7 @@ export function BallGrid({ balls, selected, onSelect, tableIds }: { balls: RunBa
                 {!b.shatteredInVenue && offTable && <span> · potted</span>}
               </div>
             </div>
-          </button>
+          </div>
         );
       })}
     </div>

@@ -353,6 +353,14 @@ export const relicSellPrice = (id: string) => Math.floor((RELIC_BY_ID[id]?.price
 export const canSellRelic = (s: Pick<Data, 'phase'>) => s.phase === 'SHOP' || s.phase === 'AIMING';
 
 export const globalRack = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => s.venueIndex * RACKS_PER_VENUE + s.rackIndex + 1;
+/** The rack after this one: what the player is shopping for. */
+export const nextRackOf = (s: Pick<Data, 'venueIndex' | 'rackIndex' | 'bossTwists'>) => {
+  const last = s.rackIndex === RACKS_PER_VENUE - 1;
+  const venue = last ? s.venueIndex + 1 : s.venueIndex;
+  const rack = last ? 0 : s.rackIndex + 1;
+  return { venue, rack, target: TARGET_SCORES[venue][rack], boss: rack === RACKS_PER_VENUE - 1 ? (s.bossTwists[venue] ?? null) : null };
+};
+
 export const venueName = (i: number) => VENUES[i] ?? VENUES[0];
 
 const slice = (s: Data): TurnSlice => ({
