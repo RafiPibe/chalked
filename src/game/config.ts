@@ -49,13 +49,12 @@ export const SPIN_SIDE = 0.38;
 // ── Run structure ───────────────────────────────────────────────────
 export const VENUES = ['Dive Bar', 'Neon Parlor', 'High-Roller Lounge', 'Grand Final'] as const;
 export const RACKS_PER_VENUE = 3;
-// Venue 1 is tuned for the 3 basic starter cards (simulated decent player clears rack 1 ~75%);
-// venue 2 bridges geometrically (~1.66× per rack) into venue 3.
+// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 95 / 88 / 84 / 75%, and wins about 1 run in 4.
 export const TARGET_SCORES: number[][] = [
-  [200, 350, 550],
-  [900, 1500, 2500],
-  [4200, 5600, 7400],
-  [9800, 13000, 17500],
+  [300, 700, 1200],
+  [1800, 2600, 3500],
+  [3800, 4900, 5700],
+  [6000, 7000, 8000],
 ];
 export const SHOTS_PER_RACK = 7;
 export const HAND_SIZE = 5;
@@ -86,7 +85,7 @@ export const SCORE = {
   combo: 1.0,
   multiPot: 0.5,
   clean: 25,
-  runStep: 0.5,
+  runStep: 1,
 };
 
 // ── Ball colours (classic billiard pairs) ───────────────────────────

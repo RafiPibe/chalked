@@ -10,6 +10,7 @@ A single-player 8-ball pool roguelike deckbuilder. Stack the deck. Bend the felt
 npm install
 npm run dev        # local dev server
 npm test           # scoring, streak, transforms, physics, undo, early-8 checks
+npm run balance    # a bot plays 200 full runs and prints win rates (options in scripts/balance.ts)
 npm run build      # tsc --noEmit + vite build → dist/
 ```
 
@@ -36,6 +37,7 @@ Deploys to Vercel as a static Vite site with no extra config (build `npm run bui
 | `src/game/audio.ts` | Procedural Web Audio SFX |
 | `src/store/gameStore.ts` | Zustand run state, card plays + undo snapshot, shop, persistence |
 | `src/components/` | React UI (HUD, dock, tooltip, shop, inspector, overlays) |
+| `scripts/balance.ts` | Bot that plays full runs on the real store and physics; used to set target scores and item strength |
 
 ## Credits
 

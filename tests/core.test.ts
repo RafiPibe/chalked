@@ -59,11 +59,11 @@ describe('scoring formula', () => {
     expect(scoreShot(input([], { played })).items).toHaveLength(0);
   });
 
-  it('clean 1 → 2 → 3 from idle scores 998', () => {
+  it('clean 1 → 2 → 3 from idle scores 1425', () => {
     const r = scoreShot(input([pot(1, 0), pot(2, 1), pot(3, 2)]));
     expect(r.base).toBe(285);
-    expect(r.mult).toBeCloseTo(3.5);
-    expect(r.total).toBe(998);
+    expect(r.mult).toBeCloseTo(5);
+    expect(r.total).toBe(1425);
     expect(r.nextStreak.lastPottedNumber).toBe(3);
     expect(r.nextStreak.rackRunSequence).toHaveLength(3);
   });
@@ -89,9 +89,9 @@ describe('run streak', () => {
   it('extends across shots and resets on a non-match', () => {
     const a = advanceStreak(EMPTY_STREAK, [pot(1, 0)], false);
     const b = advanceStreak(a.streak, [pot(2, 0)], false);
-    expect(b.steps[0]).toMatchObject({ length: 2, bonus: 0.5, extended: true });
+    expect(b.steps[0]).toMatchObject({ length: 2, bonus: 1, extended: true });
     const c = advanceStreak(b.streak, [pot(3, 0)], false);
-    expect(c.steps[0]).toMatchObject({ length: 3, bonus: 1 });
+    expect(c.steps[0]).toMatchObject({ length: 3, bonus: 2 });
     const d = advanceStreak(c.streak, [pot(7, 0)], false);
     expect(d.steps[0]).toMatchObject({ length: 1, bonus: 0, extended: false });
     expect(d.streak.lastPottedNumber).toBe(7);
@@ -115,10 +115,10 @@ describe('run streak', () => {
     expect(scoreShot(input([], { streak: s([1, 2]), relics: ['scorekeepers_tab'] })).nextStreak.lastPottedNumber).toBe(2);
   });
 
-  it('Straight Flush doubles same-suit steps of 3+ and pays $2', () => {
+  it('Straight Flush doubles same-suit steps and pays $2', () => {
     const base = scoreShot(input([pot(3, 0)], { streak: s([1, 2]) }));
     const sf = scoreShot(input([pot(3, 0)], { streak: s([1, 2]), relics: ['straight_flush'] }));
-    expect(sf.mult - base.mult).toBeCloseTo(1.0);
+    expect(sf.mult - base.mult).toBeCloseTo(2);
     expect(sf.chips - base.chips).toBe(2);
     // mixed suits: chips but no doubling
     const mixed: RunStreakState = { rackRunSequence: [{ number: 1, suit: 'solid' }, { number: 2, suit: 'stripe' }], lastPottedNumber: 2 };
@@ -259,6 +259,20 @@ describe('physics', () => {
   });
 });
 
+describe('aim line', () => {
+  it('a full-power cut sends the ball exactly where the preview points', () => {
+    for (const offset of [0.5, 2, 3.5, 5]) {
+      const w = new PhysicsWorld();
+      w.balls = [makeBall(0, 60, 60), makeBall(1, 140, 60 + offset)];
+      const { targetDir } = predictAim(w, 1, 0, { bounces: 0, detailed: false, skipFirstBall: false });
+      w.beginShot(1, 0, 1, { x: 0, y: 0 }, defaultMods(), () => ({ number: 1, suit: 'solid', modifier: null, isMutated: false }));
+      const ball = w.balls[1];
+      for (let i = 0; i < 600 && ball.vx === 0; i++) w.step(1 / 600);
+      expect(ball.vy / ball.vx).toBeCloseTo(targetDir!.y / targetDir!.x, 3);
+    }
+  });
+});
+
 describe('undo rollback before shooting', () => {
   beforeEach(() => {
     useGameStore.getState().newRun();
@@ -381,6 +395,18 @@ describe('finishes', () => {
     expect(r.mult).toBeCloseTo(plain.mult * 4);
     expect(r.total).toBe(Math.round((plain.base + 50) * plain.mult * 4));
     expect(scoreShot(input([], { finishes })).items).toEqual([]);
+  });
+
+  it('the shop never offers a second Shiny', () => {
+    const shinies = () => {
+      st().continueFromVenue();
+      return [...st().shop!.cards, ...st().shop!.relics].filter((o) => o.finish === 'shiny').length;
+    };
+    st().newRun();
+    const seen = Array.from({ length: 400 }, shinies);
+    expect(Math.max(...seen)).toBe(1);
+    useGameStore.setState({ relics: ['velvet_cue'], relicFinishes: { velvet_cue: 'shiny' } });
+    expect(Array.from({ length: 400 }, shinies).every((n) => n === 0)).toBe(true);
   });
 
   it('a card keeps its finish through play, unplay and the discard pile, and Shadow makes it cheaper', () => {

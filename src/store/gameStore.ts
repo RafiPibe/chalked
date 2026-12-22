@@ -178,20 +178,31 @@ function rollFinish(cost = 1): Finish | undefined {
   const hit = FINISHES.find((f) => (roll -= f.chance) < 0)?.id;
   return hit === 'shadow' && cost === 0 ? undefined : hit;
 }
+type Owned = Pick<Data, 'relics' | 'relicFinishes' | 'deck' | 'hand' | 'discard'>;
+const ownsShiny = (s: Owned) => [...Object.values(s.relicFinishes), ...[...s.deck, ...s.hand, ...s.discard].map((c) => c.finish)].includes('shiny');
 const finishPrice = (f?: Finish) => (f ? FINISH_BY_ID[f].price : 0);
 
-function makeShop(ownedRelics: string[]): ShopState {
+function makeShop(s: Owned): ShopState {
+  // one Shiny per run: stacked ×2s would decide the game on shop luck
+  let shiny = ownsShiny(s);
+  const roll = (cost?: number) => {
+    const finish = rollFinish(cost);
+    if (finish !== 'shiny') return finish;
+    if (shiny) return undefined;
+    shiny = true;
+    return finish;
+  };
   const cards = shuffle(CARDS.filter((c) => !c.basic))
     .slice(0, 3)
     .map((c) => {
-      const finish = rollFinish(c.cost);
+      const finish = roll(c.cost);
       const price = Math.min(PRICES.cardMax, randInt(PRICES.cardMin, PRICES.cardMax) + (c.archetype === 'transform' ? 1 : 0));
       return { cardId: c.id, finish, price: price + finishPrice(finish), sold: false };
     });
-  const relics = shuffle(RELICS.filter((r) => !ownedRelics.includes(r.id)))
+  const relics = shuffle(RELICS.filter((r) => !s.relics.includes(r.id)))
     .slice(0, 2)
     .map((r) => {
-      const finish = rollFinish();
+      const finish = roll();
       return { relicId: r.id, finish, price: r.price + finishPrice(finish), sold: false };
     });
   const mod = MODIFIERS[randInt(0, MODIFIERS.length - 1)].id;
@@ -429,12 +440,12 @@ export const useGameStore = create<GameStore>()(
   persist(
     (set, get) => {
       /** Begin a turn: draw up to 5, reset Chalk, snapshot for undo. */
-      const startTurn = (extraChalk = 0): Partial<Data> => {
+      const startTurn = (): Partial<Data> => {
         const s = get();
         const drawn = drawCards(s, Math.max(0, HAND_SIZE - s.hand.length));
         let locked: string | null = null;
         if (s.pendingLock && s.activeBoss === 'tax_collector' && drawn.hand.length) locked = drawn.hand[randInt(0, drawn.hand.length - 1)].uid;
-        const chalk = BASE_CHALK + s.bonusChalkNext + extraChalk;
+        const chalk = BASE_CHALK + s.bonusChalkNext + (s.relics.includes('high_roller') && s.chips >= 15 ? 1 : 0);
         const patch: Partial<Data> = {
           ...drawn,
           chalk,
@@ -485,8 +496,7 @@ export const useGameStore = create<GameStore>()(
           tableNonce: s.tableNonce + 1,
           tableLoadKind: 'rack',
         });
-        const highRoller = s.relics.includes('high_roller') && s.chips >= 15 ? 1 : 0;
-        set(startTurn(highRoller));
+        set(startTurn());
       };
 
       const finishRun = (phase: Phase) => {
@@ -733,7 +743,7 @@ export const useGameStore = create<GameStore>()(
         },
 
         continueFromVenue() {
-          set({ phase: 'SHOP', shop: makeShop(get().relics) });
+          set({ phase: 'SHOP', shop: makeShop(get()) });
         },
 
         leaveShop() {
@@ -806,7 +816,7 @@ export const useGameStore = create<GameStore>()(
           if (!s.shop) return;
           const cost = PRICES.reroll + s.shop.rerolls;
           if (s.chips < cost) return;
-          const fresh = makeShop(s.relics);
+          const fresh = makeShop(s);
           set({ chips: s.chips - cost, shop: { ...fresh, repaintUsed: s.shop.repaintUsed, removalUsed: s.shop.removalUsed, rerolls: s.shop.rerolls + 1 } });
         },
 

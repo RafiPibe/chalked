@@ -19,11 +19,11 @@ export const CARDS: CardDef[] = [
   { id: 'heavy_cue', name: 'Heavy Cue', cost: 1, archetype: 'chaos', text: 'Cue ball has 2× mass this shot. Plow through clusters.' },
   { id: 'ghost_ball', name: 'Ghost Ball', cost: 2, archetype: 'chaos', text: 'Cue ball passes through the first object ball it touches.' },
   { id: 'power_break', name: 'Power Break', cost: 1, archetype: 'chaos', text: '+35% shot power. First hit knocks harder.' },
-  { id: 'stripe_fever', name: 'Stripe Fever', cost: 1, archetype: 'scoring', text: 'Stripes potted score their value twice and add +1.0× mult.' },
-  { id: 'solid_surge', name: 'Solid Surge', cost: 1, archetype: 'scoring', text: 'Solids potted gain +60 base and +0.5× mult.' },
-  { id: 'rail_tax', name: 'Rail Tax', cost: 1, archetype: 'scoring', text: '+30 base for every cushion touched by any ball.' },
+  { id: 'stripe_fever', name: 'Stripe Fever', cost: 1, archetype: 'scoring', text: 'Stripes potted score their value twice.' },
+  { id: 'solid_surge', name: 'Solid Surge', cost: 1, archetype: 'scoring', text: 'Solids potted gain +60 base and +0.8× mult.' },
+  { id: 'rail_tax', name: 'Rail Tax', cost: 1, archetype: 'scoring', text: '+20 base for every cushion touched by any ball.' },
   { id: 'clean_sweep', name: 'Clean Sweep', cost: 1, archetype: 'scoring', text: 'Double Clean Pocket bonuses. +0.5× mult per clean pot.' },
-  { id: 'mulligan_chalk', name: 'Mulligan Chalk', cost: 1, archetype: 'rule', text: 'If you scratch, the shot is refunded. No penalty, no streak reset.' },
+  { id: 'mulligan_chalk', name: 'Mulligan Chalk', cost: 0, archetype: 'rule', text: 'If you scratch, the shot is refunded. No penalty, no streak reset.' },
   { id: 'early_eight', name: 'Early Eight', cost: 2, archetype: 'rule', text: 'Potting an 8-ball scores normally and adds +3.0× mult. No bust.' },
   { id: 'chalk_reserve', name: 'Chalk Reserve', cost: 0, archetype: 'rule', text: '+1 Chalk this shot. Draw 1 card.' },
   { id: 'suit_flip', name: 'Suit Flip', cost: 1, archetype: 'transform', permanent: true, text: 'Flip 1 ball to its color twin (3↔11). Keeps its modifier.', targeting: { kind: 'balls', min: 1, max: 1, eligible: nonEight } },
@@ -53,17 +53,17 @@ export interface RelicDef {
 
 export const RELICS: RelicDef[] = [
   { id: 'bankers_glove', name: "Banker's Glove", text: 'Each bank shot grants +$3.', price: 9 },
-  { id: 'corner_lover', name: 'Corner Lover', text: 'Corner pots +1.5× mult. Side pots give no trick mult.', price: 10 },
-  { id: 'heavy_felt', name: 'Heavy Felt', text: '+20% felt friction. +20 base per potted ball.', price: 8 },
-  { id: 'chain_reaction', name: 'Chain Reaction', text: '3+ ball collisions in a shot: +1 Chalk next shot.', price: 9 },
+  { id: 'corner_lover', name: 'Corner Lover', text: 'Corner pots +1.0× mult. Side pots give no trick mult.', price: 11 },
+  { id: 'heavy_felt', name: 'Heavy Felt', text: '+20% felt friction. +50 base per potted ball.', price: 8 },
+  { id: 'chain_reaction', name: 'Chain Reaction', text: '2+ ball collisions in a shot: +1 Chalk next shot.', price: 9 },
   { id: 'glass_polish', name: 'Glass Polish', text: 'First Solid potted each rack doubles its base value.', price: 8 },
-  { id: 'high_roller', name: 'High Roller', text: 'Start each rack with +1 Chalk while holding $15+.', price: 10 },
+  { id: 'high_roller', name: 'High Roller', text: '+1 Chalk every shot while holding $15+.', price: 10 },
   { id: 'velvet_cue', name: 'Velvet Cue', text: 'Clean Pocket bonuses +40.', price: 9 },
   { id: 'pocket_change', name: 'Pocket Change', text: 'Every object ball potted grants +$1.', price: 8 },
   { id: 'chameleon_chalk', name: 'Chameleon Chalk', text: 'Transform cards grant +$2. Balls transformed this shot add +0.5× when potted.', price: 10 },
   { id: 'house_painter', name: 'House Painter', text: 'Mutated balls add +35 base when potted.', price: 9 },
-  { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak.', price: 11 },
-  { id: 'straight_flush', name: 'Straight Flush', text: 'Run steps of 3+ grant +$2, and double that step if the whole run shares a suit.', price: 12 },
+  { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak.', price: 9 },
+  { id: 'straight_flush', name: 'Straight Flush', text: 'Every Run step grants +$2, and its mult doubles if the whole run shares a suit.', price: 10 },
   { id: 'laser_sight', name: 'Laser Sight', text: 'Aim preview shows 2 rail bounces and object-ball paths.', price: 12 },
 ];
 
@@ -96,7 +96,7 @@ export interface FinishDef {
 }
 
 export const FINISHES: FinishDef[] = [
-  { id: 'foil', name: 'Foil', card: '+50 base if you pot a ball.', relic: '+50 base if you pot a ball.', sticker: '+50', price: 2, chance: 0.13 },
+  { id: 'foil', name: 'Foil', card: '+50 base if you pot a ball.', relic: '+50 base if you pot a ball.', sticker: '+50', price: 3, chance: 0.13 },
   { id: 'shadow', name: 'Shadow', card: 'Costs 1 less Chalk.', relic: '+1 relic slot.', sticker: '−1 chalk', price: 3, chance: 0.06 },
   { id: 'shiny', name: 'Shiny', card: '×2 mult.', relic: '×2 mult.', sticker: '×2', price: 5, chance: 0.06 },
 ];

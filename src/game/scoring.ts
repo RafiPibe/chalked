@@ -47,7 +47,7 @@ export function advanceStreak(start: RunStreakState, pots: Pick<PottedBall, 'id'
 
 /**
  * Shot Score = round((sumBallValues + flatBonuses) × totalMultiplier)
- * Order: ball values → trick modifiers → cards (play order) → relics (slot order) → finishes (every +50, then every ×2).
+ * Order: ball values → trick modifiers → cards (play order) → relics (slot order) → finishes (every +50, then ×2).
  */
 export function scoreShot(input: ScoringInput): ScoringResult {
   const { pots, played, relics } = input;
@@ -124,12 +124,11 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     if (id === 'stripe_fever') {
       for (const p of pots.filter((q) => q.suit === 'stripe')) {
         addBase({ label: 'Stripe Fever: scores twice', value: ballVals.get(p.id)!, source: 'card', ballId: p.id, x: p.x, y: p.y });
-        addMult({ label: 'Stripe Fever', value: 1, source: 'card', ballId: p.id, x: p.x, y: p.y });
       }
     } else if (id === 'solid_surge') {
       for (const p of pots.filter((q) => q.suit === 'solid')) {
         addBase({ label: 'Solid Surge', value: 60, source: 'card', ballId: p.id, x: p.x, y: p.y });
-        addMult({ label: 'Solid Surge', value: 0.5, source: 'card', ballId: p.id, x: p.x, y: p.y });
+        addMult({ label: 'Solid Surge', value: 0.8, source: 'card', ballId: p.id, x: p.x, y: p.y });
       }
     } else if (id === 'chalk_up') {
       if (pots.length > 0) addBase({ label: 'Chalk Up', value: 10, source: 'card' });
@@ -138,7 +137,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     } else if (id === 'tip_jar') {
       if (pots.length > 0) addChips({ label: 'Tip Jar', value: 1, source: 'card' });
     } else if (id === 'rail_tax') {
-      if (input.totalCushionHits > 0) addBase({ label: `Rail Tax ×${input.totalCushionHits}`, value: 30 * input.totalCushionHits, source: 'card' });
+      if (input.totalCushionHits > 0) addBase({ label: `Rail Tax ×${input.totalCushionHits}`, value: 20 * input.totalCushionHits, source: 'card' });
     } else if (id === 'clean_sweep') {
       if (cleanCount > 0) {
         addBase({ label: 'Clean Sweep: double clean', value: cleanFlat, source: 'card' });
@@ -161,7 +160,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         break;
       case 'corner_lover':
         for (const p of pots) {
-          if (p.pocketType === 'corner') addMult({ label: `${name}: corner`, value: 1.5, ...r, ballId: p.id, x: p.x, y: p.y });
+          if (p.pocketType === 'corner') addMult({ label: `${name}: corner`, value: 1, ...r, ballId: p.id, x: p.x, y: p.y });
           else {
             const lost = perBallTrickMult.get(p.id) ?? 0;
             if (lost > 0) addMult({ label: `${name}: side pocket`, value: -lost, ...r, ballId: p.id, x: p.x, y: p.y });
@@ -169,10 +168,10 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         }
         break;
       case 'heavy_felt':
-        if (pots.length) addBase({ label: `${name} ×${pots.length}`, value: 20 * pots.length, ...r });
+        if (pots.length) addBase({ label: `${name} ×${pots.length}`, value: 50 * pots.length, ...r });
         break;
       case 'chain_reaction':
-        if (input.totalCollisions >= 3) {
+        if (input.totalCollisions >= 2) {
           bonusChalkNext += 1;
           items.push({ label: `${name}: +1 Chalk next shot`, kind: 'info', value: 1, ...r });
         }
@@ -206,7 +205,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         for (const p of pots) {
           const s = steps.find((q) => q.ballId === p.id)!;
           seq = s.extended ? [...seq, { number: p.number, suit: p.suit }] : [{ number: p.number, suit: p.suit }];
-          if (!s.extended || s.length < 3) continue;
+          if (!s.extended) continue;
           addChips({ label: `${name}: run ×${s.length}`, value: 2, ...r });
           const suit = seq[0].suit;
           if (suit !== 'eight' && seq.every((q) => q.suit === suit)) {

@@ -177,7 +177,7 @@ export class PhysicsWorld {
     }
 
     this.capturePockets();
-    this.resolveBallCollisions();
+    this.resolveBallCollisions(dt);
     this.resolveCushions();
   }
 
@@ -230,7 +230,7 @@ export class PhysicsWorld {
     this.telemetry.pots.push(pot);
   }
 
-  private resolveBallCollisions() {
+  private resolveBallCollisions(dt: number) {
     const list = this.balls;
     const minD = BALL_R * 2;
     if (this.ghostId >= 0) {
@@ -244,8 +244,8 @@ export class PhysicsWorld {
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
         if (!b.onTable) continue;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
         const d2 = dx * dx + dy * dy;
         if (d2 >= minD * minD) continue;
         const cueHit = a.id === 0 ? b : b.id === 0 ? a : null;
@@ -256,7 +256,20 @@ export class PhysicsWorld {
           }
           if (this.ghostId === cueHit.id) continue;
         }
-        const d = Math.sqrt(d2) || 0.0001;
+        // go back to the moment they touched, so the ball leaves along the line the aim preview draws
+        const rvx = b.vx - a.vx;
+        const rvy = b.vy - a.vy;
+        const rr = rvx * rvx + rvy * rvy;
+        const rv = dx * rvx + dy * rvy;
+        const since = rv < 0 ? (rv + Math.sqrt(rv * rv + rr * (minD * minD - d2))) / rr : 0;
+        const back = since <= dt ? since : 0;
+        a.x -= a.vx * back;
+        a.y -= a.vy * back;
+        b.x -= b.vx * back;
+        b.y -= b.vy * back;
+        dx -= rvx * back;
+        dy -= rvy * back;
+        const d = Math.hypot(dx, dy) || 0.0001;
         const nx = dx / d;
         const ny = dy / d;
         // positional separation, mass weighted
@@ -282,6 +295,10 @@ export class PhysicsWorld {
         a.vy -= (J / a.mass) * ny;
         b.vx += (J / b.mass) * nx;
         b.vy += (J / b.mass) * ny;
+        a.x += a.vx * back;
+        a.y += a.vy * back;
+        b.x += b.vx * back;
+        b.y += b.vy * back;
 
         if (firstCueHit && cue) {
           this.cueFirstContact = true;
