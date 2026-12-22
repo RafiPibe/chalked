@@ -22,7 +22,7 @@ export function EndScreen() {
         <Figure label={best ? 'Run score, new best' : 'Run score'} value={s.score.toLocaleString()} />
         {!best && <Figure label="Best run" value={s.best.toLocaleString()} />}
       </dl>
-      {won && <p className="mt-6 text-[14px] text-fg-2">Endless keeps your deck and relics. Each target is 1.5 times the last one.</p>}
+      {won && <p className="mt-6 text-[14px] text-fg-2">Dopamine rush? Let's cue with the devil.</p>}
       <div className={`flex gap-3 ${won ? 'mt-4' : 'mt-8'}`}>
         <button onClick={s.quit} className="btn btn-secondary btn-lg">
           Menu
