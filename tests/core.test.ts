@@ -5,7 +5,7 @@ import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallI
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
 import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
-import { freshRunBalls, useGameStore } from '../src/store/gameStore';
+import { freshRunBalls, laserCardToRelic, useGameStore } from '../src/store/gameStore';
 
 const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
 
@@ -366,6 +366,22 @@ describe('potted rail', () => {
     expect(st().pottedIds).toEqual([9, 3]);
     st().setTableIds(all);
     expect(st().pottedIds).toEqual([]);
+  });
+});
+
+describe('old saves', () => {
+  it('swaps the Laser Sight card for the relic everywhere a save can hold it', () => {
+    useGameStore.getState().newRun();
+    const s = useGameStore.getState();
+    const laser = { uid: 'old', cardId: 'laser_sight' };
+    const shop = { cards: [{ cardId: 'laser_sight', price: 5, sold: false }], relics: [], modifier: { modifier: 'gold' as const, price: 5, sold: false }, repaintUsed: false, removalUsed: false, rerolls: 0 };
+    const old = { ...s, deck: [...s.deck, laser], hand: [...s.hand, laser], discard: [laser], played: [laser], shop, turnSnapshot: { ...s.turnSnapshot!, hand: [...s.hand, laser] } };
+    const next = laserCardToRelic(old);
+    expect(next.relics).toEqual(['laser_sight']);
+    expect(next.hand).toEqual(s.hand);
+    expect(JSON.stringify({ ...next, relics: [] })).not.toContain('laser_sight');
+    expect(laserCardToRelic({ ...old, relics: ['a', 'b', 'c', 'd', 'e'] }).relics).toHaveLength(5);
+    expect(laserCardToRelic(s).relics).toEqual([]);
   });
 });
 

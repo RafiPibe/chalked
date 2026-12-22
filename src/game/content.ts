@@ -15,7 +15,6 @@ const nonEight = (b: RunBall) => b.suit !== 'eight';
 const anyBall = () => true;
 
 export const CARDS: CardDef[] = [
-  { id: 'laser_sight', name: 'Laser Sight', cost: 1, archetype: 'physics', text: 'Aim preview shows 2 rail bounces and object-ball paths.' },
   { id: 'magnetic_pocket', name: 'Magnetic Pocket', cost: 2, archetype: 'physics', text: 'Pick a pocket (or auto: aimed pocket). It pulls nearby balls in this shot.', targeting: { kind: 'pocket', min: 0, max: 1 } },
   { id: 'heavy_cue', name: 'Heavy Cue', cost: 1, archetype: 'chaos', text: 'Cue ball has 2× mass this shot. Plow through clusters.' },
   { id: 'ghost_ball', name: 'Ghost Ball', cost: 2, archetype: 'chaos', text: 'Cue ball passes through the first object ball it touches.' },
@@ -65,6 +64,7 @@ export const RELICS: RelicDef[] = [
   { id: 'house_painter', name: 'House Painter', text: 'Mutated balls add +35 base when potted.', price: 9 },
   { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak.', price: 11 },
   { id: 'straight_flush', name: 'Straight Flush', text: 'Run steps of 3+ grant +$2, and double that step if the whole run shares a suit.', price: 12 },
+  { id: 'laser_sight', name: 'Laser Sight', text: 'Aim preview shows 2 rail bounces and object-ball paths.', price: 12 },
 ];
 
 export const RELIC_BY_ID: Record<string, RelicDef> = Object.fromEntries(RELICS.map((r) => [r.id, r]));

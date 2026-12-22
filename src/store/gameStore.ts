@@ -180,6 +180,19 @@ function makeShop(ownedRelics: string[]): ShopState {
   return { cards, relics, modifier: { modifier: mod, price: PRICES.modifier, sold: false }, repaintUsed: false, removalUsed: false, rerolls: 0 };
 }
 
+/** Saves from before version 2 can hold Laser Sight as a card. Take the cards out and hand over the relic if there is room. */
+export function laserCardToRelic(s: Data): Data {
+  const keep = (c: { cardId: string }) => c.cardId !== 'laser_sight';
+  const strip = <T extends TurnSlice>(t: T): T => ({ ...t, deck: t.deck.filter(keep), hand: t.hand.filter(keep), discard: t.discard.filter(keep), played: t.played.filter(keep) });
+  const owned = ![...s.deck, ...s.hand, ...s.discard, ...s.played].every(keep);
+  return {
+    ...strip(s),
+    turnSnapshot: s.turnSnapshot && strip(s.turnSnapshot),
+    shop: s.shop && { ...s.shop, cards: s.shop.cards.filter(keep) },
+    relics: owned && s.relics.length < MAX_RELICS ? [...s.relics, 'laser_sight'] : s.relics,
+  };
+}
+
 // ── Store ───────────────────────────────────────────────────────────
 
 export interface ShotResolution {
@@ -823,7 +836,8 @@ export const useGameStore = create<GameStore>()(
     },
     {
       name: 'chalked.v1',
-      version: 1,
+      version: 2,
+      migrate: (old) => laserCardToRelic(old as Data) as GameStore,
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => {
         const { targeting: _t, hover: _h, previewCardId: _p, breakdown: _b, breakdownShown: _bs, flashRelic: _f, inspectorOpen: _i, intro: _in, ...rest } = s;

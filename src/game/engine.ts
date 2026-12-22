@@ -815,7 +815,7 @@ export class GameEngine {
   private prediction(): AimPrediction {
     const s = store();
     const ids = s.played.map((p) => p.cardId);
-    const laser = ids.includes('laser_sight') || s.previewCardId === 'laser_sight';
+    const laser = s.relics.includes('laser_sight');
     const ghost = ids.includes('ghost_ball') || s.previewCardId === 'ghost_ball';
     this.pred = predictAim(this.world, this.aim.dirX, this.aim.dirY, { bounces: laser ? 2 : 0, detailed: laser, skipFirstBall: ghost });
     return this.pred;
@@ -1062,7 +1062,7 @@ export class GameEngine {
     const Y = (y: number) => v.oy + y * S;
     const r = BALL_R * S;
     const pred = this.prediction();
-    const laser = playedIds.includes('laser_sight') || s.previewCardId === 'laser_sight';
+    const laser = s.relics.includes('laser_sight');
     const heavy = playedIds.includes('heavy_cue') || s.previewCardId === 'heavy_cue';
     const line = (segs: Seg[], color: string, width: number, dash: number[]) => {
       ctx.strokeStyle = color;
