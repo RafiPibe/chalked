@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { PRICES } from '../game/config';
@@ -291,7 +291,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
   );
   const [service, setService] = useState<Service>(null);
   const [ballId, setBallId] = useState<number | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<ReactNode>(null);
   const { shop, chips } = s;
   const price = { modifier: shopPrice(shop.modifier.price, s.relics), repaint: shopPrice(PRICES.repaint, s.relics), removal: shopPrice(PRICES.removal, s.relics) };
   const mod = MODIFIER_BY_ID[shop.modifier.modifier];
@@ -304,8 +304,8 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
     setDone(null);
     onPreview(null); // the hovered row unmounts without a pointerleave
   };
-  const work = (fn: () => void, result: string) => {
-    if (buy(fn, 'All done, good as new')) setDone(result);
+  const work = (fn: () => void, result: ReactNode, thanks = 'All done, good as new') => {
+    if (buy(fn, thanks)) setDone(result);
   };
 
   if (service === null || (service === 'remove' && !done)) {
@@ -356,7 +356,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
             was={PRICES.removal}
             chips={chips}
             onClose={() => open(null)}
-            onRemove={(c) => work(() => s.removeCard(c.uid), `${finishName(CARD_BY_ID[c.cardId].name, c.finish)} is out of your deck.`)}
+            onRemove={(c) => work(() => s.removeCard(c.uid), <TornApart card={c} />, 'Rip! No refunds')}
           />
         )}
       </section>
@@ -376,9 +376,9 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
       {service !== 'remove' && <BallPicker balls={s.runBalls} selected={ballId} disabled={!!done} onSelect={setBallId} />}
 
       {done ? (
-        <p className="mt-4 text-[14px] leading-5" aria-live="polite">
+        <div className="mt-4 flex-1 text-[14px] leading-5" aria-live="polite">
           {done}
-        </p>
+        </div>
       ) : !ball ? (
         <p className="mt-4 text-[13px] text-fg-2">Pick a ball. The change lasts the whole run.</p>
       ) : service === 'modifier' ? (
@@ -524,6 +524,35 @@ function ServiceRow(p: { icon: ReactNode; title: string; text: string; price: nu
       </span>
       <span className={`font-display text-[22px] leading-none tabular-nums ${off ? 'text-fg-2' : p.chips < p.price ? 'text-[#ff7a76]' : ''}`}>{p.used ? 'Used' : <Price price={p.price} was={p.was} />}</span>
     </button>
+  );
+}
+
+/** Where the rip runs, in % of the card's width, from above the top edge to below the bottom one. */
+const RIP = [53, 47, 55, 49, 57, 51, 54, 45, 50, 46, 52];
+/** One side of the rip. `out` pushes the edge past it, for the bare paper that shows there. */
+const ripClip = (left: boolean, out = 0) =>
+  `polygon(${left ? '-10% -10%' : '110% -10%'}, ${RIP.map((x, i) => `${x + out * (1 + (i % 3) / 2)}% ${i * 12 - 10}%`).join(', ')}, ${left ? '-10% 110%' : '110% 110%'})`;
+
+/** The card that just left the deck, ripped in two on the bench. */
+function TornApart({ card }: { card: CardInstance }) {
+  useEffect(() => {
+    const cue = setTimeout(sfx.rip, 380); // as the rip starts in index.css
+    return () => clearTimeout(cue);
+  }, []);
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-12 text-center">
+      <div className="relative h-36 w-32" aria-hidden>
+        {[true, false].map((left) => (
+          <div key={left ? 'left' : 'right'} className={`torn ${left ? 'torn-left' : 'torn-right'}`}>
+            {left && <div className="absolute inset-0 rounded-md bg-[#f3ead6]" style={{ clipPath: ripClip(true, 2.4) }} />}
+            <div style={{ clipPath: ripClip(left) }}>
+              <CardView cardId={card.cardId} finish={card.finish} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <p>{finishName(CARD_BY_ID[card.cardId].name, card.finish)} is out of your deck.</p>
+    </div>
   );
 }
 

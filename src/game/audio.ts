@@ -254,6 +254,17 @@ export const sfx = {
       noise(c, env(c, 0.16, 0.001, 0.035, at), 'bandpass', 3200 + Math.random() * 2600, 5, 0.05, at);
     }
   },
+  /** Cardboard ripped top to bottom: quick crackles that get closer together, then the last bit giving way. */
+  rip() {
+    const c = ready();
+    if (!c) return;
+    for (let i = 0; i < 16; i++) {
+      const at = c.currentTime + 0.4 * Math.sqrt(i / 16);
+      noise(c, env(c, 0.14 + i * 0.012, 0.002, 0.045, at), 'bandpass', 2200 + i * 160 + Math.random() * 900, 0.8, 0.06, at);
+    }
+    const end = c.currentTime + 0.42;
+    noise(c, env(c, 0.4, 0.002, 0.1, end), 'highpass', 1800, 0.7, 0.12, end);
+  },
   /** Padlock snapping shut. */
   lock() {
     const c = ready();
