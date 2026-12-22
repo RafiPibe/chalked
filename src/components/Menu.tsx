@@ -9,22 +9,29 @@ type View = 'main' | 'settings' | 'credits' | 'abandon';
 /** Butcher paper slapped onto the table, then each piece of ink stamped on. */
 function Paper({ children }: { children: ReactNode }) {
   useEffect(() => {
-    // timed to the paper landing and the headline hitting it (see .paper and .ink in index.css)
-    const hits = [170, 470].map((ms, i) =>
-      setTimeout(() => {
-        sfx.stamp();
-        shakeScreen(i ? 8 : 4);
-      }, ms),
-    );
-    return () => hits.forEach(clearTimeout);
+    // timed to the paper landing (see .paper in index.css)
+    const hit = setTimeout(() => {
+      sfx.stamp();
+      shakeScreen(4);
+    }, 170);
+    return () => clearTimeout(hit);
   }, []);
   return <div className="paper w-[440px] max-w-[92vw] px-12 pb-10 pt-9">{children}</div>;
 }
 
-/** Stamped in `order` after the headline. */
+/** Stamped in `order` after the headline, each with its own gunshot. */
 function Ink({ order = 0, className = '', children }: { order?: number; className?: string; children: ReactNode }) {
+  const delay = 360 + order * 180;
+  useEffect(() => {
+    // 110ms into .ink the text hits the paper
+    const hit = setTimeout(() => {
+      sfx.gunshot();
+      if (!order) shakeScreen(8);
+    }, delay + 110);
+    return () => clearTimeout(hit);
+  }, [delay, order]);
   return (
-    <div className={`ink ${className}`} style={{ animationDelay: `${360 + order * 110}ms` }}>
+    <div className={`ink ${className}`} style={{ animationDelay: `${delay}ms` }}>
       {children}
     </div>
   );
@@ -84,10 +91,12 @@ export function TitleScreen() {
               <div className="relative mt-3">
                 <Ink order={3}>
                   <Item onClick={() => setView('settings')}>Settings</Item>
+                </Ink>
+                <Ink order={4}>
                   <Item onClick={() => setView('credits')}>Credits</Item>
                 </Ink>
                 {best > 0 && (
-                  <Ink order={6} className="pointer-events-none absolute -right-5 -top-1">
+                  <Ink order={5} className="pointer-events-none absolute -right-5 -top-1">
                     <div className="best-stamp inked">
                       <span className="text-[13px] font-semibold">Best run</span>
                       <span className="font-display text-[30px] leading-none tabular-nums">{best.toLocaleString()}</span>
@@ -95,9 +104,6 @@ export function TitleScreen() {
                   </Ink>
                 )}
               </div>
-              <Ink order={4} className="mt-6">
-                <p className="text-[14px] leading-5">Four venues, three racks each. Beat the target before your shots run out.</p>
-              </Ink>
             </div>
           ) : (
             <SubView view={view} onBack={() => setView('main')} />
@@ -136,16 +142,18 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
             </Ink>
             <Ink order={2} className="mt-3">
               <Item onClick={() => setView('settings')}>Settings</Item>
-              <Item onClick={() => setView('credits')}>Credits</Item>
             </Ink>
             <Ink order={3}>
+              <Item onClick={() => setView('credits')}>Credits</Item>
+            </Ink>
+            <Ink order={4}>
               <Item danger onClick={() => setView('abandon')}>
                 Abandon run
               </Item>
             </Ink>
           </div>
         ) : view === 'abandon' ? (
-          <div className="text-center">
+          <div key="abandon" className="text-center">
             <Heading>Abandon run?</Heading>
             <Ink order={1}>
               <p className="mt-3 text-[15px] leading-6">Your deck, relics and chips are lost. Your best score is kept.</p>
@@ -154,6 +162,8 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
               <Item primary autoFocus onClick={() => setView('main')}>
                 Keep playing
               </Item>
+            </Ink>
+            <Ink order={3}>
               <Item
                 danger
                 onClick={() => {
@@ -259,7 +269,7 @@ function Credits() {
         </dd>
       </div>
       <div>
-        <dt>Ka-ching, aww and boom</dt>
+        <dt>Ka-ching, aww, boom and gunshot</dt>
         <dd>
           From <Link href="https://www.myinstants.com">Myinstants</Link>
         </dd>

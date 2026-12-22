@@ -37,7 +37,7 @@ export function unlockAudio() {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'boom', 'shop'])
+    for (const name of ['ka-ching', 'aww', 'boom', 'gunshot', 'shop'])
       fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
         .then((r) => r.arrayBuffer())
         .then((b) => c.decodeAudioData(b))
@@ -218,6 +218,10 @@ export const sfx = {
   },
   boom() {
     playSample('boom', 0.7, 0.6, 1.0, 0);
+  },
+  /** Each line stamped onto a menu. Cut short so several in a row stay separate. */
+  gunshot() {
+    playSample('gunshot', 0.5, 0.1, 0.5, 0.09);
   },
   /** Disappointed crowd when a shot pots nothing. */
   aww() {

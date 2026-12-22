@@ -4,7 +4,8 @@ import { unlockAudio } from './game/audio';
 import App from './App';
 import './index.css';
 
-// Browsers require a gesture before audio can start.
+// Browsers usually require a gesture before audio can start; trying right away loads the samples and works where allowed.
+unlockAudio();
 window.addEventListener('pointerdown', unlockAudio, { once: true });
 
 createRoot(document.getElementById('root')!).render(
