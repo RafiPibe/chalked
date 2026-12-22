@@ -190,8 +190,7 @@ function runs(count: number, from: number) {
     log(`rack ${i + 1}: target ${target}, reached ${((100 * r.length) / count).toFixed(0)}%, cleared ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}%, median ${median}, shots left ${avg(r.map((x) => x.shotsLeft)).toFixed(1)}, chips $${avg(r.map((x) => x.chips)).toFixed(0)}`);
   });
   for (const b of BOSSES) {
-    const r = all.flatMap((run) => run.slice(0, 12)).filter((x) => x.boss === b.id);
-    log(`${b.name}: cleared ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}% of ${r.length}`);
+    log(`${b.name}, as boss 1 to 4: cleared ${[2, 5, 8, 11].map((i) => all.flatMap((run) => (run[i]?.boss === b.id ? [+run[i].won] : []))).map((w) => `${(100 * avg(w)).toFixed(0)}% of ${w.length}`).join(', ')}`);
   }
 }
 

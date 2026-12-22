@@ -585,6 +585,21 @@ describe('old saves', () => {
   });
 });
 
+describe('the Bouncer', () => {
+  it('seals one more pocket for each boss before him, up to 4, and leaves a corner open', () => {
+    const st = () => useGameStore.getState();
+    for (let i = 0; i < 100; i++) {
+      const venueIndex = i % 5;
+      st().newRun();
+      useGameStore.setState({ venueIndex, rackIndex: 1, bossTwists: Array(4).fill('bouncer'), phase: 'SHOP' });
+      st().leaveShop();
+      const sealed = st().sealedPockets;
+      expect(new Set(sealed).size).toBe([1, 2, 3, 4, 4][venueIndex]);
+      expect([0, 2, 3, 5].some((p) => !sealed.includes(p))).toBe(true);
+    }
+  });
+});
+
 describe('endless', () => {
   it('carries a won run on, with targets that keep multiplying', () => {
     const st = () => useGameStore.getState();

@@ -523,8 +523,9 @@ export const useGameStore = create<GameStore>()(
         let runBalls = s.runBalls;
         if (freshVenue) runBalls = runBalls.map((b) => ({ ...b, shatteredInVenue: false, glassHits: 0 }));
         const activeBoss = bossOf(s, venueIndex, rackIndex);
-        // two sealed pockets made this boss far harder than the other three
-        const sealedPockets = activeBoss === 'bouncer' ? [shuffle([0, 2, 3, 5])[0]] : [];
+        // one pocket as the first boss, one more for every boss before him, up to 4; one corner always stays open, or the rack is near unwinnable
+        const corners = shuffle([0, 2, 3, 5]).slice(1);
+        const sealedPockets = activeBoss === 'bouncer' ? shuffle([1, 4, ...corners]).slice(0, Math.min(4, venueIndex + 1)) : [];
         const allCards = shuffle([...s.deck, ...s.hand, ...s.discard, ...s.played.map(toCard)]);
         set({
           venueIndex,

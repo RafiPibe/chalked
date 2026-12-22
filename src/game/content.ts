@@ -123,7 +123,7 @@ export interface BossDef {
 }
 
 export const BOSSES: BossDef[] = [
-  { id: 'bouncer', name: 'The Bouncer', text: 'A corner pocket is sealed with a brass bumper.' },
+  { id: 'bouncer', name: 'The Bouncer', text: 'Seals pockets with brass bumpers: 1 as your first boss, up to 4 as your last.' },
   { id: 'slick_slate', name: 'Slick Slate', text: 'Felt friction −35%.' },
   { id: 'tax_collector', name: 'Tax Collector', text: 'Pot nothing and a card in your next hand is locked.' },
   { id: 'phantom_8', name: 'Phantom 8', text: 'On a scratch or a miss, an 8-ball swaps places with another ball.' },
