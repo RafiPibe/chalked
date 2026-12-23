@@ -1,29 +1,95 @@
 # Chalked
 
-A single-player 8-ball pool roguelike deckbuilder. Stack the deck. Bend the felt.
+A pool roguelike deckbuilder that runs in the browser. Pot balls to beat the score, play cards to bend the rules of each shot, and buy relics that break the game.
 
-4 venues × 3 racks, 7 shots per rack. Pot balls in number order for Run Streak mult, pot the same number twice in a rack for a pair, play cards onto each shot, and permanently repaint your 15-ball roster as the run goes on. Everything runs in the browser; progress lives in `localStorage`.
+**[Play it here](https://chalked-game.vercel.app)**, on a computer or a phone.
 
-## Run it
+![A bank shot off the break scoring 1,425](docs/shot.webp)
+
+| Pick a game | The shop between racks | The Devil's deal |
+| --- | --- | --- |
+| ![Three posters: Chalked, Devil's Dealing and Classic](docs/modes.webp) | ![Cards, relics and ball upgrades for sale](docs/shop.webp) | ![Blood Money: $16 now, one shot fewer this rack](docs/deal.webp) |
+
+## Set it up
+
+You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```bash
+git clone https://github.com/RafiPibe/chalked.git
+cd chalked
 npm install
-npm run dev        # local dev server
-npm test           # scoring, streak, transforms, physics, undo, early-8 checks
-npm run balance    # a bot plays 200 full runs and prints win rates (options in scripts/balance.ts)
-npm run build      # tsc --noEmit + vite build → dist/
+npm run dev
 ```
 
-Deploys to Vercel as a static Vite site with no extra config (build `npm run build`, output `dist`).
+Open the address it prints, usually http://localhost:5173. There is no server or account: your run is saved in the browser's `localStorage`.
+
+Other commands:
+
+```bash
+npm test           # rules, scoring, physics and viewport tests
+npm run build      # type check, then build to dist/
+npm run preview    # serve the built version
+npm run balance    # a bot plays full runs and prints win rates (options in scripts/balance.ts)
+```
+
+It deploys to Vercel as a static Vite site with no extra config.
+
+## How the game works
+
+### Three modes
+
+- **Chalked**: the main game. Reach the target score on every rack.
+- **Devil's Dealing**: the same run against the Devil. You each get 5 shots a rack and the higher score takes it. Choose Chalked rules (one shot each, every ball pays) or Classic rules (solids or stripes, pot your own to shoot again), then Easy, Normal or Hard. On Hard he offers you a deal with a catch before every rack.
+- **Classic**: plain 8-ball against a bot, with no cards. Easy, Normal or Hard.
+
+### A Chalked run
+
+1. A run is 4 venues with 3 racks each. You get a free break and 7 shots to reach the rack's target score.
+2. Before each shot you draw up to 5 cards and get 3 Chalk to play them with.
+3. Beat the target and you are paid chips, with more for shots left over.
+4. Spend chips in the shop on cards, relics and ball upgrades, then go to the next rack.
+5. The last rack of each venue has a boss with a nasty rule, such as sealed pockets or slippery felt.
+
+Run out of shots below the target and the run is over. Win all 12 racks and you can carry on in Endless.
+
+### Scoring
+
+Each shot scores **base × mult**. A ball is worth 50 base plus 10 times its number, so the 7 is worth 120. These add more:
+
+| Combo | How | Pays |
+| --- | --- | --- |
+| Clean pocket | Pot a ball without a cushion | +25 base |
+| Bank shot | Off a cushion and in | +1.5× |
+| Combination | One ball knocks in the next | +1× per link |
+| Multi-pot | Each extra ball in one shot | +0.5× |
+| Run | Pot the next number up (3, 4, 5) | +1×, then +2×, +3×… |
+| Pair | Pot the same number twice in a rack | +1.5×, and more for a third |
+| Finish on an 8 | Win the rack with an 8 | Double chips |
+| Clear the table | If you are still short of the target | +500 × rack number |
+
+A miss ends your Run. Pot the cue ball and the shot scores nothing. Pot the 8 while other balls are still on the table and the shot is void, plus you lose an extra shot, unless you played Early Eight.
+
+### Building your run
+
+- **Cards** last for one shot, then go to the discard pile. Some change a ball's number or suit for the rest of the run, which is how you set up Runs and Pairs.
+- **Relics** always work. You can hold 5.
+- **Ball upgrades** make a ball Gold, Bouncy, Volatile or Glass.
+- **Finishes** are rare versions of cards and relics: Foil adds base, Shiny doubles the mult, and Shadow makes a card cheaper or a relic bring its own slot.
 
 ## Controls
 
-- Move the mouse to aim. Press and pull back to set power, release to shoot. Aim locks while you hold the button; the gauge on the left shows power from green (soft) to red (100%).
-- Right-click or `Esc` cancels a pull or a card's targeting.
-- Click a card to play it. Click a played card's chip to unplay it, or **Clear Selected Cards** to undo every play this shot.
-- Spin: click the cue-ball widget (bottom right). Double-click to centre.
+| | Mouse | Touch |
+| --- | --- | --- |
+| Aim | Move the mouse | Drag on the table, or tap where to point |
+| Shoot | Hold, pull back, release | Pull the bar on the left, release |
+| Cancel a shot | Right-click or `Esc` | Let go near the top of the bar |
+| Play a card | Double-click it, or click it for options | Tap it for options |
+| Undo cards | **Take cards back** | **Take cards back** |
+| Spin | Click the cue ball at the bottom right | Tap the cue ball, then set the mark |
 
-## Layout
+Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game.
+
+## Code layout
 
 | Path | What |
 | --- | --- |
@@ -34,7 +100,9 @@ Deploys to Vercel as a static Vite site with no extra config (build `npm run bui
 | `src/game/transforms.ts` | Pure ball transform helpers (skip-8 math, twins, previews) |
 | `src/game/engine.ts` | rAF loop, input, canvas rendering, scoring playback |
 | `src/game/render.ts` | Canvas drawing for table, balls, cue |
-| `src/game/audio.ts` | Procedural Web Audio SFX |
+| `src/game/classic.ts` | Rules of 8-ball: fouls, groups, who shoots next |
+| `src/game/bot.ts` | Picks shots for the Devil and the Classic bot |
+| `src/game/audio.ts` | Sound effects and music |
 | `src/store/gameStore.ts` | Zustand run state, card plays + undo snapshot, shop, persistence |
 | `src/components/` | React UI (HUD, dock, tooltip, shop, inspector, overlays) |
 | `scripts/balance.ts` | Bot that plays full runs on the real store and physics; used to set target scores and item strength |
@@ -46,3 +114,5 @@ Relic and boss icons are from [game-icons.net](https://game-icons.net) under [CC
 Shop music is "Buy something!" by CleytonKauffman, from [OpenGameArt](https://opengameart.org/content/shop-theme) (CC0).
 
 Table music is "Icy Cold Blues" by Julie Damsgaard (Spring Spring), from [OpenGameArt](https://opengameart.org/content/icy-cold-blues) (CC0). The organ and piano versions are joined into one loop.
+
+Card sounds are from [Casino Audio](https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips) by Kenney (CC0). The ka-ching, aww, boom, gunshot, beep, chime and demon laugh are from [Myinstants](https://www.myinstants.com).
