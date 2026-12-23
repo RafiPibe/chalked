@@ -1,10 +1,11 @@
-import { effectiveOf, useGameStore } from '../store/gameStore';
+import { effectiveOf, groupDuel, groupOf, ranOut, useGameStore } from '../store/gameStore';
+import { pays } from './classic';
 import { BALL_R, MAX_SHOT_SPEED, POCKETS, SCORE, SIDE_MOUTH, TABLE_H, TABLE_W } from './config';
 import { cardCost } from './content';
 import { defaultMods, PhysicsWorld } from './physics';
 import { scoreShot } from './scoring';
 import { applyBallTransform, isMutated, suitFlip } from './transforms';
-import type { CardInstance, Ident, Level, PottedBall, ScoringInput } from './types';
+import type { CardInstance, Ident, Level, PottedBall, ScoringInput, Suit } from './types';
 
 /**
  * Reads the table and picks a shot and cards for whoever's turn it is in the store.
@@ -47,6 +48,11 @@ export const infoFor = (id: number) => {
   const r = effectiveOf(st(), id)!;
   return { ...r.eff, modifier: r.ball.modifier, isMutated: r.mutated };
 };
+
+/** Devil's Dealing by Classic rules: would a ball of this suit score for whoever is up? */
+const mayPot = (suit: Suit) => !groupDuel(st()) || pays(suit, groupOf(st(), st().turn), ranOut(st(), st().turn));
+/** What another shot is worth, on top of the points of the one that earns it. */
+const AGAIN = 120;
 
 /** `aimError` is how far off it shoots, in degrees (one standard deviation). It also prefers shots it is likely to make. */
 export function createBot(world: PhysicsWorld, aimError: () => number) {
@@ -120,7 +126,10 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
       changed.push(ball.id);
     }
     const lone = world.objectBalls().every((b) => b.id === shot.ballId || infoFor(b.id).suit === 'eight');
-    const early = ball.suit === 'eight' && !lone;
+    const ruled = groupDuel(s);
+    const gone = ruled && ranOut(s, s.turn);
+    if (!mayPot(ball.suit)) return -1;
+    const early = ball.suit === 'eight' && !lone && !gone;
     if (early && !ids.includes('early_eight')) return -1;
     const input: ScoringInput = {
       pots: [{ ...fakePot(ball.id, { number: ball.number, suit: ball.suit }, shot.pocket, isMutated(run, ball)), earlyEight: early }],
@@ -136,7 +145,8 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
     const later = next ? r.base * SCORE.runStep * r.nextStreak.rackRunSequence.length * 0.35 : 0;
     const p = ids.includes('magnetic_pocket') ? shot.pMagnet : shot.p;
     const coin = ids.includes('double_or_nothing') ? 1.5 : 1;
-    return p * (r.total * coin + later + r.chips * 12) * (ids.includes('mulligan_chalk') ? 1.04 : 1);
+    const again = ruled && !gone && ball.suit !== 'eight' ? AGAIN : 0;
+    return p * (r.total * coin + later + again + r.chips * 12) * (ids.includes('mulligan_chalk') ? 1.04 : 1);
   }
 
   function plan(cx: number, cy: number, withCards = true): Plan {
@@ -155,7 +165,7 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
 
   /** On a break or with nothing on: whatever adds points if something happens to drop. */
   function luckyCards(): CardInstance[] {
-    const any = world.objectBalls().find((b) => infoFor(b.id).suit !== 'eight');
+    const any = world.objectBalls().find((b) => infoFor(b.id).suit !== 'eight' && mayPot(infoFor(b.id).suit));
     if (!any) return [];
     const shot: Shot = { ballId: any.id, pocket: 0, dx: 1, dy: 0, power: 1, p: 1, pMagnet: 1 };
     const skip = [...ON_BALL, 'table_wash', 'magnetic_pocket'];
@@ -201,7 +211,8 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
     if (!aim) {
       p = { ...p, cards: luckyCards() };
       // full power at the pack, or a firm hit at the nearest ball
-      const t = world.objectBalls().reduce((a, b) => (Math.hypot(a.x - cue.x, a.y - cue.y) < Math.hypot(b.x - cue.x, b.y - cue.y) ? a : b));
+      const own = world.objectBalls().filter((b) => infoFor(b.id).suit !== 'eight' && mayPot(infoFor(b.id).suit));
+      const t = (own.length ? own : world.objectBalls()).reduce((a, b) => (Math.hypot(a.x - cue.x, a.y - cue.y) < Math.hypot(b.x - cue.x, b.y - cue.y) ? a : b));
       aim = { ballId: t.id, pocket: 0, dx: t.x - cue.x, dy: t.y - cue.y, power: racked ? 1 : 0.7, p: 0, pMagnet: 0 };
     }
     return { ...p, shot: aim };

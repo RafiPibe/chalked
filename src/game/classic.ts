@@ -36,3 +36,12 @@ export function judge(isBreak: boolean, group: Group | null, before: number[], t
   const again = !foul && (isBreak ? potted.length > 0 : suits.some((s) => s === next));
   return { foul, group: next, again, respotEight: eight, over: null };
 }
+
+/** May a ball of this suit score for someone with this group? `gone`: none of their own are left, so they may take any. The 8 has its own rule. */
+export const pays = (suit: Suit, group: Group | null, gone: boolean) => !group || gone || suit === 'eight' || suit === group;
+
+/** Devil's Dealing by Classic rules: whose balls are whose after a shot, and does the shooter go again? `potted` is in the order they dropped. */
+export function judgeDuel(isBreak: boolean, group: Group | null, gone: boolean, potted: Suit[], foul: boolean): Pick<Ruling, 'group' | 'again'> {
+  const next = group ?? (foul || isBreak ? null : (potted.find((s) => s !== 'eight') as Group | undefined) ?? null);
+  return { group: next, again: !foul && (isBreak ? potted.length > 0 : !gone && !!next && potted.includes(next)) };
+}

@@ -31,7 +31,7 @@ export function EndScreen() {
 
 function Result() {
   const s = useGameStore(
-    useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, mode: st.mode, level: st.level, call: st.classic.call, devil: devils(st)?.currentScore ?? 0, current: st.currentScore, target: st.targetScore, newRun: st.newRun, endless: st.goEndless, quit: st.quitToMenu })),
+    useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, mode: st.mode, level: st.level, rules: st.rules, call: st.classic.call, devil: devils(st)?.currentScore ?? 0, current: st.currentScore, target: st.targetScore, newRun: st.newRun, endless: st.goEndless, quit: st.quitToMenu })),
   );
   if (s.phase !== 'GAME_OVER' && s.phase !== 'VICTORY') return null;
   const won = s.phase === 'VICTORY';
@@ -57,7 +57,7 @@ function Result() {
         <button onClick={s.quit} className="btn btn-secondary btn-lg">
           Menu
         </button>
-        <button onClick={() => s.newRun(s.mode, s.level)} className={`btn btn-lg ${won && !classic ? 'btn-secondary' : 'btn-primary'}`}>
+        <button onClick={() => s.newRun(s.mode, s.level, s.rules)} className={`btn btn-lg ${won && !classic ? 'btn-secondary' : 'btn-primary'}`}>
           {classic ? 'Play again' : 'New run'}
         </button>
         {won && !classic && (

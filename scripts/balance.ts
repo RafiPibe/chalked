@@ -3,6 +3,7 @@
  *   npm run balance -- runs 400 0.6      win rate and score per rack, for an aim error in degrees (0.3 sharp, 0.6 decent, 1.2 casual)
  *   npm run balance -- items 40 0.6      what each card, relic and finish adds to a rack's score (slow; 400+ for steady numbers)
  *   npm run balance -- duel 200 0.6      the same runs against the Devil, on Easy, Normal and Hard
+ *   npm run balance -- duel 200 0.6 1 classic   and by Classic rules (solids and stripes, go again)
  *   npm run balance -- deals 100 0.6     Hard again, signing the same deal before every rack, one deal at a time
  *   npm run balance -- classic 200 0.6   plain 8-ball against each bot
  *   TARGETS=300,700,... npm run balance  try 12 other target scores
@@ -12,7 +13,7 @@ import { CLASSIC_AIM, devilAt, HEAD_SPOT, PRICES, RACKS_PER_VENUE, TARGET_SCORES
 import { BOSSES, CARDS, DEALS, FINISHES, LEVELS, RELICS, shopPrice } from '../src/game/content';
 import { legalBalls, otherGroup } from '../src/game/classic';
 import { aimedPocket, defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim } from '../src/game/physics';
-import type { CardInstance, Finish, Level, Mode } from '../src/game/types';
+import type { CardInstance, Finish, Level, Mode, Rules } from '../src/game/types';
 import { devils, globalRack, hasRelicRoom, useGameStore } from '../src/store/gameStore';
 
 const st = () => useGameStore.getState();
@@ -151,7 +152,7 @@ interface RackLog {
 /** `deal` puts the same offer on the table before every rack and signs it; null turns every offer down. */
 function playRun(n: number, mode: Mode = 'chalked', level: Level = 0, deal?: string | null): RackLog[] {
   seed(n);
-  st().newRun(mode, level);
+  st().newRun(mode, level, rules);
   const out: RackLog[] = [];
   for (let guard = 0; guard < 800; guard++) {
     syncTable();
@@ -198,7 +199,7 @@ function duels(count: number, from: number) {
   const mid = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
   for (const level of [0, 1, 2] as const) {
     const all = Array.from({ length: count }, (_, i) => playRun(from + i, 'devil', level));
-    log(`${LEVELS[level]}, aim error ${sigma}°: ${wins(all)}`);
+    log(`${LEVELS[level]}, ${rules} rules, aim error ${sigma}°: ${wins(all)}`);
     for (let i = 0; i < 12; i++) {
       const r = all.flatMap((run) => run[i] ?? []);
       if (r.length) log(`  rack ${i + 1}: reached ${((100 * r.length) / count).toFixed(0)}%, won ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}%, median ${mid(r.map((x) => x.score))} against ${mid(r.map((x) => x.devil))}, chips $${avg(r.map((x) => x.chips)).toFixed(0)}`);
@@ -274,7 +275,7 @@ function items(count: number, from: number) {
 const env = (globalThis as any).process.env as Record<string, string | undefined>;
 // try other targets (12 numbers) without touching config
 env.TARGETS?.split(',').forEach((v, i) => (TARGET_SCORES[Math.floor(i / RACKS_PER_VENUE)][i % RACKS_PER_VENUE] = Number(v)));
-const [mode, count = mode === 'items' ? '40' : '200', err = '0.6', from = '1'] = (globalThis as any).process.argv.slice(2) as string[];
+const [mode, count = mode === 'items' ? '40' : '200', err = '0.6', from = '1', rules = 'chalked'] = (globalThis as any).process.argv.slice(2) as [string, string, string, string, Rules];
 sigma = Number(err);
 if (mode === 'items') items(Number(count), Number(from));
 else if (mode === 'duel') duels(Number(count), Number(from));

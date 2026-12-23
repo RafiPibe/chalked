@@ -4,7 +4,9 @@ import { formatChips, formatNumber, scoreHeat } from '../game/scoring';
 import type { LineItem } from '../game/types';
 import { useGameStore } from '../store/gameStore';
 import { pageStep } from '../viewport';
+import { LaughingSkull } from './DoomIntro';
 import { Flames } from './Flames';
+import { SadSkull } from './Duel';
 
 const KIND_COLOR: Record<string, string> = {
   base: 'text-fg',
@@ -56,6 +58,7 @@ export function ScoreToast() {
   const empty = breakdown.items.length === 0;
   const whiff = !isBreak && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
   const relief = bot && (whiff || !!breakdown.busted);
+  const gloat = bot && !relief && breakdown.total > 0;
   const lines = relief ? RELIEF : TAUNTS;
   const last = items[items.length - 1];
   // currentScore already holds this shot's total, so swap it for what has been counted so far
@@ -64,6 +67,12 @@ export function ScoreToast() {
 
   return (
     <>
+    {/* his face, above whatever is in the middle */}
+    {(gloat || relief) && (
+      <div className={`devil-face ${done && gloat ? 'devil-face-out' : ''}`} aria-hidden>
+        {relief ? <SadSkull /> : <LaughingSkull size="size-(--face)" />}
+      </div>
+    )}
     {(whiff || relief) && (
       <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center">
         <div className={`taunt max-w-[80%] text-center font-display text-[112px] phone:text-[72px] leading-[0.9] ${relief ? 'text-[#62b0ea]' : 'text-neg'} [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]`}>{lines[Math.floor(luck * lines.length)]}</div>

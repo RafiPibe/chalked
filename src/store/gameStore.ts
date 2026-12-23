@@ -19,7 +19,7 @@ import {
   targetFor,
   VENUES,
 } from '../game/config';
-import { judge, otherGroup, type Group, type Ruling } from '../game/classic';
+import { judge, judgeDuel, otherGroup, pays, type Group, type Ruling } from '../game/classic';
 import { BOSSES, CARD_BY_ID, cardCost, CARDS, DEALS, devilDeck, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
@@ -30,6 +30,7 @@ import type {
   HoverSnapshot,
   Level,
   Mode,
+  Rules,
   Modifier,
   Phase,
   PlayedCard,
@@ -261,7 +262,8 @@ interface Data {
   bench: Seat | null; // Devil's Dealing only
   deal: string | null; // on offer, in the DEAL phase
   curse: string | null; // the deal you took, for this rack
-  classic: { group: Group | null; call: string }; // your group (the bot has the other), and what the referee last said
+  rules: Rules; // Devil's Dealing only
+  classic: { group: Group | null; call: string; again?: boolean }; // your group (the bot has the other), what the referee last said, and whether the last shot earned another
   phase: Phase;
   venueIndex: number;
   rackIndex: number;
@@ -322,7 +324,7 @@ interface Data {
 }
 
 interface Actions {
-  newRun(mode?: Mode, level?: Level): void;
+  newRun(mode?: Mode, level?: Level, rules?: Rules): void;
   answerDeal(sign: boolean): void;
   quitToMenu(): void;
   recoverAfterReload(): void;
@@ -369,6 +371,7 @@ export type GameStore = Data & Actions;
 const initialData = (): Data => ({
   mode: 'chalked',
   level: 0,
+  rules: 'chalked',
   turn: 'you',
   bench: null,
   deal: null,
@@ -455,6 +458,14 @@ export const canSellRelic = (s: Pick<Data, 'phase' | 'turn'>) => s.phase === 'SH
 export const mine = <T extends Data>(s: T): T => (s.turn === 'bot' && s.bench ? { ...s, ...s.bench } : s);
 /** The Devil's side of a duel. */
 export const devils = (s: Data): Seat | null => (s.turn === 'bot' ? s : s.bench);
+
+/** Is this a duel over solids and stripes? */
+export const groupDuel = (s: Pick<Data, 'mode' | 'rules'>) => s.mode === 'devil' && s.rules === 'classic';
+export const groupOf = (s: Pick<Data, 'classic'>, side: Side) => (side === 'you' ? s.classic.group : otherGroup(s.classic.group));
+/** How many of their own balls a side still has on the table. A card that washes the table for one shot does not count. */
+export const ownLeft = (s: Pick<Data, 'classic' | 'runBalls' | 'tableIds'>, side: Side) => s.runBalls.filter((b) => b.suit === groupOf(s, side) && s.tableIds.includes(b.id)).length;
+/** This side has a group and none of it is left. */
+export const ranOut = (s: Pick<Data, 'classic' | 'runBalls' | 'tableIds'>, side: Side) => !!s.classic.group && !ownLeft(s, side);
 
 const bestOf = (s: Data) => (s.mode === 'chalked' ? Math.max(s.bestRunScore, s.runScore) : s.bestRunScore);
 const spareRelics = (s: Pick<Data, 'relics'>) => RELICS.filter((r) => !r.rare && !s.relics.includes(r.id));
@@ -555,6 +566,7 @@ export const useGameStore = create<GameStore>()(
           tableNonce: s.tableNonce + 1,
           tableLoadKind: 'rack',
           curse: null,
+          classic: { group: null, call: '' },
         });
         if (s.mode === 'devil') {
           const hell = devilDeck(venueIndex).map((cardId, i) => ({ uid: `d${i}`, cardId }));
@@ -589,7 +601,7 @@ export const useGameStore = create<GameStore>()(
           else finishRun('GAME_OVER');
           return ahead ? 'won' : 'lost';
         }
-        if (get().bench!.shotsLeft > 0) sit(get().turn === 'you' ? 'bot' : 'you');
+        if (get().bench!.shotsLeft > 0 && !get().classic.again) sit(get().turn === 'you' ? 'bot' : 'you');
         // only for the flames on the score: this far ahead of the other side, and never of next to nothing
         set({ targetScore: Math.max(get().bench!.currentScore, targetFor(get().venueIndex, get().rackIndex) / 2) });
         set(startTurn());
@@ -623,7 +635,7 @@ export const useGameStore = create<GameStore>()(
       return {
         ...initialData(),
 
-        newRun(mode = 'chalked', level = 0) {
+        newRun(mode = 'chalked', level = 0, rules = 'chalked') {
           const prev = get();
           let uid = 0;
           const deck = shuffle(STARTER_DECK.map((cardId) => ({ uid: `c${uid++}`, cardId })));
@@ -642,6 +654,7 @@ export const useGameStore = create<GameStore>()(
             hasRun: true,
             mode,
             level,
+            rules,
           });
           if (mode === 'classic') set({ phase: 'AIMING', deck: [], tableIds: get().runBalls.map((b) => b.id), tableNonce: prev.tableNonce + 1, tableLoadKind: 'rack' });
           else setupRack(0, 0, true);
@@ -777,20 +790,25 @@ export const useGameStore = create<GameStore>()(
             s.activeBoss,
             pocket,
           );
-          set({ phase: 'SIMULATING', shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
+          set({ phase: 'SIMULATING', classic: { ...s.classic, call: '', again: false }, shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
           return mods;
         },
 
         resolveShot(t, tableIds) {
           const s = get();
+          const ruled = groupDuel(s);
+          const group = groupOf(s, s.turn);
+          const gone = ranOut(s, s.turn);
+          // by Classic rules the other side's balls are worth nothing, and the 8 is fair once your own are gone
+          const pots = ruled ? t.pots.filter((p) => pays(p.suit, group, gone)).map((p) => (gone ? { ...p, earlyEight: false } : p)) : t.pots;
           const washIds = Object.keys(s.tempOverrides).map(Number);
           const transformedIds = [...new Set([...s.played.filter((p) => CARD_BY_ID[p.cardId]?.archetype === 'transform').flatMap((p) => p.targets ?? []), ...washIds])];
           const result = scoreShot({
-            pots: t.pots,
+            pots,
             totalCushionHits: t.totalCushionHits,
             totalCollisions: t.totalCollisions,
             scratch: t.scratch,
-            earlyEightPotted: t.earlyEightPotted,
+            earlyEightPotted: t.earlyEightPotted && !(ruled && gone),
             played: s.played.map((p) => p.cardId),
             relics: s.relics,
             finishes: [
@@ -830,6 +848,17 @@ export const useGameStore = create<GameStore>()(
           });
 
           const nothing = t.pots.length === 0;
+          const onTable = remaining.filter((id) => !shatterIds.includes(id));
+          let classic = s.classic;
+          if (ruled) {
+            const you = s.turn === 'you';
+            const r = judgeDuel(s.isBreak, group, gone, t.pots.map((p) => p.suit), !!result.busted || t.scratch);
+            if (r.again && !s.isBreak) shotsLeft += 1;
+            const yours = you ? r.group : otherGroup(r.group);
+            const after = { classic: { ...s.classic, group: yours }, runBalls, tableIds: onTable };
+            const call = yours !== s.classic.group ? `You have ${yours}s` : ranOut(after, 'you') && !ranOut(s, 'you') ? `Your ${yours}s are gone, pot any ball` : ranOut(after, 'bot') && !ranOut(s, 'bot') ? `The Devil's ${otherGroup(yours)}s are gone, he may pot any ball` : t.pots.length > pots.length ? `${you ? "The Devil's" : 'Your'} ball, no points` : '';
+            classic = { group: yours, call, again: r.again };
+          }
           set({
             phase: 'SCORING',
             breakdown: result,
@@ -840,15 +869,16 @@ export const useGameStore = create<GameStore>()(
             chips,
             rackChipsEarned: s.rackChipsEarned + chips - s.chips,
             rackRunStreak: result.nextStreak,
-            pottedNumbers: result.busted ? s.pottedNumbers : [...s.pottedNumbers, ...t.pots.map((p) => p.number)],
+            pottedNumbers: result.busted ? s.pottedNumbers : [...s.pottedNumbers, ...pots.map((p) => p.number)],
             glassPolishUsed: result.glassPolishUsed,
             bonusChalkNext: s.bonusChalkNext + result.bonusChalkNext,
             pendingLock: s.activeBoss === 'tax_collector' && result.lockNextCard,
-            lastShotHadEight: t.pots.some((p) => p.suit === 'eight') && !result.early8Bust,
+            lastShotHadEight: pots.some((p) => p.suit === 'eight') && !result.early8Bust,
             ballInHand: t.scratch,
             shotsLeft,
             runBalls,
-            tableIds: remaining.filter((id) => !shatterIds.includes(id)),
+            classic,
+            tableIds: onTable,
           });
           return {
             result,
@@ -891,7 +921,7 @@ export const useGameStore = create<GameStore>()(
           if (tableEmpty) {
             const ids = s.runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id);
             const { bench } = get();
-            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true, pottedNumbers: [], bench: bench && { ...bench, pottedNumbers: [] } });
+            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true, pottedNumbers: [], classic: { group: null, call: get().classic.call }, bench: bench && { ...bench, pottedNumbers: [] } });
           }
           return { clearBonus, won: false, respawn: tableEmpty };
         },
@@ -913,7 +943,7 @@ export const useGameStore = create<GameStore>()(
               : group !== s.classic.group
                 ? `You have ${group}s`
                 : '';
-          set({ classic: { group, call }, tableIds: ids, isBreak: false, ballInHand: !!r.foul && !r.over });
+          set({ classic: { group, call, again: r.again && !r.over }, tableIds: ids, isBreak: false, ballInHand: !!r.foul && !r.over });
           if (r.over) finishRun((r.over === 'win') === you ? 'VICTORY' : 'GAME_OVER');
           else set({ turn: r.again === you ? 'you' : 'bot', phase: 'AIMING' });
           return r;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BallReturn, traySlot } from '../src/game/ballReturn';
-import { judge, legalBalls } from '../src/game/classic';
+import { judge, judgeDuel, legalBalls, pays } from '../src/game/classic';
 import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
@@ -698,6 +698,39 @@ describe("Devil's Dealing", () => {
       expect(cuts.every((c, i) => !i || c >= cuts[i - 1])).toBe(true);
       expect(cuts[14] / cuts[11]).toBeCloseTo(targetFor(4, 2) / targetFor(3, 2), 0);
     }
+  });
+  it('Classic rules: your own pay and go again, theirs pay nothing, and every ball pays once yours are gone', () => {
+    expect(judgeDuel(true, null, false, ['solid'], false)).toEqual({ group: null, again: true });
+    expect(judgeDuel(false, null, false, ['eight', 'stripe', 'solid'], false)).toEqual({ group: 'stripe', again: true });
+    expect(judgeDuel(false, null, false, ['stripe'], true)).toEqual({ group: null, again: false });
+    expect(judgeDuel(false, 'solid', false, ['stripe'], false).again).toBe(false);
+    expect(judgeDuel(false, 'solid', true, ['stripe'], false).again).toBe(false); // no more extra shots
+    expect([pays('stripe', 'solid', false), pays('stripe', 'solid', true), pays('stripe', null, false)]).toEqual([false, true, true]);
+
+    st().newRun('devil', 0, 'classic');
+    const play = (ids: number[], extra = {}) => {
+      const from = st().currentScore;
+      st().fireShot(0);
+      const left = st().tableIds.filter((id) => !ids.includes(id));
+      const r = st().resolveShot({ pots: ids.map((n, i) => pot(n, i, { earlyEight: n === 8 })), firstContactId: ids[0] ?? 1, scratch: false, totalCushionHits: 0, cushionHitsByBall: {}, totalCollisions: 1, earlyEightPotted: ids.includes(8), struckCount: {}, ...extra }, left);
+      const scored = st().currentScore - from;
+      st().endScoring(st().tableIds);
+      return [scored > 0, r.result.busted, st().turn];
+    };
+    expect(play([1])).toEqual([true, null, 'you']); // the break: still open
+    expect(st().classic.group).toBe(null);
+    expect(play([2])).toEqual([true, null, 'you']);
+    expect([st().classic.group, st().shotsLeft]).toEqual(['solid', DUEL_SHOTS]); // potting your own costs no shot
+    expect(play([9])).toEqual([false, null, 'bot']);
+    expect(mine(st()).shotsLeft).toBe(DUEL_SHOTS - 1);
+    expect(play([3])).toEqual([false, null, 'you']); // yours is worth nothing to him either
+    useGameStore.setState({ targetScore: 1e9 });
+    expect(play([4, 5, 6, 7])).toEqual([true, null, 'you']);
+    expect(st().classic.call).toBe('Your solids are gone, pot any ball');
+    expect(play([8, 10])).toEqual([true, null, 'bot']); // the 8 is fair now too
+    expect(play([], { scratch: true })).toEqual([false, 'scratch', 'you']);
+    st().leaveShop();
+    expect(st().classic).toEqual({ group: null, call: '' });
   });
   it('offers a deal on Hard, and the curse only lasts the rack', () => {
     st().newRun('devil', 2);

@@ -7,6 +7,8 @@ export type PocketType = 'corner' | 'side';
 
 export type Mode = 'chalked' | 'devil' | 'classic';
 /** Easy, Normal, Hard: for the Devil and the Classic bot. */
+/** Devil's Dealing: one shot each at any ball, or solids and stripes with another shot for potting your own. */
+export type Rules = 'chalked' | 'classic';
 export type Level = 0 | 1 | 2;
 export type Side = 'you' | 'bot';
 

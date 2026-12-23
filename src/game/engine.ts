@@ -682,7 +682,7 @@ export class GameEngine {
     this.saveTable();
 
     const items = res.result.items;
-    const whiff = tele.pots.length === 0 && !store().isBreak; // an empty break is normal, not a miss
+    const whiff = !items.some((it) => it.source === 'ball') && !store().isBreak; // an empty break is normal, not a miss
     const relief = store().turn === 'bot' && (whiff || !!res.result.busted);
     // a whiff holds a beat longer so the taunt can land
     this.seq = { items, i: 0, timer: whiff || relief ? 0.6 : 0.15, streakStep: 0, done: false, hold: 0 };

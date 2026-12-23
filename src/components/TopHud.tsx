@@ -4,8 +4,8 @@ import { playMusic, setLevels } from '../game/audio';
 import { RACKS_PER_VENUE, VENUES } from '../game/config';
 import { BOSS_BY_ID, DEAL_BY_ID, LEVELS } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
-import type { Phase, RunStreakState, ScoringResult } from '../game/types';
-import { bridgeActive, devils, globalRack, mine, useGameStore, venueName } from '../store/gameStore';
+import type { Phase, RunStreakState, ScoringResult, Side } from '../game/types';
+import { bridgeActive, devils, globalRack, groupDuel, groupOf, mine, ranOut, useGameStore, venueName } from '../store/gameStore';
 import { PauseMenu } from './Menu';
 import { BallSwatch } from './BallSwatch';
 import { BossIcon } from './RelicIcon';
@@ -59,7 +59,14 @@ export function TopHud() {
       <div className="score-slate flex shrink-0 items-center gap-6 max-[1100px]:gap-4 phone:flex-col phone:items-stretch phone:gap-1.5">
       <div className="min-w-48 whitespace-nowrap max-[1100px]:min-w-40 phone:min-w-0">
         <div className="text-[12px] leading-4 text-[#c9cfc8] phone:whitespace-normal phone:text-[11px] phone:leading-[13px]">
-          {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${venueName(s.venueIndex)}, rack ${s.rackIndex + 1} of 3`}
+          {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : (
+            <>
+              {venueName(s.venueIndex)}
+              {/* one line less on a phone */}
+              <span className="phone:hidden">, rack {s.rackIndex + 1} of 3</span>
+              <span className="hidden phone:inline"> {s.rackIndex + 1}/3</span>
+            </>
+          )}
         </div>
         {classic ? (
           <div className="chalked font-display text-[30px] leading-none phone:text-[22px]">{s.turn === 'you' ? 'Your table' : "The bot's table"}</div>
@@ -123,6 +130,30 @@ export function TopHud() {
   );
 }
 
+/** Classic rules in a duel: the balls this side may pot, drawn one by one. One of each while nobody has a group. */
+function OwnBalls({ side }: { side: Side }) {
+  const balls = useGameStore(
+    useShallow((s) => {
+      if (!groupDuel(s)) return [];
+      const group = groupOf(s, side);
+      const up = s.runBalls.filter((b) => s.tableIds.includes(b.id));
+      if (!group) return ['solid', 'stripe'].flatMap((suit) => up.find((b) => b.suit === suit) ?? []);
+      return ranOut(s, side) ? up : up.filter((b) => b.suit === group);
+    }),
+  );
+  if (!balls.length) return null;
+  return (
+    <span className="flex self-center phone:mb-1 phone:w-full">
+      <span className="sr-only">{`can pot ${balls.map((b) => `${b.suit} ${b.number}`).join(', ')}`}</span>
+      {balls.map((b) => (
+        <span key={b.id} className="-mr-1">
+          <BallSwatch ident={b} size={15} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** A score that runs up to its new value. */
 function CountUp({ value }: { value: number }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -152,10 +183,11 @@ function CountUp({ value }: { value: number }) {
 
 function DuelScore({ name, score, up, devil }: { name: string; score: number; up: boolean; devil?: boolean }) {
   return (
-    <span className={`flex items-baseline gap-1.5 transition-opacity duration-150 ${up ? '' : 'opacity-60'}`}>
-      {devil && <BossIcon className="size-6 self-center text-[#ff5a52]" />}
+    <span className={`flex items-baseline gap-1.5 phone:flex-wrap phone:gap-x-1 phone:gap-y-0 transition-opacity duration-150 ${up ? '' : 'opacity-60'}`}>
+      {devil && <BossIcon className="size-6 self-center text-[#ff5a52] phone:size-5" />}
       <span className={devil ? 'sr-only' : 'text-[13px] leading-none text-[#c9cfc8]'}>{name}</span>
       <span id={up ? 'hud-score' : undefined} className={`chalked font-display text-[30px] leading-none phone:text-[24px] ${devil ? 'text-[#ff5a52]' : ''}`}><CountUp value={score} /></span>
+      <OwnBalls side={devil ? 'bot' : 'you'} />
     </span>
   );
 }

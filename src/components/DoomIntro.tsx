@@ -20,7 +20,7 @@ export function DoomIntro() {
 }
 
 /** The skull, laughing out loud for as long as it is up. `leaving` makes it leap into the top bar. */
-export function LaughingSkull({ leaving = false }: { leaving?: boolean }) {
+export function LaughingSkull({ leaving = false, size = 'size-[min(300px,calc(var(--app-h)*0.38))]' }: { leaving?: boolean; size?: string }) {
   const head = useRef<HTMLDivElement>(null);
   const jaw = useRef<SVGPathElement>(null);
 
@@ -58,7 +58,7 @@ export function LaughingSkull({ leaving = false }: { leaving?: boolean }) {
   }, [leaving]);
   return (
     <div ref={head} className="relative text-[#ff5a52]">
-      <BossIcon className="block size-[min(300px,calc(var(--app-h)*0.38))] overflow-visible" jawRef={jaw} />
+      <BossIcon className={`block ${size} overflow-visible`} jawRef={jaw} />
     </div>
   );
 }

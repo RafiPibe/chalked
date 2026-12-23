@@ -7,7 +7,7 @@ import { identLabel } from '../game/transforms';
 import { useGameStore } from '../store/gameStore';
 import { TAP, touch } from '../viewport';
 import { BallTooltip } from './BallTooltip';
-import { DevilCards } from './Duel';
+import { DevilCards, TurnSpiral } from './Duel';
 import { ScoreToast } from './ScoreToast';
 
 export function TableCanvas() {
@@ -32,6 +32,7 @@ export function TableCanvas() {
       <BallTooltip width={size.w} height={size.h} />
       <ScoreToast />
       <DevilCards />
+      <TurnSpiral />
       <TargetingBar />
     </div>
   );
@@ -64,7 +65,7 @@ function TargetingBar() {
   if (s.phase !== 'AIMING' || !s.hasRun || s.intro) return null;
   // on the other side's turn the note says whose shot it is; in Classic it opens with what the referee called
   const call = s.call && `${s.call}. `;
-  if (s.turn === 'bot') return <div className="tape">{s.mode === 'classic' ? `${call}The bot ${s.isBreak ? 'breaks' : 'is up'}` : 'The Devil is lining up'}</div>;
+  if (s.turn === 'bot') return <div className="tape">{s.mode === 'classic' ? `${call}The bot ${s.isBreak ? 'breaks' : 'is up'}` : `${call}The Devil is lining up`}</div>;
   const t = s.targeting;
 
   if (!t) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { playMusic, sfx, unlockAudio } from '../game/audio';
 import { shakeScreen } from '../game/engine';
-import type { Level, Mode } from '../game/types';
+import type { Level, Mode, Rules } from '../game/types';
 import { useGameStore } from '../store/gameStore';
 import { ModeWall } from './ModeWall';
 
@@ -66,11 +66,11 @@ export function TitleScreen() {
   const { phase, best, newRun } = useGameStore(useShallow((s) => ({ phase: s.phase, best: s.bestRunScore, newRun: s.newRun })));
   const [view, setView] = useState<View>('main');
   if (phase !== 'MENU') return null;
-  const start = (mode: Mode, level?: Level) => {
+  const start = (mode: Mode, level?: Level, rules?: Rules) => {
     unlockAudio();
     sfx.cueCrack(0.7);
     setView('main'); // for the next time the title comes up
-    newRun(mode, level);
+    newRun(mode, level, rules);
   };
   return (
     <div className="absolute inset-0 z-40 flex overflow-auto bg-[radial-gradient(ellipse_at_center,rgba(18,17,15,0.2),rgba(18,17,15,0.8))] p-6 phone:p-2">

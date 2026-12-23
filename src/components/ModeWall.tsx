@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { sfx } from '../game/audio';
 import { LEVELS } from '../game/content';
-import type { Level, Mode } from '../game/types';
+import type { Level, Mode, Rules } from '../game/types';
 import { BallSwatch } from './BallSwatch';
 import { Ball, Cube, Rays } from './CardArt';
 import { BossIcon } from './RelicIcon';
@@ -148,11 +148,27 @@ const HOW: Record<'devil' | 'classic', { text: string; mark: ReactNode }[]> = {
   ],
 };
 
+const RULES: { id: Rules; name: string; text: string; mark: ReactNode }[] = [
+  { id: 'chalked', name: 'Chalked rules', text: 'One shot each, turn by turn. Every ball pays.', mark: <g style={{ '--a': '#2f78b4' } as CSSProperties}><Cube x={31} y={36} s={2.6} /></g> },
+  {
+    id: 'classic',
+    name: 'Classic rules',
+    text: 'Solids or stripes. Pot your own and shoot again. Once yours are gone, every ball pays.',
+    mark: (
+      <>
+        <Ball x={21} y={24} r={15} n={3} c={COLOR[3]} />
+        <Ball x={42} y={40} r={15} n={10} c={COLOR[2]} stripe />
+      </>
+    ),
+  },
+];
+
 const inkVars = ([g, k, w, a, b]: Bill['inks']) => ({ '--g': g, '--k': k, '--w': w, '--a': a, '--b': b }) as CSSProperties;
 
 /** Bills for the three games, taped up over the table. The two with an opponent then ask how good he should be. */
-export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Level) => void; onBack: () => void }) {
+export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Level, rules?: Rules) => void; onBack: () => void }) {
   const [picked, setPicked] = useState<'devil' | 'classic' | null>(null);
+  const [rules, setRules] = useState<Rules | null>(null); // the Devil asks this before the difficulty
   const bill = BILLS.find((b) => b.mode === picked);
 
   // each bill lands with a slap, see .bill in index.css
@@ -164,7 +180,7 @@ export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Le
 
   return (
     <div className="wall flex flex-col items-center gap-7 phone:gap-5">
-      <h2 className="chalked font-display text-[72px] leading-[0.8]">{picked === 'devil' ? 'How bad do you want it?' : picked ? 'How good is the bot?' : 'Pick a game'}</h2>
+      <h2 className="chalked font-display text-[72px] leading-[0.8]">{picked === 'devil' ? (rules ? 'How bad do you want it?' : 'Whose rules?') : picked ? 'How good is the bot?' : 'Pick a game'}</h2>
       {!bill || !picked ? (
         <div className="flex gap-7 max-[860px]:gap-3">
           {BILLS.map((b, i) => (
@@ -190,8 +206,20 @@ export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Le
             <Printed bill={bill} />
           </div>
           <div className="flex flex-col gap-4">
-            {LEVELS.map((name, i) => (
-              <button key={name} autoFocus={i === 0} className="ticket stock-in" style={{ animationDelay: `${120 + i * 70}ms` }} onPointerEnter={() => sfx.card()} onClick={() => onStart(picked, i as Level)}>
+            {picked === 'devil' && !rules
+              ? RULES.map((r, i) => (
+                  <button key={r.id} autoFocus={i === 0} className="ticket stock-in" style={{ animationDelay: `${120 + i * 70}ms` }} onPointerEnter={() => sfx.card()} onClick={() => (sfx.stamp(), setRules(r.id))}>
+                    <svg viewBox="0 0 62 62" className="ticket-mark" aria-hidden>
+                      {r.mark}
+                    </svg>
+                    <span className="flex-1 py-3 pl-4 pr-5">
+                      <span className="block font-display text-[34px] leading-[0.9]">{r.name}</span>
+                      <span className="mt-1 block text-[14px] leading-[18px] phone:text-[17px] phone:leading-[20px]">{r.text}</span>
+                    </span>
+                  </button>
+                ))
+              : LEVELS.map((name, i) => (
+              <button key={name} autoFocus={i === 0} className="ticket stock-in" style={{ animationDelay: `${120 + i * 70}ms` }} onPointerEnter={() => sfx.card()} onClick={() => onStart(picked, i as Level, rules ?? undefined)}>
                 <svg viewBox="0 0 62 62" className="ticket-mark" aria-hidden>
                   {HOW[picked][i].mark}
                 </svg>
@@ -216,7 +244,8 @@ export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Le
         className="plaque phone:h-14! phone:px-10! phone:text-[28px]!"
         onClick={() => {
           sfx.click();
-          if (picked) setPicked(null);
+          if (rules) setRules(null);
+          else if (picked) setPicked(null);
           else onBack();
         }}
       >

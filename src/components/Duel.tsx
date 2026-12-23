@@ -1,10 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { suitForNumber } from '../game/config';
 import { otherGroup, type Group } from '../game/classic';
 import { DEAL_BY_ID } from '../game/content';
-import { loanStart, useGameStore } from '../store/gameStore';
+import { groupDuel, loanStart, ranOut, useGameStore } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 import { Heading, Ink, Item, Paper } from './Menu';
@@ -72,6 +72,79 @@ export function DevilCards() {
   );
 }
 
+/** The Devil after a miss: head hanging, brows up, crying. */
+export function SadSkull() {
+  return (
+    <div className="sad-skull relative text-[#8fb3cf]">
+      <BossIcon className="block size-(--face)" />
+      <svg viewBox="0 0 512 512" className="absolute inset-0 size-full overflow-visible" aria-hidden>
+        {/* the angry eyes filled in, and droopy ones cut over them */}
+        <path d="M112 236a68 52 0 0 1 126-20l-22 46-60 26zM400 236a68 52 0 0 0-126-20l22 46 60 26z" fill="currentColor" />
+        <path d="M228 196C222 246 206 272 172 274C146 274 128 262 122 246C164 240 196 222 228 196ZM284 196C290 246 306 272 340 274C366 274 384 262 390 246C348 240 316 222 284 196Z" fill="#0c1a15" />
+        <path className="tear" d="M160 280c-16 26-22 36-22 48a22 22 0 0 0 44 0c0-12-6-22-22-48Z" fill="#4aa3ea" />
+        <path className="tear tear-late" d="M352 280c-16 26-22 36-22 48a22 22 0 0 0 44 0c0-12-6-22-22-48Z" fill="#4aa3ea" />
+      </svg>
+    </div>
+  );
+}
+
+/** Two arms wound out from the middle. */
+const ARMS = [0, Math.PI].map((from) =>
+  Array.from({ length: 90 }, (_, i) => {
+    const a = from + (i / 89) * Math.PI * 3.6;
+    const r = 14 + (i / 89) ** 1.15 * 132;
+    return `${i ? 'L' : 'M'}${(150 + Math.cos(a) * r).toFixed(1)} ${(150 + Math.sin(a) * r).toFixed(1)}`;
+  }).join(''),
+);
+
+/** Chalk spiral in the middle of the table as the turn passes, saying whose it is now. */
+export function TurnSpiral() {
+  const [note, setNote] = useState<{ id: number; you: boolean; title: string; sub: string; big: boolean } | null>(null);
+  useEffect(() => {
+    let shooter = useGameStore.getState().turn;
+    let gone = ranOut(useGameStore.getState(), 'you');
+    let timer = 0;
+    const stop = useGameStore.subscribe((s, prev) => {
+      if (s.phase === prev.phase) return;
+      if (s.phase !== 'AIMING') {
+        setNote(null);
+        if (s.phase === 'SIMULATING') shooter = s.turn;
+        return;
+      }
+      if (s.mode === 'chalked' || !s.hasRun || (prev.phase !== 'SCORING' && prev.phase !== 'SIMULATING')) return;
+      const you = s.turn === 'you';
+      const him = s.mode === 'devil' ? 'The Devil' : 'The bot';
+      const cleared = groupDuel(s) && !gone && ranOut(s, 'you');
+      gone = ranOut(s, 'you');
+      const stays = s.turn === shooter;
+      const title = cleared ? `Your ${s.classic.group}s are gone!` : !stays ? (you ? 'Your turn' : `${him}'s turn`) : s.classic.again ? (you ? 'Go again' : `${him} goes again`) : you ? 'Your turn' : `${him}'s turn`;
+      const sub = cleared ? 'Now you can pot any ball you like' : s.classic.call || (stays && !s.classic.again ? (you ? 'He is out of shots' : 'You are out of shots') : '');
+      sfx.chalkBrush();
+      setNote({ id: performance.now(), you, title, sub, big: cleared });
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setNote(null), cleared ? 2800 : 1500);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!note) return null;
+  return (
+    <div key={note.id} className={`turn-note ${note.big ? 'turn-note-long' : ''} ${note.you ? 'text-[#62b0ea]' : 'text-[#ff5a52]'}`} role="status">
+      <svg viewBox="0 0 300 300" className={`turn-spiral ${note.you ? '' : 'turn-spiral-his'}`} aria-hidden>
+        {ARMS.map((d) => (
+          <path key={d} d={d} pathLength={1} />
+        ))}
+      </svg>
+      <div className="relative text-center [text-shadow:0_3px_18px_rgba(0,0,0,0.9)]">
+        <p className={`font-display text-[88px] leading-[0.9] ${note.big ? 'phone:text-[50px]' : 'phone:text-[60px]'}`}>{note.title}</p>
+        {note.sub && <p className="mt-2 text-[20px] font-medium text-fg phone:mt-1 phone:text-[16px]">{note.sub}</p>}
+      </div>
+    </div>
+  );
+}
+
 /** Classic has no cards, so the dock is just who has which balls left, and the spin. */
 export function ClassicDock() {
   const s = useGameStore(useShallow((st) => ({ group: st.classic.group, turn: st.turn, table: st.tableIds, over: !st.hasRun })));
@@ -97,7 +170,7 @@ function Balls({ name, group, table, up, right }: { name: string; group: Group |
         <span className={`font-display text-[26px] leading-none ${up ? 'text-chalk' : ''}`}>{name}</span>
         <span className="ml-2 text-fg-2 phone:ml-0 phone:block phone:text-[12px]">{group ? (cleared ? 'on the 8' : `${group}s`) : 'open table'}</span>
       </p>
-      <div className={`mt-2 flex h-8 gap-1.5 phone:h-[60px] phone:flex-wrap phone:content-start phone:justify-start phone:gap-1 phone:[zoom:0.62] ${right ? 'justify-end' : ''}`}>
+      <div className={`mt-2 flex h-8 gap-1.5 phone:grid phone:h-auto phone:grid-cols-4 phone:gap-1 phone:[&_svg]:size-5 ${right ? 'justify-end' : ''}`}>
         {own &&
           [...own, 8].map((id) => (
             <span key={id} className={`transition-opacity duration-300 ${table.includes(id) && (id !== 8 || cleared) ? '' : 'opacity-20'}`}>
