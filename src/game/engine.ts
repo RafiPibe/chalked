@@ -71,6 +71,9 @@ const GAUGE_W = 68; // px down the left edge kept free for the power bar on touc
 // boss rack opening, in seconds
 const SLAM_AT = 0.95; // camera is on the pocket, bumper lands
 const ZOOM = 2.6;
+// picking a ball for a card: how wide the balls should get on screen, in px, and what the bar with the card's name covers
+const PICK_BALL = { min: 26, max: 48 };
+const PICK_BAR = 56;
 const NEXT_AT = 1.6; // on to the next pocket
 const LAUGH_FOR = 4.3;
 const LEAVE_FOR = 0.7; // skull flies up to the top bar, see DoomIntro
@@ -114,8 +117,10 @@ export class GameEngine {
   private shake = 0;
   private hitstop = 0;
   private aim = { dirX: 1, dirY: 0, dragging: false, pressX: 0, pressY: 0, baseAngle: Math.PI, power: 0 };
-  /** A finger on the table: pulling the power bar, turning the aim, or carrying the cue ball. */
-  private finger: { does: 'pull' | 'turn' | 'place'; x: number; y: number; angle: number; moved: boolean } | null = null;
+  /** A finger on the table: pulling the power bar, turning the aim, carrying the cue ball, or picking for a card. */
+  private finger: { does: 'pull' | 'turn' | 'place' | 'pick'; x: number; y: number; angle: number; moved: boolean } | null = null;
+  private mouse: { x: number; y: number } | null = null; // on the canvas, in px
+  private look = { uid: '', x: 0, y: 0 }; // how far a finger has dragged the close-up, in table units
   private pointer = { x: HEAD_SPOT.x, y: HEAD_SPOT.y, inside: false };
   private strike = 0; // cue-stick follow-through animation
   private strikeFrom = { x: 0, y: 0, dirX: 1, dirY: 0, follow: 0 }; // where the cue ball stood
@@ -217,13 +222,26 @@ export class GameEngine {
     paintStaticTable(sctx, this.view);
   }
 
+  /** What the camera shows: its zoom, and the canvas px in the middle. Stops at the canvas edge, so corner pockets don't show empty space beside the table. */
+  private lens() {
+    const { ox, oy, scale, w, h } = this.view;
+    const z = this.cam.zoom;
+    const clamp = (c: number, size: number) => Math.max(size / 2 / z, Math.min(size - size / 2 / z, c));
+    return { z, x: clamp(ox + this.cam.x * scale, w), y: clamp(oy + this.cam.y * scale, h) };
+  }
+
   private toScreen(x: number, y: number) {
-    return { x: this.view.ox + x * this.view.scale, y: this.view.oy + y * this.view.scale };
+    const l = this.lens();
+    return { x: (this.view.ox + x * this.view.scale - l.x) * l.z + this.view.w / 2, y: (this.view.oy + y * this.view.scale - l.y) * l.z + this.view.h / 2 };
+  }
+
+  private fromScreen(p: { x: number; y: number }) {
+    const l = this.lens();
+    return { x: ((p.x - this.view.w / 2) / l.z + l.x - this.view.ox) / this.view.scale, y: ((p.y - this.view.h / 2) / l.z + l.y - this.view.oy) / this.view.scale };
   }
 
   private toTable(e: PointerEvent | MouseEvent) {
-    const p = pointIn(this.canvas, e);
-    return { x: (p.x - this.view.ox) / this.view.scale, y: (p.y - this.view.oy) / this.view.scale };
+    return this.fromScreen(pointIn(this.canvas, e));
   }
 
   // ── Table state ───────────────────────────────────────────────────
@@ -417,14 +435,59 @@ export class GameEngine {
     }
   }
 
+  /** Balls this card could be used on, whatever has been picked already. */
+  private pickable() {
+    const { targeting, runBalls, tableIds } = store();
+    return this.world.objectBalls().filter((b) => targeting!.cardId === 'mirror_ball' || canTarget(targeting!.cardId, runBalls.find((r) => r.id === b.id), [], tableIds));
+  }
+
+  /** Close-up while a card waits for a ball or pocket: everything you can pick, in the middle and as big as fits. Balls too far apart for that run off the sides, and the mouse or a drag brings them in. */
+  private pickShot() {
+    const s = store();
+    const t = s.targeting;
+    if (!t || t.kind === 'choice' || s.turn === 'bot' || s.phase !== 'AIMING') return null;
+    const spots = t.kind === 'balls' ? this.pickable() : POCKETS;
+    if (!spots.length) return null;
+    if (this.look.uid !== t.uid) this.look = { uid: t.uid, x: 0, y: 0 };
+    const { w, h, scale } = this.view;
+    const bar = t.kind === 'balls' ? PICK_BAR : 0; // over the middle of the table for pockets
+    const pad = t.kind === 'balls' ? BALL_R * 3 : 12;
+    const xs = spots.map((b) => b.x);
+    const ys = spots.map((b) => b.y);
+    const box = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2 };
+    const fit = Math.min(w / box.w, (h - bar) / box.h) / scale;
+    const ball = BALL_R * 2 * scale;
+    const zoom = Math.max(1, t.kind === 'balls' ? Math.min(PICK_BALL.max / ball, Math.max(PICK_BALL.min / ball, fit)) : fit);
+    // how far the middle may move before the last ball is in view
+    const rx = Math.max(0, box.w - w / scale / zoom) / 2;
+    const ry = Math.max(0, box.h - (h - bar) / scale / zoom) / 2;
+    const reach = (r: number, at: number) => Math.max(-r, Math.min(r, at));
+    if (touch || !this.mouse) {
+      this.look.x = reach(rx, this.look.x);
+      this.look.y = reach(ry, this.look.y);
+    } else {
+      this.look.x = reach(rx, (this.mouse.x / w - 0.5) * 2.6 * rx);
+      this.look.y = reach(ry, (this.mouse.y / h - 0.5) * 2.6 * ry);
+    }
+    return { x: box.x + this.look.x, y: box.y + this.look.y - bar / 2 / scale / zoom, zoom };
+  }
+
   private stepCamera(dt: number) {
     const q = this.intro;
-    const p = q && q.i < q.pockets.length ? POCKETS[q.pockets[q.i]] : null;
-    const k = 1 - Math.exp(-dt * 5.5);
+    const pick = this.pickShot();
+    const p = q && q.i < q.pockets.length ? { ...POCKETS[q.pockets[q.i]], zoom: ZOOM } : pick;
+    const still = pick && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const k = still || this.finger?.does === 'pick' ? 1 : 1 - Math.exp(-dt * (pick ? 9 : 5.5));
+    const was = { ...this.cam };
     this.cam.x += ((p?.x ?? TABLE_W / 2) - this.cam.x) * k;
     this.cam.y += ((p?.y ?? TABLE_H / 2) - this.cam.y) * k;
-    this.cam.zoom += ((p ? ZOOM : 1) - this.cam.zoom) * k;
+    this.cam.zoom += ((p?.zoom ?? 1) - this.cam.zoom) * k;
     if (!p && this.cam.zoom < 1.001) this.cam = { x: TABLE_W / 2, y: TABLE_H / 2, zoom: 1 };
+    if (pick && this.mouse) {
+      // the table moved under the mouse
+      this.pointer = { ...this.fromScreen(this.mouse), inside: this.pointer.inside };
+      if (Math.hypot(this.cam.x - was.x, this.cam.y - was.y) + Math.abs(this.cam.zoom - was.zoom) > 0.01) this.updateHover(this.pointer, 'AIMING');
+    }
   }
 
   // ── Loop ──────────────────────────────────────────────────────────
@@ -873,16 +936,13 @@ export class GameEngine {
     if (s.phase !== 'AIMING' || s.turn === 'bot') return;
     if (e.button === 2) return;
     if (s.targeting) {
-      if (s.targeting.kind === 'balls') {
-        const hit = hitTestBall(this.world.objectBalls(), p.x, p.y, finger ? 2.4 : undefined);
-        if (hit && s.pickTarget(hit.id)) {
-          sfx.chalkBrush();
-          this.cardPuff();
-        }
-      } else if (s.targeting.kind === 'pocket') {
-        const pk = POCKETS.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 14);
-        if (pk && s.choosePocket(pk.id)) sfx.chalkBrush();
-      }
+      if (finger) {
+        // it counts when the finger lifts, so it can hold a ball to see the change, or drag the close-up
+        const at = pointIn(this.canvas, e);
+        this.finger = { does: 'pick', x: at.x, y: at.y, angle: 0, moved: false };
+        this.pointer = { x: p.x, y: p.y, inside: true };
+        this.canvas.setPointerCapture?.(e.pointerId);
+      } else this.pick(p);
       return;
     }
     if (s.ballInHand) {
@@ -913,6 +973,23 @@ export class GameEngine {
     this.canvas.setPointerCapture?.(e.pointerId);
   };
 
+  /** Use the waiting card on the ball at `p`, or on the pocket nearest to it. */
+  private pick(p: { x: number; y: number }) {
+    const s = store();
+    if (s.targeting?.kind === 'balls') {
+      const hit = hitTestBall(this.pickable(), p.x, p.y, 2);
+      if (hit && s.pickTarget(hit.id)) {
+        sfx.chalkBrush();
+        this.cardPuff();
+      }
+    } else if (s.targeting?.kind === 'pocket' && s.choosePocket(this.nearestPocket(p))) sfx.chalkBrush();
+  }
+
+  private nearestPocket(p: { x: number; y: number }) {
+    const far = (q: { x: number; y: number }) => Math.hypot(q.x - p.x, q.y - p.y);
+    return POCKETS.filter((q) => !this.world.sealed.has(q.id)).reduce((a, b) => (far(b) < far(a) ? b : a)).id;
+  }
+
   private placeCue(p: { x: number; y: number }) {
     if (!this.world.isClear(p.x, p.y, 0)) return;
     const cue = this.world.cue();
@@ -931,6 +1008,17 @@ export class GameEngine {
       return;
     }
     const at = pointIn(this.canvas, e);
+    if (f.does === 'pick') {
+      this.pointer = { x: p.x, y: p.y, inside: true };
+      if (store().targeting?.kind !== 'balls' || (!f.moved && Math.hypot(at.x - f.x, at.y - f.y) < 8)) return;
+      f.moved = true;
+      store().setHover(null);
+      this.look.x -= (at.x - f.x) / this.view.scale / this.cam.zoom;
+      this.look.y -= (at.y - f.y) / this.view.scale / this.cam.zoom;
+      f.x = at.x;
+      f.y = at.y;
+      return;
+    }
     if (f.does === 'pull') {
       this.aim.power = Math.max(0, Math.min(1, (at.y - f.y) / (this.gaugeHeight() * 0.8)));
       return;
@@ -954,6 +1042,7 @@ export class GameEngine {
   private onMove = (e: PointerEvent) => {
     const p = this.toTable(e);
     if (e.pointerType === 'touch') return this.onFinger(e, p);
+    this.mouse = pointIn(this.canvas, e);
     this.pointer = { x: p.x, y: p.y, inside: true };
     const s = store();
     if (this.aim.dragging && !this.rival) {
@@ -971,6 +1060,7 @@ export class GameEngine {
 
   private onLeave = () => {
     this.pointer.inside = false;
+    this.mouse = null;
     store().setHover(null);
   };
 
@@ -987,6 +1077,11 @@ export class GameEngine {
       this.finger = null;
       const p = this.toTable(e);
       if (f.does === 'place') this.placeCue(p);
+      if (f.does === 'pick') {
+        this.pointer.inside = false;
+        if (!f.moved) this.pick(p);
+        return;
+      }
       if (f.does === 'turn' && !f.moved && this.canAim()) this.updateAimDir(p); // a tap points the cue there
     }
     if (!this.aim.dragging || this.rival || e.button === 2) return;
@@ -1041,7 +1136,7 @@ export class GameEngine {
       return;
     }
     const sp = this.toScreen(hit.x, hit.y);
-    s.setHover({ ballId: hit.id, x: sp.x, y: sp.y, r: BALL_R * this.view.scale });
+    s.setHover({ ballId: hit.id, x: sp.x, y: sp.y, r: BALL_R * this.view.scale * this.cam.zoom });
   }
 
   // ── Render ────────────────────────────────────────────────────────
@@ -1066,12 +1161,10 @@ export class GameEngine {
     const X = (x: number) => v.ox + x * S;
     const Y = (y: number) => v.oy + y * S;
     if (this.cam.zoom > 1) {
-      const z = this.cam.zoom;
-      // stop at the canvas edge, so corner pockets don't show empty space beside the table
-      const clamp = (c: number, size: number) => Math.max(size / 2 / z, Math.min(size - size / 2 / z, c));
+      const l = this.lens();
       ctx.translate(v.w / 2, v.h / 2);
-      ctx.scale(z, z);
-      ctx.translate(-clamp(X(this.cam.x), v.w), -clamp(Y(this.cam.y), v.h));
+      ctx.scale(l.z, l.z);
+      ctx.translate(-l.x, -l.y);
     }
     ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
     const r = BALL_R * S;
@@ -1108,18 +1201,23 @@ export class GameEngine {
     const magShow = aiming && (mp || s.previewCardId === 'magnetic_pocket' || s.targeting?.kind === 'pocket');
     if (magShow) {
       const aimed = aimedPocket(this.world, this.pred ?? this.prediction());
+      const near = s.targeting?.kind === 'pocket' && this.pointer.inside ? this.nearestPocket(this.pointer) : null;
       for (const p of POCKETS) {
         if (this.world.sealed.has(p.id)) continue;
         const chosen = mp ? (mp.pocketId ?? aimed) === p.id : false;
-        const hover = s.targeting?.kind === 'pocket' && Math.hypot(this.pointer.x - p.x, this.pointer.y - p.y) < 14;
+        const hover = near === p.id;
         if (mp && !chosen) continue;
         const pulse = 0.5 + Math.sin(t * 4) * 0.5;
-        ctx.strokeStyle = chosen || hover ? `rgba(75,142,194,${0.6 + pulse * 0.4})` : `rgba(75,142,194,${0.25 + pulse * 0.25})`;
-        ctx.lineWidth = chosen || hover ? 2.5 : 1.5;
+        ctx.strokeStyle = chosen || hover ? `rgba(75,142,194,${0.6 + pulse * 0.4})` : `rgba(110,180,235,${(s.targeting ? 0.55 : 0.25) + pulse * 0.25})`;
+        ctx.lineWidth = chosen || hover ? 2.5 : s.targeting ? 2 : 1.5;
         ctx.setLineDash([4, 4]);
         ctx.lineDashOffset = -t * 20;
         ctx.beginPath();
         ctx.arc(X(p.x), Y(p.y), 30 * S * (chosen ? 1 : 0.5), 0, Math.PI * 2);
+        if (hover) {
+          ctx.fillStyle = 'rgba(75,142,194,0.35)';
+          ctx.fill();
+        }
         ctx.stroke();
         ctx.setLineDash([]);
         if (!mp && p.id === aimed) {
@@ -1151,24 +1249,27 @@ export class GameEngine {
     // Targeting rings
     const tg = s.targeting;
     if (aiming && tg?.kind === 'balls') {
+      const px = 1 / this.cam.zoom; // one px on screen, however close the camera is
+      const over = this.pointer.inside && !this.finger?.moved ? hitTestBall(this.pickable(), this.pointer.x, this.pointer.y, 2)?.id : null;
       for (const b of this.world.objectBalls()) {
         const rb = s.runBalls.find((q) => q.id === b.id);
         const picked = tg.picks.includes(b.id);
         const eligible = tg.cardId === 'mirror_ball' ? !picked : canTarget(tg.cardId, rb, tg.picks, s.tableIds);
         if (!eligible && !picked) continue;
-        ctx.strokeStyle = picked ? '#3fc1b0' : `rgba(235,245,250,${0.55 + Math.sin(t * 5 + b.id) * 0.25})`;
-        ctx.lineWidth = picked ? 2.5 : 1.6;
-        ctx.setLineDash(picked ? [] : [3, 3]);
-        ctx.lineDashOffset = t * 12;
+        const hot = !picked && over === b.id;
+        ctx.strokeStyle = picked ? '#3fc1b0' : hot ? '#fff' : `rgba(235,245,250,${0.55 + Math.sin(t * 5 + b.id) * 0.25})`;
+        ctx.lineWidth = (picked || hot ? 3.5 : 1.8) * px;
+        ctx.setLineDash(picked || hot ? [] : [4 * px, 4 * px]);
+        ctx.lineDashOffset = t * 12 * px;
         ctx.beginPath();
-        ctx.arc(X(b.x), Y(b.y), r + 5, 0, Math.PI * 2);
+        ctx.arc(X(b.x), Y(b.y), r + 3 * px, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         if (picked && tg.cardId === 'mirror_ball') {
           ctx.fillStyle = '#3fc1b0';
-          ctx.font = `600 ${Math.max(11, r)}px "Instrument Sans", sans-serif`;
+          ctx.font = `600 ${14 * px}px "Instrument Sans", sans-serif`;
           ctx.textAlign = 'center';
-          ctx.fillText('Target', X(b.x), Y(b.y) - r - 9);
+          ctx.fillText('Changes', X(b.x), Y(b.y) - r - 9 * px);
         }
       }
     }
@@ -1199,7 +1300,8 @@ export class GameEngine {
 
     // Aim overlay + cue stick
     const cue = this.world.cue();
-    if (aiming && cue?.onTable && !s.targeting && !s.ballInHand && s.hasRun) this.drawAim(cue.x, cue.y, playedIds);
+    const lining = aiming && cue?.onTable && !s.targeting && !s.ballInHand && s.hasRun;
+    if (lining) this.drawAim(cue.x, cue.y, playedIds);
     if (this.strike > 0) {
       // the stick stays in the player's hands: it follows through a little, stops, and fades while the ball rolls on
       const from = this.strikeFrom;
@@ -1208,7 +1310,7 @@ export class GameEngine {
     }
 
     // Ball in hand
-    if (aiming && s.turn === 'you' && s.ballInHand && this.pointer.inside) {
+    if (aiming && s.turn === 'you' && s.ballInHand && !s.targeting && this.pointer.inside) {
       const ok = this.world.isClear(this.pointer.x, this.pointer.y, 0);
       ctx.globalAlpha = 0.65;
       drawBall(ctx, X(this.pointer.x), Y(this.pointer.y), r, 0, null, null, false, 0, t);
@@ -1304,6 +1406,8 @@ export class GameEngine {
       ctx.arc(X(m.x), Y(m.y), m.r * S * 0.4, 0, Math.PI * 2);
       ctx.fill();
     }
+    // on the glass, not on the table: the camera does not move it
+    if (lining && !this.rival && (this.aim.dragging || (touch && s.turn === 'you'))) this.drawPowerGauge(playedIds.includes('heavy_cue') || s.previewCardId === 'heavy_cue');
   }
 
   private drawAim(cx: number, cy: number, playedIds: string[]) {
@@ -1364,7 +1468,6 @@ export class GameEngine {
     // cue stick + power ring
     const pull = this.aim.dragging ? this.aim.power * 22 : 1.5 + Math.sin(this.time * 2) * 0.4;
     drawCueStick(ctx, X(cx), Y(cy), this.aim.dirX, this.aim.dirY, S, r, pull, 1, heavy);
-    if (!this.rival && (this.aim.dragging || (touch && s.turn === 'you'))) this.drawPowerGauge(heavy);
   }
 
   private gaugeHeight() {

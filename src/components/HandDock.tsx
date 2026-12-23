@@ -161,7 +161,7 @@ export function HandDock() {
                   if (el) slots.current.set(c.uid, el);
                   else slots.current.delete(c.uid);
                 }}
-                className={`card-peek hand-slot relative w-[132px] min-w-0 transition-[translate] duration-150 ease-out last:min-w-32 hover:z-10 focus-within:z-10 phone:h-[104px] phone:min-h-0 phone:w-[92px] phone:last:min-h-[104px] phone:last:min-w-0 ${usable ? 'hover:-translate-y-2' : ''} ${open || active ? 'picked z-20 -translate-y-2' : ''}`}
+                className={`card-peek hand-slot relative w-[132px] min-w-0 transition-[translate] duration-150 ease-out last:min-w-32 hover:z-10 focus-within:z-10 phone:h-[104px] phone:min-h-0 phone:w-[92px] phone:last:min-h-[104px] phone:last:min-w-0 ${usable ? 'hover:-translate-y-2' : ''} ${open || active ? 'picked z-20 -translate-y-2' : ''} ${active ? 'waiting' : ''}`}
                 // on a phone the hand is a column: the pile is turned over so names stay readable, and a picked card grows out over the table
                 style={{ rotate: open || active ? '0deg' : `${(i - mid) * 1.5}deg`, '--under': s.hand.length - i, '--grow-from': `${mid ? (i / mid) * 50 : 50}%` } as CSSProperties}
               >
@@ -233,7 +233,7 @@ export function HandDock() {
  * Hovering or tapping fans them out, and then a click on one takes it back.
  */
 export function PlayedCards() {
-  const s = useGameStore(useShallow((st) => ({ played: st.turn === 'you' ? st.played : NONE, aiming: st.phase === 'AIMING', unplay: st.unplayCard })));
+  const s = useGameStore(useShallow((st) => ({ played: st.turn === 'you' ? st.played : NONE, aiming: st.phase === 'AIMING', picking: !!st.targeting && st.targeting.kind !== 'choice', unplay: st.unplayCard })));
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -257,7 +257,7 @@ export function PlayedCards() {
   return (
     <div
       ref={box}
-      className={`played ${open ? 'played-open' : ''}`}
+      className={`played ${open ? 'played-open' : ''} ${s.picking ? 'played-away' : ''}`}
       role="group"
       aria-label="Cards on this shot"
       style={{ '--n': s.played.length } as CSSProperties}

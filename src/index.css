@@ -1106,6 +1106,10 @@ button:disabled {
     translate 300ms var(--ease-out),
     rotate 300ms var(--ease-out);
 }
+/* off the table while a ball or pocket is being picked on it */
+.played-away {
+  visibility: hidden;
+}
 .played-open {
   z-index: 11; /* in front of the dock */
   pointer-events: auto;
@@ -1886,6 +1890,10 @@ button:disabled {
 [data-phone] .hand-slot.picked {
   z-index: 20;
   scale: 1.75;
+}
+/* it needs a ball or a pocket now, so it gets off the table */
+[data-phone] .hand-slot.waiting {
+  scale: 1;
 }
 [data-phone] .hand-slot .stub {
   height: 26px;

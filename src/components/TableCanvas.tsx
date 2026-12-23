@@ -89,9 +89,12 @@ function TargetingBar() {
             : 'Pick a ball';
 
   return (
-    <div className="surface rise-in absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl py-2 pl-4 pr-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] phone:top-1 phone:w-max phone:gap-2 phone:py-1">
-      <span className="text-[14px] font-medium text-teal">{def.name}</span>
-      <span className="text-[13px] text-fg-2">{hint}</span>
+    <div className={`surface rise-in absolute left-1/2 z-30 flex w-max -translate-x-1/2 items-center gap-3 rounded-xl py-2 pl-4 pr-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] phone:gap-2 phone:py-1 ${t.kind === 'pocket' ? 'top-1/2 -translate-y-1/2' : 'top-4 phone:top-1'}`}>
+      <span className={`text-[14px] font-medium text-teal ${t.kind === 'pocket' ? 'phone:hidden' : ''}`}>{def.name}</span>
+      <span className="text-[13px] text-fg-2">
+        {hint}
+        {touch && t.kind === 'balls' && !s.isBreak && '. Drag to look around'}
+      </span>
       {t.kind === 'choice' && (
         <>
           <button className="btn btn-primary btn-sm" onClick={() => s.wash('solid') && sfx.chalkBrush()}>
