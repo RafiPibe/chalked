@@ -682,7 +682,8 @@ export class GameEngine {
     this.saveTable();
 
     const items = res.result.items;
-    const whiff = !items.some((it) => it.source === 'ball') && !store().isBreak; // an empty break is normal, not a miss
+    const scratched = store().turn === 'you' && res.result.busted === 'scratch'; // booms at the red 0 instead
+    const whiff = !scratched && !items.some((it) => it.source === 'ball') && !store().isBreak; // an empty break is normal, not a miss
     const relief = store().turn === 'bot' && (whiff || !!res.result.busted);
     // a whiff holds a beat longer so the taunt can land
     this.seq = { items, i: 0, timer: whiff || relief ? 0.6 : 0.15, streakStep: 0, done: false, hold: 0 };
@@ -754,6 +755,10 @@ export class GameEngine {
       const total = store().breakdown?.total ?? 0;
       if (total > 0) {
         shakeScreen(4 + Math.log10(total) * 3);
+        sfx.boom();
+      } else if (store().turn === 'you' && store().breakdown?.busted === 'scratch') {
+        q.hold = 2; // time to read the insult
+        shakeScreen(12);
         sfx.boom();
       }
       return;

@@ -21,6 +21,9 @@ const KIND_COLOR: Record<string, string> = {
 /** Shown big and red when a shot pots nothing. */
 const TAUNTS = ['skill issue?', 'ahh almost', 'wtf was that?', 'ballright', 'the pockets are over there', 'did you mean to do that?', 'my grandma breaks harder', 'nice try i guess'];
 
+/** Under the red 0 when you pot the cue ball. */
+const SCRATCHED = ['wrong ball, genius', 'the white one stays on the table', 'you had one job', 'that one is not worth any points', 'did the cue ball owe you money?', 'bold strategy, zero points', 'maybe try bowling', 'even the cue ball wanted out'];
+
 /** Shown big and blue when the Devil's shot scores nothing. */
 const RELIEF = ['phew', 'that was close', 'dodged that one', 'not today, devil', 'he choked', 'and breathe', 'even the devil misses', 'lucky you'];
 
@@ -56,7 +59,8 @@ export function ScoreToast() {
   }
   const done = shown > breakdown.items.length;
   const empty = breakdown.items.length === 0;
-  const whiff = !isBreak && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
+  const scratched = !bot && breakdown.busted === 'scratch'; // gets the red 0 even if nothing else dropped
+  const whiff = !isBreak && !scratched && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
   const relief = bot && (whiff || !!breakdown.busted);
   const gloat = bot && !relief && breakdown.total > 0;
   const lines = relief ? RELIEF : TAUNTS;
@@ -88,7 +92,10 @@ export function ScoreToast() {
         )}
         <div key={shown} className="rise-in flex flex-col items-center gap-2 leading-none tabular-nums [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]">
           {done ? (
-            <div ref={breakdown.busted ? undefined : flyToHud} className={`font-display text-[160px] phone:text-[104px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
+            <>
+              <div ref={breakdown.busted ? undefined : flyToHud} className={`font-display text-[160px] phone:text-[104px] ${breakdown.busted ? 'text-neg' : 'text-fg'}`}>{breakdown.total.toLocaleString()}</div>
+              {scratched && <div className="whitespace-nowrap font-display text-[48px] text-fg phone:text-[34px]">{SCRATCHED[Math.floor(luck * SCRATCHED.length)]}</div>}
+            </>
           ) : (
             <>
               {last && <div className="text-[20px] font-medium text-fg">{last.label}</div>}
