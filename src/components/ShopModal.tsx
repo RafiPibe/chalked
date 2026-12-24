@@ -243,10 +243,9 @@ function Shelf({ title, note, action, children }: { title: string; note?: string
   );
 }
 
-/** Something standing on a shelf with its price tag hanging off the front edge. The tag is the buy button. */
+/** Something standing on a shelf with its price tag hanging off the front edge. The tag is the buy button. Too dear, it hangs crooked and shakes its head. */
 function Offer(p: { i: number; name: string; price: number; was: number; sold: boolean; chips: number; blocked?: string; onPreview: (n: number | null) => void; onBuy: () => void; children: ReactNode }) {
-  const short = p.price - p.chips;
-  const blocked = p.blocked ?? (short > 0 ? `$${short} short` : null);
+  const broke = !p.sold && p.price > p.chips;
   return (
     <div className="card-peek flex min-w-0 flex-col items-center">
       <div className="stock-in" style={{ animationDelay: `${p.i * 50}ms` }}>
@@ -256,21 +255,22 @@ function Offer(p: { i: number; name: string; price: number; was: number; sold: b
       </div>
       <div className="tag-string relative pt-2">
         <button
-          className="tag"
-          disabled={p.sold || !!blocked}
-          onClick={p.onBuy}
+          className={`tag ${broke ? 'tag-broke' : ''}`}
+          disabled={p.sold || !!p.blocked}
+          aria-disabled={broke || undefined} // not disabled, so it still answers a tap
+          onClick={broke ? () => sfx.feltThud() : p.onBuy}
           onPointerEnter={() => !p.sold && p.onPreview(p.price)}
           onPointerLeave={() => p.onPreview(null)}
-          aria-label={p.sold ? `${p.name}, sold` : `Buy ${p.name} for $${p.price}${blocked ? `, ${blocked}` : ''}`}
+          aria-label={p.sold ? `${p.name}, sold` : `Buy ${p.name} for $${p.price}${p.blocked ? `, ${p.blocked}` : ''}${broke ? ', not enough chips' : ''}`}
         >
           {p.sold ? (
             <span className="text-[13px] font-medium">Sold</span>
           ) : (
             <>
-              <span className={`font-display text-[22px] leading-none ${short > 0 ? 'text-[#a8261f]' : ''}`}>
+              <span className="font-display text-[22px] leading-none">
                 <Price price={p.price} was={p.was} />
               </span>
-              <span className="text-[13px] font-medium">{blocked ?? 'Buy'}</span>
+              {(p.blocked || !broke) && <span className="text-[13px] font-medium">{p.blocked ?? 'Buy'}</span>}
             </>
           )}
         </button>
@@ -427,7 +427,6 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
 /** The whole deck laid out in the cabinet. Pick a card and its Remove stub pops up, like Play does in the hand. */
 function CardRemover(p: { cards: CardInstance[]; price: number; was: number; chips: number; onClose: () => void; onRemove: (c: CardInstance) => void }) {
   const [picked, setPicked] = useState<string | null>(null);
-  const short = p.price - p.chips;
   return (
     <dialog
       ref={(d) => {
@@ -462,14 +461,8 @@ function CardRemover(p: { cards: CardInstance[]; price: number; was: number; chi
                   <CardView cardId={c.cardId} finish={c.finish} selected={open} />
                 </button>
                 {open && (
-                  <button className="stub stub-play absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2" disabled={short > 0} onClick={() => p.onRemove(c)}>
-                    {short > 0 ? (
-                      `$${short} short`
-                    ) : (
-                      <>
-                        Remove&nbsp; <Price price={p.price} was={p.was} />
-                      </>
-                    )}
+                  <button className="stub stub-play absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2" disabled={p.price > p.chips} onClick={() => p.onRemove(c)}>
+                    Remove&nbsp; <Price price={p.price} was={p.was} />
                   </button>
                 )}
               </div>

@@ -509,15 +509,58 @@ button:disabled {
   border-radius: 50%;
   background: #4d2f1a;
 }
-.tag:hover:not(:disabled) {
+.tag:hover:not(:disabled, .tag-broke) {
   background: #fff8e8;
   transform: rotate(-3deg) scale(1.06);
 }
-.tag:active:not(:disabled) {
+.tag:active:not(:disabled, .tag-broke) {
   transform: scale(0.97);
 }
 .tag:disabled {
   background: #b9ae99;
+}
+/* Too dear: the tag slips crooked on its string, and shakes its head when pointed at or tapped. */
+.tag-broke {
+  background: #b9ae99;
+  color: #a8261f;
+  cursor: not-allowed;
+  rotate: 9deg;
+  animation: tag-slip 700ms ease-out;
+}
+.tag-broke .tape-price {
+  color: #a8261f;
+}
+/* on the still wrapper, or the shaking tag would slip out from under the pointer */
+.tag-string:hover .tag-broke {
+  animation: tag-no 420ms ease-in-out;
+}
+/* letting go starts the shake over, so every tap gets one */
+.tag-string:active .tag-broke {
+  animation: none;
+}
+@keyframes tag-slip {
+  0% {
+    rotate: 0deg;
+  }
+  35% {
+    rotate: 17deg;
+  }
+  65% {
+    rotate: 5deg;
+  }
+  85% {
+    rotate: 11deg;
+  }
+}
+@keyframes tag-no {
+  20%,
+  60% {
+    rotate: -9deg;
+  }
+  40%,
+  80% {
+    rotate: 16deg;
+  }
 }
 .medallion {
   position: relative;
@@ -1491,6 +1534,7 @@ button:disabled {
   .ink,
   .sheet-in,
   .stock-in,
+  .tag-string .tag-broke,
   .pop-in,
   .rise-in,
   .doom,
