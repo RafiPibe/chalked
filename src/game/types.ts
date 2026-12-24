@@ -66,6 +66,8 @@ export interface PlayedCard {
   targets?: number[]; // ball ids, in pick order
   choice?: 'solid' | 'stripe';
   pocketId?: number | null; // Magnetic Pocket (null = auto aimed pocket)
+  changed?: number[]; // balls that became another number or suit
+  tipped?: boolean; // paid by Chameleon Chalk, which may be sold before the shot
 }
 
 /** Physics hooks for one shot (derived from played cards, relics and boss). */
@@ -137,6 +139,7 @@ export interface ScoringInput {
   glassPolishUsed: boolean;
   transformedIds: number[];
   lastShot: boolean; // no shots left after this one
+  chipsHeld: number;
   coinHeads: boolean; // for Double or Nothing, flipped by the caller
   cut?: number; // the Devil's own multiplier
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sfx } from '../game/audio';
 import { ballValue, SCORE } from '../game/config';
 import { CARDS, MODIFIERS, RELICS } from '../game/content';
@@ -12,11 +12,13 @@ const TABS = ['Balls', 'Cards', 'Relics'] as const;
 /** Everything in the game, laid out in the cabinet. Opened from the title screen. */
 export function Index({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Balls');
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!dialog.current!.open) dialog.current!.showModal();
+  }, []);
   return (
     <dialog
-      ref={(d) => {
-        if (d && !d.open) d.showModal();
-      }}
+      ref={dialog}
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && onClose()}
       aria-label="Index"
@@ -38,7 +40,7 @@ export function Index({ onClose }: { onClose: () => void }) {
               {t}
             </button>
           ))}
-          <button onClick={onClose} className="plaque ml-auto">
+          <button onClick={() => dialog.current!.close()} className="plaque ml-auto">
             Close
           </button>
         </div>
@@ -115,7 +117,7 @@ function Relics() {
             <div className="flex justify-between gap-2 text-[14px] font-medium">
               {r.name}
               <span className="shrink-0 tabular-nums text-fg-2">
-                {r.rare && 'Rare, '}${r.price}
+                {r.rare ? 'Rare, ' : r.late ? 'Late shops, ' : ''}${r.price}
               </span>
             </div>
             <div className="text-[12px] leading-4 text-fg-2">{r.text}</div>

@@ -1,12 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BallReturn, traySlot } from '../src/game/ballReturn';
 import { judge, judgeDuel, legalBalls, pays } from '../src/game/classic';
-import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
+import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, ENDLESS_GROWTH, HEAD_SPOT, LATE_RACK, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo, type Seg, type SimBall } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, flushWith, scoreHeat, scoreShot } from '../src/game/scoring';
 import { applyBallTransform, bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
-import type { PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
-import { devils, freshRunBalls, laserCardToRelic, mine, relicSlots, useGameStore } from '../src/store/gameStore';
+import type { CardInstance, PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
+import { RELIC_BY_ID } from '../src/game/content';
+import { adoptSave, devils, freshRunBalls, hasRelicRoom, laserCardToRelic, mine, relicSlots, SAVE_KEY, shelfInUse, useGameStore } from '../src/store/gameStore';
 
 const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
 
@@ -48,6 +49,7 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
     transformedIds: [],
     lastShot: false,
     coinHeads: false,
+    chipsHeld: 0,
     ...over,
   };
 }
@@ -75,11 +77,11 @@ describe('scoring formula', () => {
     expect(scoreShot(input([], { played })).items).toHaveLength(0);
   });
 
-  it('clean 1 → 2 → 3 from idle scores 2708', () => {
+  it('clean 1 → 2 → 3 from idle scores 3135', () => {
     const r = scoreShot(input([pot(1, 0), pot(2, 1), pot(3, 2)]));
     expect(r.base).toBe(285);
-    expect(r.mult).toBeCloseTo(5 + 3 + 1.5); // three solids, and a flush of three
-    expect(r.total).toBe(2708);
+    expect(r.mult).toBeCloseTo(5 + 4.5 + 1.5); // three solids, a run of three, and a flush of three
+    expect(r.total).toBe(3135);
     expect(r.nextStreak.lastPottedNumber).toBe(3);
     expect(r.nextStreak.rackRunSequence).toHaveLength(3);
   });
@@ -153,9 +155,9 @@ describe('run streak', () => {
   it('extends across shots and resets on a non-match', () => {
     const a = advanceStreak(EMPTY_STREAK, [pot(1, 0)], false);
     const b = advanceStreak(a.streak, [pot(2, 0)], false);
-    expect(b.steps[0]).toMatchObject({ length: 2, bonus: 1, extended: true });
+    expect(b.steps[0]).toMatchObject({ length: 2, bonus: 1.5, extended: true });
     const c = advanceStreak(b.streak, [pot(3, 0)], false);
-    expect(c.steps[0]).toMatchObject({ length: 3, bonus: 2 });
+    expect(c.steps[0]).toMatchObject({ length: 3, bonus: 3 });
     const d = advanceStreak(c.streak, [pot(7, 0)], false);
     expect(d.steps[0]).toMatchObject({ length: 1, bonus: 0, extended: false });
     expect(d.streak.lastPottedNumber).toBe(7);
@@ -182,7 +184,7 @@ describe('run streak', () => {
   it('Straight Flush doubles same-suit steps and pays $2', () => {
     const base = scoreShot(input([pot(3, 0)], { streak: s([1, 2]) }));
     const sf = scoreShot(input([pot(3, 0)], { streak: s([1, 2]), relics: ['straight_flush'] }));
-    expect(sf.mult - base.mult).toBeCloseTo(2);
+    expect(sf.mult - base.mult).toBeCloseTo(3);
     expect(sf.chips - base.chips).toBe(2);
     // mixed suits: chips but no doubling
     const mixed: RunStreakState = { rackRunSequence: [{ number: 1, suit: 'solid' }, { number: 2, suit: 'stripe' }], lastPottedNumber: 2 };
@@ -814,6 +816,293 @@ describe('save and quit', () => {
   });
 });
 
+describe('a reload loses nothing and wins nothing', () => {
+  const st = () => useGameStore.getState();
+  const tele = (pots: PottedBall[] = [], extra = {}) => ({ pots, cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: null, ...extra });
+  afterEach(() => useGameStore.setState({ bestRunScore: 0 }));
+  const left = (...gone: number[]) => freshRunBalls().map((b) => b.id).filter((id) => !gone.includes(id));
+
+  it('while the points are counted: the rack is settled as it would have been', () => {
+    st().newRun();
+    useGameStore.setState({ isBreak: false, shotsLeft: 1, targetScore: 50 });
+    st().fireShot(0);
+    st().resolveShot(tele([pot(5, 0)]), left(5));
+    st().recoverAfterReload();
+    expect(st()).toMatchObject({ phase: 'VENUE_CLEAR', hasRun: true, played: [] });
+
+    st().newRun(); // last ball down, not enough points yet: the clear bonus is paid and the balls come back
+    useGameStore.setState({ isBreak: false, targetScore: 99_999 });
+    st().fireShot(0);
+    st().resolveShot(tele([pot(5, 0)]), []);
+    st().recoverAfterReload();
+    expect(st()).toMatchObject({ phase: 'AIMING', lastClearBonus: 500, isBreak: true });
+    expect(st().tableIds).toHaveLength(15);
+  });
+
+  it('while the balls roll: the shot is kept to be played again, break and cards included', () => {
+    st().newRun();
+    const uid = st().hand[0].uid;
+    st().playCard(uid);
+    const mods = st().fireShot(0, { dx: 1, dy: 0, power: 1, spin: { x: 0, y: 0.5 } });
+    st().recoverAfterReload();
+    expect(st()).toMatchObject({ phase: 'SIMULATING', isBreak: true, shotsLeft: 7, shot: { dx: 1, power: 1, spin: { y: 0.5 }, mods } });
+    expect(st().played.map((p) => p.uid)).toEqual([uid]);
+    st().resolveShot(tele(), left());
+    expect(st().shot).toBeNull();
+  });
+});
+
+describe('what a shot pays', () => {
+  const st = () => useGameStore.getState();
+  const tele = (pots: PottedBall[] = [], extra = {}) => ({ pots, cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: null, ...extra });
+  const ids = freshRunBalls().map((b) => b.id);
+  /** An ordinary shot with these cards in hand. */
+  const hold = (cards: string[], over = {}) => {
+    st().newRun();
+    const hand: CardInstance[] = cards.map((cardId, i) => ({ uid: `h${i}`, cardId }));
+    useGameStore.setState({ hand, deck: [], discard: [], chalk: 9, isBreak: false, ...over });
+    const { runBalls, deck, discard, chalk, chips, tempOverrides, played } = st();
+    useGameStore.setState({ turnSnapshot: { runBalls, hand, deck, discard, chalk, chips, tempOverrides, played } });
+  };
+
+  it('a scratch on the last ball earns no clear bonus', () => {
+    hold([]);
+    st().fireShot(0);
+    st().resolveShot(tele([pot(5, 0)], { scratch: true }), []);
+    expect(st().endScoring([])).toMatchObject({ clearBonus: 0, won: false });
+  });
+
+  it('the break pays no Combination, later shots do', () => {
+    const total = (isBreak: boolean) => {
+      hold([], { isBreak });
+      st().fireShot(0);
+      return st().resolveShot(tele([pot(12, 0, { comboLinks: 3 })]), ids.filter((i) => i !== 12)).result.mult;
+    };
+    expect([total(true), total(false)]).toEqual([1, 4]);
+  });
+
+  it('chips from cards count for the double pay on the 8', () => {
+    hold(['drop_and_cash']);
+    st().playCard('h0');
+    st().pickTarget(5);
+    st().confirmTargeting();
+    const won = st().chips - st().turnSnapshot!.chips;
+    expect(won).toBeGreaterThan(0);
+    st().fireShot(0);
+    expect(st().rackChipsEarned).toBe(won);
+  });
+
+  it('a sale stands when cards are taken back', () => {
+    hold(['tip_jar'], { relics: ['bankers_glove'], chips: 10 });
+    st().playCard('h0');
+    st().sellRelic(0);
+    st().clearPlayed();
+    expect(st()).toMatchObject({ chips: 14, relics: [] });
+  });
+
+  it('a card played over a Table Wash works on the ball you see', () => {
+    hold(['table_wash', 'bump_up', 'fresh_coat', 'suit_flip']);
+    st().playCard('h0');
+    st().chooseWash('stripe');
+    st().playCard('h1');
+    st().pickTarget(3); // washed to 11
+    st().confirmTargeting();
+    const ball = st().runBalls[2];
+    expect([ball.number, st().tempOverrides[3]]).toEqual([13, undefined]);
+    expect(st().playCard('h2')).toBe(true); // everything is a stripe now, so there is plenty to coat
+    expect(st().targeting?.cardId).toBe('fresh_coat');
+    expect(st().played.map((p) => p.changed?.includes(3))).toEqual([true, true]);
+  });
+
+  it('a second copy of a card that counts once plays blank', () => {
+    hold(['magnetic_pocket', 'magnetic_pocket', 'suit_flip', 'suit_flip']);
+    st().playCard('h0');
+    st().choosePocket(2);
+    expect(st().playCard('h1')).toBe(true);
+    expect(st().targeting).toBeNull();
+    st().playCard('h2');
+    st().pickTarget(1);
+    st().playCard('h3');
+    expect(st().targeting?.cardId).toBe('suit_flip'); // changes to balls add up
+  });
+
+  it('taking Chalk Reserve back and playing it again draws the same card', () => {
+    st().newRun();
+    const card = (uid: string, cardId = 'tip_jar') => ({ uid, cardId });
+    useGameStore.setState({ hand: [card('r', 'chalk_reserve'), ...['a', 'b', 'c', 'd'].map((u) => card(u))], deck: [], discard: Array.from({ length: 12 }, (_, i) => card(`x${i}`)), isBreak: false, phase: 'SCORING', breakdown: null });
+    st().endScoring(ids);
+    const drawn = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      st().playCard('r');
+      drawn.add(st().hand.at(-1)!.uid);
+      st().clearPlayed();
+    }
+    expect(drawn.size).toBe(1);
+  });
+
+  it('by Classic rules Last Call waits for the shot that really is the last, and a scratch does not use up Glass Polish', () => {
+    const { result } = (() => {
+      hold(['last_call']);
+      useGameStore.setState({ mode: 'devil', rules: 'classic', classic: { group: 'solid', call: '' }, shotsLeft: 1 });
+      st().playCard('h0');
+      st().fireShot(0);
+      return st().resolveShot(tele([pot(5, 0)]), ids.filter((i) => i !== 5));
+    })();
+    expect(result.items.some((i) => i.label === 'Last Call')).toBe(false);
+    expect(st().shotsLeft).toBe(1);
+    expect(scoreShot(input([pot(5, 0)], { relics: ['glass_polish'], scratch: true })).glassPolishUsed).toBe(false);
+  });
+
+  it('a voided shot pays no chips, but Hold My Beer still costs', () => {
+    const gold = pot(7, 0, { modifier: 'gold' });
+    const over = { relics: ['pocket_change', 'lucky_seven'], played: ['tip_jar'] };
+    expect(scoreShot(input([gold], over)).chips).toBe(13);
+    const void_ = scoreShot(input([gold], { ...over, scratch: true }));
+    expect([void_.chips, void_.items.filter((i) => i.kind === 'chips')]).toEqual([0, []]);
+    expect(scoreShot(input([], { played: ['hold_my_beer'], scratch: true })).chips).toBe(-3);
+  });
+
+  it('Chameleon Chalk has paid for the cards it saw, also once it is sold', () => {
+    hold(['suit_flip', 'tip_jar'], { relics: ['chameleon_chalk'], chips: 10 });
+    st().playCard('h0');
+    st().pickTarget(3);
+    st().playCard('h1');
+    expect(st().chips).toBe(12);
+    st().sellRelic(0); // half of $10
+    st().unplayCard('h1');
+    expect(st().chips).toBe(17);
+    st().unplayCard('h0');
+    expect(st().chips).toBe(15);
+  });
+
+  it('Encore is not sold in the middle of the rack it lengthened', () => {
+    hold([], { relics: ['encore'] });
+    st().sellRelic(0);
+    expect(st().relics).toEqual(['encore']);
+    useGameStore.setState({ phase: 'SHOP' });
+    st().sellRelic(0);
+    expect(st().relics).toEqual([]);
+  });
+
+  it('the coin lands the same way however often the shot is replayed', () => {
+    hold(['double_or_nothing']);
+    st().playCard('h0');
+    st().fireShot(0, { dx: 1, dy: 0, power: 1, spin: { x: 0, y: 0 } });
+    const rolling = st();
+    const totals = Array.from({ length: 12 }, () => {
+      useGameStore.setState(rolling);
+      return st().resolveShot(tele([pot(5, 0)]), ids.filter((i) => i !== 5)).result.total;
+    });
+    expect(new Set(totals).size).toBe(1);
+  });
+
+  it('Mulligan Chalk keeps a Run through a scratch, and side pockets give Corner Lover nothing to double', () => {
+    const streak: RunStreakState = { rackRunSequence: [{ number: 4, suit: 'solid' }], lastPottedNumber: 4 };
+    expect(scoreShot(input([], { scratch: true, played: ['mulligan_chalk'], streak })).nextStreak).toEqual(streak);
+    const side = pot(5, 0, { pocketType: 'side' });
+    const r = scoreShot(input([side], { relics: ['corner_lover', 'solid_ground', 'straight_flush'], streak, pottedNumbers: [4] }));
+    expect(r.mult).toBeCloseTo(2);
+  });
+});
+
+describe('late relics', () => {
+  const st = () => useGameStore.getState();
+  const late = () => st().shop!.relics.filter((r) => RELIC_BY_ID[r.relicId].late).length;
+
+  it('one is on the shelf from rack 6 on, never before', () => {
+    for (let n = 1; n <= 14; n++) {
+      st().newRun();
+      useGameStore.setState({ venueIndex: Math.floor((n - 1) / 3), rackIndex: (n - 1) % 3 });
+      for (let i = 0; i < 20; i++) {
+        st().continueFromVenue();
+        expect(late()).toBe(n >= LATE_RACK ? 1 : 0);
+      }
+    }
+  });
+
+  it('Trophy Shelf fits a full rack, makes room for one more, and stays while that one needs it', () => {
+    const five = ['bankers_glove', 'corner_lover', 'heavy_felt', 'glass_polish', 'high_roller'];
+    const s = { relics: five, relicFinishes: {} };
+    expect([hasRelicRoom(s), hasRelicRoom(s, undefined, 'trophy_shelf')]).toEqual([false, true]);
+    const six = { ...s, relics: [...five, 'trophy_shelf'] };
+    expect([relicSlots(six), hasRelicRoom(six), shelfInUse(six, 5)]).toEqual([7, true, false]);
+    const seven = { ...s, relics: [...six.relics, 'encore'] };
+    expect([hasRelicRoom(seven), shelfInUse(seven, 5), shelfInUse(seven, 0)]).toEqual([false, true, false]);
+  });
+
+  it('Encore adds a shot, Full House counts relics, High Stakes counts chips up to a point', () => {
+    st().newRun();
+    useGameStore.setState({ relics: ['encore'], phase: 'SHOP' });
+    st().leaveShop();
+    expect(st().shotsLeft).toBe(8);
+    const mult = (relics: string[], chipsHeld = 0) => scoreShot(input([pot(12, 0)], { relics, chipsHeld })).mult;
+    expect(mult(['full_house', 'encore', 'laser_sight'])).toBeCloseTo(1.9);
+    expect([mult(['high_stakes'], 0), mult(['high_stakes'], 10), mult(['high_stakes'], 90)]).toEqual([1, 2, 4]);
+  });
+});
+
+describe('storage', () => {
+  const st = () => useGameStore.getState();
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('blocked or full storage does not stop the game', () => {
+    const no = () => {
+      throw new Error('blocked');
+    };
+    vi.stubGlobal('localStorage', { getItem: no, setItem: no, removeItem: no });
+    expect(() => st().newRun()).not.toThrow();
+    expect(st().phase).toBe('AIMING');
+  });
+
+  it('the title screen takes over a run another tab saved, a game being played does not', () => {
+    const box: Record<string, string> = {};
+    vi.stubGlobal('localStorage', { getItem: (k: string) => box[k] ?? null, setItem: (k: string, v: string) => void (box[k] = v), removeItem: (k: string) => void delete box[k] });
+    st().newRun();
+    useGameStore.setState({ chips: 77 });
+    const other = box[SAVE_KEY];
+    st().quitToMenu();
+    box[SAVE_KEY] = other;
+    adoptSave();
+    expect(st()).toMatchObject({ phase: 'MENU', saved: 'AIMING', hasRun: true, chips: 77 });
+    st().resumeRun();
+    useGameStore.setState({ chips: 5 });
+    adoptSave();
+    expect(st()).toMatchObject({ phase: 'AIMING', chips: 5 });
+
+    // on Game over: going to the menu may not write over the run the other tab started
+    useGameStore.setState({ phase: 'GAME_OVER', hasRun: false });
+    box[SAVE_KEY] = other;
+    adoptSave();
+    st().toggleMute();
+    expect(st().phase).toBe('MENU');
+    st().toggleMute();
+    expect(JSON.parse(box[SAVE_KEY]).state).toMatchObject({ chips: 77 });
+  });
+
+  it('a shot another tab has under way is finished, not undone, when it is continued here', () => {
+    const box: Record<string, string> = {};
+    vi.stubGlobal('localStorage', { getItem: (k: string) => box[k] ?? null, setItem: (k: string, v: string) => void (box[k] = v), removeItem: (k: string) => void delete box[k] });
+    st().newRun();
+    useGameStore.setState({ isBreak: false });
+    st().fireShot(0, { dx: 1, dy: 0, power: 1, spin: { x: 0, y: 0 } });
+    const rolling = box[SAVE_KEY];
+    st().quitToMenu();
+    box[SAVE_KEY] = rolling;
+    adoptSave();
+    st().setSettings({ musicVolume: 0.2 }); // writes the save again
+    expect(st()).toMatchObject({ phase: 'MENU', saved: 'SIMULATING' });
+    st().resumeRun();
+    expect(st()).toMatchObject({ phase: 'SIMULATING', saved: null, shotsLeft: 6, shot: { power: 1 } });
+  });
+
+  it('a save made mid-shot before shots were kept gets that shot back', () => {
+    st().newRun();
+    useGameStore.setState({ phase: 'SIMULATING', shot: null, isBreak: false, shotsLeft: 0 });
+    st().recoverAfterReload();
+    expect(st()).toMatchObject({ phase: 'AIMING', shotsLeft: 1 });
+  });
+});
+
 describe('endless', () => {
   it('carries a won run on, with targets that keep multiplying', () => {
     const st = () => useGameStore.getState();
@@ -829,7 +1118,7 @@ describe('endless', () => {
     for (let i = 0; i < 15; i++) {
       st().leaveShop();
       expect([st().venueIndex, st().rackIndex]).toEqual([4 + Math.floor(i / 3), i % 3]);
-      expect(st().targetScore / last).toBeCloseTo(1.5, 1);
+      expect(st().targetScore / last).toBeCloseTo(ENDLESS_GROWTH, 1);
       expect(st().activeBoss).toBe(i % 3 === 2 ? st().bossTwists[(4 + Math.floor(i / 3)) % 4] : null);
       last = st().targetScore;
       useGameStore.setState({ currentScore: last, phase: 'SCORING' });
@@ -954,6 +1243,12 @@ describe("Devil's Dealing", () => {
     expect(play([], { scratch: true })).toEqual([false, 'scratch', 'you']);
     st().leaveShop();
     expect(st().classic).toEqual({ group: null, call: '' });
+  });
+  it('never offers Gold teeth to a deck that cannot feel it', () => {
+    for (let i = 0; i < 80; i++) {
+      st().newRun('devil', 2); // three cards in the deck
+      expect(st().deal).not.toBe('gold_teeth');
+    }
   });
   it('offers a deal on Hard, and the curse only lasts the rack', () => {
     st().newRun('devil', 2);

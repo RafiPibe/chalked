@@ -60,20 +60,20 @@ Each shot scores **base × mult**. A ball is worth 50 base plus 10 times its num
 | --- | --- | --- |
 | Clean pocket | Pot a ball without a cushion | +25 base |
 | Bank shot | Off a cushion and in | +1.5× |
-| Combination | One ball knocks in the next | +1× per link |
+| Combination | One ball knocks in the next, not on the break | +1× per link |
 | Multi-pot | Each extra ball in one shot | +0.5× |
-| Run | Pot the next number up (3, 4, 5) | +1×, then +2×, +3×… |
+| Run | Pot the next number up (3, 4, 5) | +1.5×, then +3×, +4.5×… |
 | Flush | Pot solids or stripes in a row, even over a miss | +0.5×, then +1×, +1.5×… |
 | Pair | Pot the same number twice in a rack | +1.5×, and more for a third |
 | Finish on an 8 | Win the rack with an 8 | Double chips |
 | Clear the table | If you are still short of the target | +500 × rack number |
 
-A miss ends your Run. Pot the cue ball and the shot scores nothing. Pot the 8 while other balls are still on the table and the shot is void, plus you lose an extra shot, unless you played Early Eight.
+A miss ends your Run. Pot the cue ball and the shot scores nothing and pays nothing. Pot the 8 while other balls are still on the table and the shot is void, plus you lose an extra shot, unless you played Early Eight.
 
 ### Building your run
 
 - **Cards** last for one shot, then go to the discard pile. Some change a ball's number or suit for the rest of the run, which is how you set up Runs and Pairs.
-- **Relics** always work. You can hold 5.
+- **Relics** always work. You can hold 5. From rack 6 on, every shop has a stronger one on the shelf, such as Trophy Shelf (more relic slots) or Encore (an extra shot every rack).
 - **Ball upgrades** make a ball Gold, Bouncy, Volatile or Glass.
 - **Finishes** are rare versions of cards and relics: Foil adds base, Shiny doubles the mult, and Shadow makes a card cheaper or a relic bring its own slot.
 
@@ -87,15 +87,17 @@ A miss ends your Run. Pot the cue ball and the shot scores nothing. Pot the 8 wh
 | Play a card | Double-click it, or click it for options | Tap it for options |
 | Undo cards | **Take cards back** | **Take cards back** |
 | Spin | Click the cue ball at the bottom right | Tap the cue ball, then set the mark |
+| Read a card in the shop | Click it to enlarge | Tap it to enlarge |
+| Skip a score count or boss intro | Click the table | Tap the table |
 
-Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game. **Index** on the title screen lists every ball, card and relic.
+Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game. **Index** on the title screen lists every ball, card and relic. **How to play** is on the title screen, in the pause menu and behind the **?** in the top bar, and your first game shows a few hints.
 
 ## Code layout
 
 | Path | What |
 | --- | --- |
 | `src/game/config.ts` | Table size, physics constants, target score curve, prices, ball colours |
-| `src/game/content.ts` | 28 cards, 20 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
+| `src/game/content.ts` | 28 cards, 24 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
 | `src/game/physics.ts` | Fixed-step (60 Hz × 10) circle physics, telemetry, aim raycast, rack layout |
 | `src/game/scoring.ts` | Pure shot scoring + Run Streak progression |
 | `src/game/transforms.ts` | Pure ball transform helpers (skip-8 math, twins, previews) |

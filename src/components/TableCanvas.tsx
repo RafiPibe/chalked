@@ -4,10 +4,11 @@ import { sfx } from '../game/audio';
 import { CARD_BY_ID } from '../game/content';
 import { GameEngine } from '../game/engine';
 import { identLabel } from '../game/transforms';
-import { useGameStore } from '../store/gameStore';
+import { groupDuel, useGameStore } from '../store/gameStore';
 import { TAP, touch } from '../viewport';
 import { BallTooltip } from './BallTooltip';
 import { DevilCards, TurnSpiral } from './Duel';
+import { Hint } from './Help';
 import { ScoreToast } from './ScoreToast';
 
 export function TableCanvas() {
@@ -34,6 +35,7 @@ export function TableCanvas() {
       <DevilCards />
       <TurnSpiral />
       <TargetingBar />
+      <Hint />
     </div>
   );
 }
@@ -53,6 +55,7 @@ function TargetingBar() {
       mode: st.mode,
       turn: st.turn,
       call: st.classic.call,
+      open: !st.classic.group && (st.mode === 'classic' || groupDuel(st)),
       confirm: st.confirmTargeting,
       cancel: st.cancelTargeting,
       wash: st.chooseWash,
@@ -60,6 +63,7 @@ function TargetingBar() {
       hasRun: st.hasRun,
       isBreak: st.isBreak,
       intro: st.intro,
+      hint: st.hint,
     })),
   );
   if (s.phase !== 'AIMING' || !s.hasRun || s.intro) return null;
@@ -71,7 +75,7 @@ function TargetingBar() {
   if (!t) {
     if (s.ballInHand)
       return <div className="tape">{call}Ball in hand, {touch ? 'drag it to a clear spot and let go' : 'click a clear spot to place the cue ball'}</div>;
-    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}{touch && '. Drag to aim, pull the bar to shoot'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot</div>;
+    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}{touch && s.hint > 0 && '. Drag to aim, pull the bar to shoot'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot{s.open && ', the first ball you pot picks your suit'}</div>;
   }
 
   const def = CARD_BY_ID[t.cardId];
@@ -91,7 +95,7 @@ function TargetingBar() {
   return (
     <div className={`surface rise-in absolute left-1/2 z-30 flex w-max -translate-x-1/2 items-center gap-3 rounded-xl py-2 pl-4 pr-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] phone:gap-2 phone:py-1 ${t.kind === 'pocket' ? 'top-1/2 -translate-y-1/2' : 'top-4 phone:top-1'}`}>
       <span className={`text-[14px] font-medium text-teal ${t.kind === 'pocket' ? 'phone:hidden' : ''}`}>{def.name}</span>
-      <span className="text-[13px] text-fg-2">
+      <span className={`text-[13px] text-fg-2 ${t.kind === 'choice' ? 'phone:hidden' : ''}`}>
         {hint}
         {touch && t.kind === 'balls' && !s.isBreak && '. Drag to look around'}
       </span>

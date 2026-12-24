@@ -5,6 +5,7 @@ import { shakeScreen } from '../game/engine';
 import { LEVELS } from '../game/content';
 import type { Level, Mode, Rules } from '../game/types';
 import { inShot, useGameStore, venueName } from '../store/gameStore';
+import { Help } from './Help';
 import { Index } from './Index';
 import { ModeWall } from './ModeWall';
 
@@ -41,16 +42,19 @@ export function Ink({ order = 0, className = '', children }: { order?: number; c
   );
 }
 
+/** Plain autofocus would scroll a long page down to its button. */
+const focusInPlace = (el: HTMLButtonElement | null) => el?.focus({ preventScroll: true });
+
 export function Item({ onClick, children, primary, danger, autoFocus, disabled }: { onClick: () => void; children: ReactNode; primary?: boolean; danger?: boolean; autoFocus?: boolean; disabled?: boolean }) {
   return (
     <button
       disabled={disabled}
-      autoFocus={autoFocus}
+      ref={autoFocus ? focusInPlace : undefined}
       onClick={() => {
         sfx.click();
         onClick();
       }}
-      className={`paper-item ${primary ? 'paper-item-primary' : ''} ${danger ? 'text-[#96201a]' : ''}`}
+      className={`paper-item ${primary ? 'paper-item-primary' : ''} ${danger ? 'text-[#6f1511]' : ''}`}
     >
       {children}
     </button>
@@ -76,7 +80,7 @@ export function TitleScreen() {
     })),
   );
   const [view, setView] = useState<View>('main');
-  const [index, setIndex] = useState(false);
+  const [open, setOpen] = useState<'index' | 'help' | null>(null);
   if (phase !== 'MENU') return null;
   const start = (mode: Mode, level?: Level, rules?: Rules) => {
     unlockAudio();
@@ -116,12 +120,14 @@ export function TitleScreen() {
                   </Ink>
                 )}
                 <Ink order={saved ? 4 : 3}>
-                  <Item onClick={() => setIndex(true)}>Index</Item>
+                  <Item onClick={() => setOpen('help')}>How to play</Item>
                 </Ink>
                 <Ink order={saved ? 5 : 4}>
-                  <Item onClick={() => setView('settings')}>Settings</Item>
+                  <Item onClick={() => setOpen('index')}>Index</Item>
                 </Ink>
-                <Ink order={saved ? 6 : 5}>
+                {/* side by side, or a phone cannot fit them all */}
+                <Ink order={saved ? 6 : 5} className="grid grid-cols-2">
+                  <Item onClick={() => setView('settings')}>Settings</Item>
                   <Item onClick={() => setView('credits')}>Credits</Item>
                 </Ink>
                 {best > 0 && (
@@ -156,7 +162,8 @@ export function TitleScreen() {
           )}
         </Paper>}
       </div>
-      {index && <Index onClose={() => setIndex(false)} />}
+      {open === 'index' && <Index onClose={() => setOpen(null)} />}
+      {open === 'help' && <Help onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -166,6 +173,8 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
   const quit = useGameStore((s) => s.quitToMenu);
   const save = useGameStore((s) => s.saveAndQuit);
   const busy = useGameStore((s) => inShot(s.phase));
+  const over = useGameStore((s) => !s.hasRun);
+  const [help, setHelp] = useState(false);
   const classic = useGameStore((s) => s.mode === 'classic');
   const abandon = classic ? 'Quit game' : 'Abandon run';
   const [view, setView] = useState<View>('main');
@@ -178,7 +187,6 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => e.stopPropagation()} // Escape here must not also cancel a card on the table
       aria-label="Menu"
       className="pause m-auto overflow-visible bg-transparent"
     >
@@ -187,25 +195,40 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
           <div className="text-center">
             <Heading>Time out</Heading>
             <Ink order={1} className="mt-7">
-              <Item primary autoFocus onClick={onClose}>
-                Resume game
+              {/* closed as a dialog, so the focus goes back to the Menu button */}
+              <Item primary autoFocus onClick={() => ref.current!.close()}>
+                {over ? 'Back' : 'Resume game'}
               </Item>
             </Ink>
             <Ink order={2} className="mt-3">
-              <Item onClick={() => setView('settings')}>Settings</Item>
+              <Item onClick={() => setHelp(true)}>How to play</Item>
             </Ink>
-            <Ink order={3}>
+            <Ink order={3} className="grid grid-cols-2">
+              <Item onClick={() => setView('settings')}>Settings</Item>
               <Item onClick={() => setView('credits')}>Credits</Item>
             </Ink>
-            <Ink order={4}>
-              <Item disabled={busy} onClick={() => save() && onClose()}>
-                {busy ? 'Save after this shot' : 'Save and quit'}
-              </Item>
-            </Ink>
+            {!over && (
+              <Ink order={4}>
+                <Item disabled={busy} onClick={() => save() && onClose()}>
+                  {busy ? 'Save after this shot' : 'Save and quit'}
+                </Item>
+              </Ink>
+            )}
             <Ink order={5}>
-              <Item danger onClick={() => setView('abandon')}>
-                {abandon}
-              </Item>
+              {over ? (
+                <Item
+                  onClick={() => {
+                    onClose();
+                    quit();
+                  }}
+                >
+                  Main menu
+                </Item>
+              ) : (
+                <Item danger onClick={() => setView('abandon')}>
+                  {abandon}
+                </Item>
+              )}
             </Ink>
           </div>
         ) : view === 'abandon' ? (
@@ -235,6 +258,7 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
           <SubView view={view} onBack={() => setView('main')} />
         )}
       </Paper>
+      {help && <Help onClose={() => setHelp(false)} />}
     </dialog>
   );
 }
@@ -243,7 +267,7 @@ function SubView({ view, onBack }: { view: View; onBack: () => void }) {
   return (
     <>
       <Heading>{view === 'settings' ? 'Settings' : 'Credits'}</Heading>
-      <Ink order={1} className="mt-5">
+      <Ink order={1} className="mt-5 phone:max-h-[calc(var(--app-h)-190px)] phone:overflow-y-auto">
         {view === 'settings' ? <Settings /> : <Credits />}
       </Ink>
       <Ink order={2} className="mt-7">

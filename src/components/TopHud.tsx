@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { playMusic, setLevels } from '../game/audio';
 import { RACKS_PER_VENUE, VENUES } from '../game/config';
@@ -6,6 +6,7 @@ import { BOSS_BY_ID, DEAL_BY_ID, LEVELS } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { Phase, RunStreakState, ScoringResult, Side } from '../game/types';
 import { bridgeActive, devils, globalRack, groupDuel, groupOf, mine, ranOut, useGameStore, venueName } from '../store/gameStore';
+import { Help } from './Help';
 import { PauseMenu } from './Menu';
 import { BallSwatch } from './BallSwatch';
 import { BossIcon } from './RelicIcon';
@@ -40,6 +41,7 @@ export function TopHud() {
     })),
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [help, setHelp] = useState(false);
 
   useEffect(() => setLevels(s.muted ? 0 : s.sound, s.muted ? 0 : s.music), [s.muted, s.sound, s.music]);
   const tune = s.phase === 'SHOP' ? 'shop' : s.phase === 'MENU' || s.phase === 'GAME_OVER' || s.phase === 'VICTORY' ? null : 'table';
@@ -78,7 +80,7 @@ export function TopHud() {
           </div>
         ) : (
           <div className="flex items-baseline gap-2 tabular-nums phone:mt-1 phone:flex-col phone:gap-0">
-            <span id="hud-score" className="chalked font-display text-[30px] leading-none"><CountUp value={s.score} /></span>
+            <span id="hud-score" className="font-display text-[30px] leading-none"><CountUp value={s.score} /></span>
             <span className="text-[13px] leading-none text-[#c9cfc8]">of {s.target.toLocaleString()}</span>
           </div>
         )}
@@ -96,13 +98,13 @@ export function TopHud() {
       {/* takes the slack, so the boss rule wraps instead of squeezing its neighbours */}
       <div className={`flex min-w-0 flex-1 items-center gap-3 self-stretch phone:min-h-0 phone:flex-col phone:items-stretch phone:justify-center-safe phone:gap-1 phone:overflow-y-auto phone:[scrollbar-width:none] ${curse || boss ? '' : 'diamonds'}`}>
         {curse && (
-          <div title={curse.curse} className="house-note min-w-0">
+          <HouseNote name={curse.name} text={curse.curse}>
             <div className="truncate font-display text-[20px] leading-5 text-[#96201a] phone:whitespace-normal phone:text-[17px] phone:leading-4">{curse.name}</div>
             <div className="line-clamp-2 text-[12px] leading-[14px] phone:line-clamp-none phone:text-[11px] phone:leading-[13px]">{curse.curse}</div>
-          </div>
+          </HouseNote>
         )}
         {boss && (
-          <div title={boss.text} className="house-note min-w-0">
+          <HouseNote name={boss.name} text={boss.text}>
             <div className="flex items-center gap-1.5 truncate font-display text-[20px] leading-5 phone:gap-1 phone:whitespace-normal phone:text-[17px] phone:leading-4">
               {/* the big skull lands here when the opening ends */}
               <span id="hud-boss" className={`size-5 shrink-0 text-[#96201a] ${s.intro ? 'opacity-0' : 'pop-in'}`}>
@@ -112,7 +114,7 @@ export function TopHud() {
               {boss.name}
             </div>
             <div className="line-clamp-2 text-[12px] leading-[14px] phone:line-clamp-none phone:text-[11px] phone:leading-[13px]">{boss.text}</div>
-          </div>
+          </HouseNote>
         )}
       </div>
       {!classic && <StreakTracker streak={s.streak} bridge={s.bridge} />}
@@ -121,12 +123,32 @@ export function TopHud() {
         <button onClick={s.toggleMute} className="plaque w-11 px-0! phone:h-9! phone:w-9" aria-label={s.muted ? 'Unmute' : 'Mute'} title={s.muted ? 'Unmute' : 'Mute'}>
           <SpeakerIcon muted={s.muted} />
         </button>
+        <button onClick={() => setHelp(true)} className="plaque w-11 px-0! phone:hidden!" aria-label="How to play" title="How to play">
+          ?
+        </button>
         <button onClick={() => setMenuOpen(true)} className="plaque phone:h-9! phone:flex-1 phone:px-0! phone:text-[17px]!">
           Menu
         </button>
         {menuOpen && <PauseMenu onClose={() => setMenuOpen(false)} />}
+        {help && <Help onClose={() => setHelp(false)} />}
       </div>
     </header>
+  );
+}
+
+/** A rule for this rack, pinned to the rail. There it may be cut short, so a press shows all of it. */
+function HouseNote({ name, text, children }: { name: string; text: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <>
+      <button popoverTarget={id} title={text} className="house-note block min-w-0 text-left phone:w-full">
+        {children}
+      </button>
+      <div id={id} popover="auto" className="house-note house-note-full">
+        <p className="font-display text-[26px] leading-none text-[#6f1511]">{name}</p>
+        <p className="mt-1 text-[15px] leading-5">{text}</p>
+      </div>
+    </>
   );
 }
 
@@ -178,7 +200,8 @@ function CountUp({ value }: { value: number }) {
     el.animate([{ transform: 'none' }, { transform: 'scale(1.3)', color: '#8fd0ff', offset: 0.2 }, { transform: 'none' }], { duration: 800, easing: 'ease-out' });
     return () => cancelAnimationFrame(frame);
   }, [value]);
-  return <span ref={ref} className="inline-block origin-left" />;
+  // the chalk mask is on the part that grows, or it would cut the last digit off
+  return <span ref={ref} className="chalked inline-block origin-left" />;
 }
 
 function DuelScore({ name, score, up, devil }: { name: string; score: number; up: boolean; devil?: boolean }) {
@@ -186,7 +209,7 @@ function DuelScore({ name, score, up, devil }: { name: string; score: number; up
     <span className={`flex items-baseline gap-1.5 phone:flex-wrap phone:gap-x-1 phone:gap-y-0 transition-opacity duration-150 ${up ? '' : 'opacity-60'}`}>
       {devil && <BossIcon className="size-6 self-center text-[#ff5a52] phone:size-5" />}
       <span className={devil ? 'sr-only' : 'text-[13px] leading-none text-[#c9cfc8]'}>{name}</span>
-      <span id={up ? 'hud-score' : undefined} className={`chalked font-display text-[30px] leading-none phone:text-[24px] ${devil ? 'text-[#ff5a52]' : ''}`}><CountUp value={score} /></span>
+      <span id={up ? 'hud-score' : undefined} className={`font-display text-[30px] leading-none phone:text-[24px] ${devil ? 'text-[#ff5a52]' : ''}`}><CountUp value={score} /></span>
       <OwnBalls side={devil ? 'bot' : 'you'} />
     </span>
   );

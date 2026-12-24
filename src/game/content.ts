@@ -25,7 +25,7 @@ export const CARDS: CardDef[] = [
   { id: 'solid_gold', name: 'Solid Gold', cost: 1, archetype: 'scoring', text: 'Every solid potted pays $3.' },
   { id: 'rail_tax', name: 'Rail Tax', cost: 1, archetype: 'scoring', text: '+20 base for every cushion touched by any ball.' },
   { id: 'clean_sweep', name: 'Clean Sweep', cost: 1, archetype: 'scoring', text: 'Double Clean Pocket bonuses. +0.5× mult per clean pot.' },
-  { id: 'mulligan_chalk', name: 'Mulligan Chalk', cost: 0, archetype: 'rule', text: 'Scratch and the shot is refunded. Streak kept too.' },
+  { id: 'mulligan_chalk', name: 'Mulligan Chalk', cost: 0, archetype: 'rule', text: 'Scratch and you get the shot back. Its points and your Run are kept.' },
   { id: 'early_eight', name: 'Early Eight', cost: 2, archetype: 'rule', text: '8-balls score normally and add +3.0× mult. No bust.' },
   { id: 'chalk_reserve', name: 'Chalk Reserve', cost: 0, archetype: 'rule', text: '+1 Chalk this shot. Draw 1 card.' },
   { id: 'suit_flip', name: 'Suit Flip', cost: 1, archetype: 'transform', permanent: true, text: 'Flip 1 ball to its color twin (3↔11).', targeting: { kind: 'balls', min: 1, max: 1, eligible: nonEight } },
@@ -56,20 +56,21 @@ export interface RelicDef {
   text: string;
   price: number;
   rare?: boolean; // left out of most shops
+  late?: boolean; // only sold from LATE_RACK on
 }
 
 export const RELICS: RelicDef[] = [
   { id: 'bankers_glove', name: "Banker's Glove", text: 'Each bank shot grants +$3.', price: 9 },
   { id: 'corner_lover', name: 'Corner Lover', text: 'Corner pots +1.0× mult. Side pots give no trick mult.', price: 11 },
-  { id: 'heavy_felt', name: 'Heavy Felt', text: '+20% felt friction. +50 base per potted ball.', price: 8 },
+  { id: 'heavy_felt', name: 'Heavy Felt', text: '+10% felt friction. +50 base per potted ball.', price: 8 },
   { id: 'chain_reaction', name: 'Chain Reaction', text: '2+ ball collisions in a shot: +1 Chalk next shot.', price: 9 },
   { id: 'glass_polish', name: 'Glass Polish', text: 'First Solid potted each rack doubles its base value.', price: 8 },
   { id: 'high_roller', name: 'High Roller', text: '+1 Chalk every shot while holding $15+.', price: 10 },
   { id: 'velvet_cue', name: 'Velvet Cue', text: 'Clean Pocket bonuses +40.', price: 9 },
   { id: 'pocket_change', name: 'Pocket Change', text: 'Every object ball potted grants +$1.', price: 8 },
   { id: 'chameleon_chalk', name: 'Chameleon Chalk', text: 'Transform cards grant +$2. Balls transformed this shot add +0.5× when potted.', price: 10 },
-  { id: 'house_painter', name: 'House Painter', text: 'Mutated balls add +35 base when potted.', price: 9 },
-  { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak.', price: 9 },
+  { id: 'house_painter', name: 'House Painter', text: 'Balls you changed the number or suit of add +35 base when potted.', price: 9 },
+  { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak. A scratch still ends it.', price: 9 },
   { id: 'straight_flush', name: 'Straight Flush', text: 'Every Run step grants +$2, and its mult doubles if the whole run shares a suit.', price: 10 },
   { id: 'laser_sight', name: 'Laser Sight', text: 'Aim preview shows 2 rail bounces and object-ball paths.', price: 12 },
   { id: 'cloud_nine', name: 'Cloud 9', text: '×2 mult if you pot a ball higher than 9.', price: 16, rare: true },
@@ -79,6 +80,10 @@ export const RELICS: RelicDef[] = [
   { id: 'elevator_shoes', name: 'Elevator Shoes', text: 'Solids score the value of their stripe twin (3 pays as 11).', price: 10 },
   { id: 'solid_ground', name: 'Solid Ground', text: 'A Flush of solids pays triple.', price: 9 },
   { id: 'underdog', name: 'Underdog', text: '×2 mult if every ball you pot is a solid.', price: 16, rare: true },
+  { id: 'trophy_shelf', name: 'Trophy Shelf', text: 'Brings its own relic slot and one more.', price: 14, late: true },
+  { id: 'encore', name: 'Encore', text: '+1 shot every rack.', price: 16, late: true },
+  { id: 'full_house', name: 'Full House', text: '+0.3× mult for every relic you own.', price: 15, late: true },
+  { id: 'high_stakes', name: 'High Stakes', text: '+0.1× mult for every $1 you hold, up to +3×.', price: 14, late: true },
 ];
 
 /** What a shop price comes to for this player. Rounded down, never free. */

@@ -35,7 +35,7 @@ export function SpinControl() {
           <SpinBall />
         </button>
       ) : (
-        <div className={`h-20 w-20 shrink-0 ${aiming ? '' : 'opacity-60'}`}>
+        <div className={`h-20 w-20 shrink-0 phone:h-14 phone:w-14 ${aiming ? '' : 'opacity-60'}`}>
           <SpinBall live={aiming} />
         </div>
       )}
@@ -135,7 +135,6 @@ function BigSpin({ from, onClose }: { from: HTMLElement; onClose: () => void }) 
       }}
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && close()}
-      onKeyDown={(e) => e.stopPropagation()} // Escape here must not also cancel a card on the table
       aria-label="Cue ball spin"
       className="spin-big"
     >

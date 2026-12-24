@@ -122,8 +122,10 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
       changed.push(ball.id);
     }
     if (wash && ball.suit !== 'eight') {
-      if (ball.suit !== wash) ball = { ...ball, ...suitFlip(ball) };
-      changed.push(ball.id);
+      if (ball.suit !== wash) {
+        ball = { ...ball, ...suitFlip(ball) };
+        changed.push(ball.id);
+      }
     }
     const lone = world.objectBalls().every((b) => b.id === shot.ballId || infoFor(b.id).suit === 'eight');
     const ruled = groupDuel(s);
@@ -137,7 +139,7 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
       played: ids, relics: s.relics,
       finishes: [...cards.map((c) => ({ finish: c.finish, name: '' })), ...s.relics.map((id) => ({ finish: s.relicFinishes[id], name: '' }))].flatMap((f) => (f.finish ? [{ finish: f.finish, name: '' }] : [])),
       streak: s.rackRunStreak, pottedNumbers: s.pottedNumbers, glassPolishUsed: s.glassPolishUsed, transformedIds: changed,
-      lastShot: !s.isBreak && s.shotsLeft === 1, coinHeads: false,
+      lastShot: !s.isBreak && s.shotsLeft === 1, chipsHeld: s.chips, coinHeads: false,
     };
     const r = scoreShot(input);
     // a longer run pays again on later shots, if the next number is still up

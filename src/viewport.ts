@@ -18,7 +18,7 @@ export function fitViewport() {
   el.toggleAttribute('data-phone', h <= 520);
   el.style.setProperty('--app-w', `${w}px`);
   el.style.setProperty('--app-h', `${h}px`);
-  el.style.setProperty('--fit-shop', `${Math.min(1, w / 900, h / 531)}`); // the fullest shop needs 900 x 531 to fit without scrolling
+  el.style.setProperty('--fit-shop', `${h <= 520 ? Math.min(1, w / 900, h / 531) : Math.min(1, h / 760)}`); // the fullest shop needs 900 x 531 to fit without scrolling, and 760 high in its roomier desktop form
   el.style.setProperty('--fit', `${Math.min(1, h / 520)}`);
 }
 

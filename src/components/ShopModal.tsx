@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { PRICES } from '../game/config';
-import { BOSS_BY_ID, CARD_BY_ID, finishName, MODIFIER_BY_ID, RELIC_BY_ID, shopPrice } from '../game/content';
+import { BOSS_BY_ID, CARD_BY_ID, FINISH_BY_ID, finishName, MODIFIER_BY_ID, RELIC_BY_ID, shopPrice } from '../game/content';
 import { engine } from '../game/engine';
 import { ident, identLabel, sameIdent, shiftSkipEight, suitFlip } from '../game/transforms';
 import type { CardInstance, Ident, RunBall } from '../game/types';
@@ -10,6 +10,7 @@ import { hasRelicRoom, nextRackOf, useGameStore, venueName } from '../store/game
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 import { RackIcon } from './HandDock';
+import { PauseMenu } from './Menu';
 import { BossIcon, RelicIcon } from './RelicIcon';
 import { FinishLine, RelicRack } from './RelicRack';
 
@@ -47,6 +48,8 @@ function ShopSheet() {
   const [preview, setPreview] = useState<number | null>(null);
   const [spent, setSpent] = useState({ amount: 0, id: 0 });
   const [line, setLine] = useState('Step right up');
+  const [closeUp, setCloseUp] = useState<Pick<CardInstance, 'cardId' | 'finish'> | null>(null);
+  const [menu, setMenu] = useState(false);
   if (!s.shop) return null;
   const shop = s.shop;
   const rerollList = PRICES.reroll + shop.rerolls;
@@ -90,6 +93,10 @@ function ShopSheet() {
               <RackIcon />
               Rack inspector
             </button>
+            {/* on a phone the shop covers the bar with the real one */}
+            <button className="plaque hidden! phone:flex!" onClick={() => setMenu(true)}>
+              Menu
+            </button>
           </div>
 
           <div className="grid flex-1 grid-cols-[minmax(0,1fr)_340px] gap-5 phone:grid-cols-[minmax(0,1fr)_330px] phone:gap-3">
@@ -102,7 +109,7 @@ function ShopSheet() {
                     onClick={() => buy(s.reroll, 'Fresh stock, just for you')}
                     onPointerEnter={() => setPreview(rerollCost)}
                     onPointerLeave={() => setPreview(null)}
-                    className="reroll"
+                    className="reroll phone:h-7! phone:self-start"
                   >
                     <Dice key={shop.rerolls} thrown={shop.rerolls > 0} />
                     Reroll all stock
@@ -114,7 +121,9 @@ function ShopSheet() {
               >
                 {shop.cards.map((o, i) => (
                   <Offer key={`${shop.rerolls}-${i}`} i={i} name={finishName(CARD_BY_ID[o.cardId].name, o.finish)} price={shopPrice(o.price, s.relics)} was={o.price} sold={o.sold} chips={s.chips} onPreview={setPreview} onBuy={() => buy(() => s.buyCard(i))}>
-                    <CardView cardId={o.cardId} finish={o.finish} />
+                    <button aria-label={`Look closer at ${finishName(CARD_BY_ID[o.cardId].name, o.finish)}`} onClick={() => setCloseUp(o)} className="block cursor-zoom-in rounded text-left">
+                      <CardView cardId={o.cardId} finish={o.finish} />
+                    </button>
                   </Offer>
                 ))}
               </Shelf>
@@ -132,7 +141,7 @@ function ShopSheet() {
                       was={o.price}
                       sold={o.sold}
                       chips={s.chips}
-                      blocked={hasRelicRoom(s, o.finish) ? undefined : 'Slots full'}
+                      blocked={hasRelicRoom(s, o.finish, o.relicId) ? undefined : 'Slots full'}
                       onPreview={setPreview}
                       onBuy={() => buy(() => s.buyRelic(i))}
                     >
@@ -174,6 +183,8 @@ function ShopSheet() {
           </div>
         </div>
       </div>
+      {closeUp && <CloseUp {...closeUp} onClose={() => setCloseUp(null)} />}
+      {menu && <PauseMenu onClose={() => setMenu(false)} />}
       {peek && (
         <div className="absolute inset-x-0 bottom-5 z-30 flex justify-center phone:bottom-2">
           <div className="rise-in flex items-end gap-6 phone:[zoom:0.8]">
@@ -198,6 +209,36 @@ function ShopSheet() {
         </div>
       )}
     </>
+  );
+}
+
+/** A card off the shelf, big enough to read on a phone. A press anywhere puts it back. */
+function CloseUp({ cardId, finish, onClose }: Pick<CardInstance, 'cardId' | 'finish'> & { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!dialog.current!.open) dialog.current!.showModal();
+  }, []);
+  const def = CARD_BY_ID[cardId];
+  return (
+    <dialog ref={dialog} onClose={onClose} onClick={() => dialog.current!.close()} aria-label={finishName(def.name, finish)} className="m-auto w-max max-w-none overflow-visible bg-transparent text-fg backdrop:bg-black/85">
+      <div className="flex items-center gap-8">
+        <div className="[zoom:2.1]">
+          <CardView cardId={cardId} finish={finish} />
+        </div>
+        <div className="w-72">
+          <h3 className="font-display text-[44px] leading-none">{def.name}</h3>
+          <p className="mt-2 text-[18px] leading-6">{def.text}</p>
+          {finish && (
+            <p className="mt-3 text-[16px] leading-5 text-amber">
+              {FINISH_BY_ID[finish].name}: {FINISH_BY_ID[finish].card.join(' ')}
+            </p>
+          )}
+          <button autoFocus className="plaque mt-5">
+            Put it back
+          </button>
+        </div>
+      </div>
+    </dialog>
   );
 }
 

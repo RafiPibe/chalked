@@ -32,7 +32,7 @@ export function DealScreen() {
                   <dt className="font-semibold">You get</dt>
                   <dd>{d.gain}</dd>
                 </div>
-                <div className="text-[#96201a]">
+                <div className="text-[#6f1511]">
                   <dt className="font-semibold">You owe</dt>
                   <dd>{curse}</dd>
                 </div>
@@ -114,11 +114,12 @@ export function TurnSpiral() {
       if (s.mode === 'chalked' || !s.hasRun || (prev.phase !== 'SCORING' && prev.phase !== 'SIMULATING')) return;
       const you = s.turn === 'you';
       const him = s.mode === 'devil' ? 'The Devil' : 'The bot';
-      const cleared = groupDuel(s) && !gone && ranOut(s, 'you');
-      gone = ranOut(s, 'you');
+      const cleared = you && groupDuel(s) && !gone && ranOut(s, 'you');
+      if (you) gone = ranOut(s, 'you'); // on his turn it waits: the note then is about him
       const stays = s.turn === shooter;
       const title = cleared ? `Your ${s.classic.group}s are gone!` : !stays ? (you ? 'Your turn' : `${him}'s turn`) : s.classic.again ? (you ? 'Go again' : `${him} goes again`) : you ? 'Your turn' : `${him}'s turn`;
-      const sub = cleared ? 'Now you can pot any ball you like' : s.classic.call || (stays && !s.classic.again ? (you ? 'He is out of shots' : 'You are out of shots') : '');
+      const placed = s.mode === 'classic' && s.ballInHand ? `. ${you ? 'Place the cue ball anywhere' : 'The bot places the cue ball'}` : '';
+      const sub = cleared ? 'Now you can pot any ball you like' : s.classic.call ? s.classic.call + placed : (stays && !s.classic.again ? (you ? 'He is out of shots' : 'You are out of shots') : '');
       sfx.chalkBrush();
       setNote({ id: performance.now(), you, title, sub, big: cleared });
       clearTimeout(timer);
@@ -168,7 +169,7 @@ function Balls({ name, group, table, up, right }: { name: string; group: Group |
     <div className={`w-[340px] min-w-0 phone:w-full phone:text-left ${right ? 'text-right phone:order-2' : ''}`}>
       <p className="text-[14px]">
         <span className={`font-display text-[26px] leading-none ${up ? 'text-chalk' : ''}`}>{name}</span>
-        <span className="ml-2 text-fg-2 phone:ml-0 phone:block phone:text-[12px]">{group ? (cleared ? 'on the 8' : `${group}s`) : 'open table'}</span>
+        <span className="ml-2 text-fg-2 phone:ml-0 phone:block phone:text-[12px]">{group ? (cleared ? 'on the 8' : `${group}s`) : 'no suit yet'}</span>
       </p>
       <div className={`mt-2 flex h-8 gap-1.5 phone:grid phone:h-auto phone:grid-cols-4 phone:gap-1 phone:[&_svg]:size-5 ${right ? 'justify-end' : ''}`}>
         {own &&

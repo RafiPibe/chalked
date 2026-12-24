@@ -56,16 +56,16 @@ export const SPIN_SIDE = 0.38;
 // ── Run structure ───────────────────────────────────────────────────
 export const VENUES = ['Dive Bar', 'Neon Parlor', 'High-Roller Lounge', 'Grand Final'] as const;
 export const RACKS_PER_VENUE = 3;
-// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 96 / 87 / 84 / 72%, and wins about 1 run in 4.
+// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 96 / 89 / 84 / 73%, and wins about 3 runs in 10. A casual one (1.2°) wins about 1 in 18.
 export const TARGET_SCORES: number[][] = [
-  [400, 900, 1600],
-  [2400, 3400, 4600],
-  [5200, 6800, 7900],
-  [8500, 9900, 11300],
+  [350, 750, 1300],
+  [2000, 2900, 4000],
+  [5000, 6900, 8800],
+  [10200, 12400, 15200],
 ];
 
-/** Endless, past the Grand Final: every rack asks for half as much again as the one before. */
-export const ENDLESS_GROWTH = 1.5;
+/** Endless, past the Grand Final: every rack asks for a quarter more than the one before. */
+export const ENDLESS_GROWTH = 1.25;
 
 export function targetFor(venue: number, rack: number): number {
   if (venue < VENUES.length) return TARGET_SCORES[venue][rack];
@@ -76,11 +76,11 @@ export const SHOTS_PER_RACK = 7;
 /** Devil's Dealing: shots each per rack. The break is free, and the table changes hands after every shot. */
 export const DUEL_SHOTS = 5;
 /** The Devil by level: aim error in degrees on rack 1 and how much of it he loses each rack, his multiplier on rack 1 and how it grows. */
-// A decent bot beats him in about 80 / 50 / 30% of runs, a casual one (1.2°) in 50 / 17 / 12% (`npm run balance -- duel`).
+// A decent bot beats him in about 82 / 50 / 40% of runs (`npm run balance -- duel`).
 export const DEVIL = [
-  { aim: 6, steady: 0.35, start: 0.6, growth: 1.22 },
-  { aim: 4.5, steady: 0.3, start: 0.6, growth: 1.13 },
-  { aim: 4, steady: 0.28, start: 0.6, growth: 1.15 },
+  { aim: 6, steady: 0.35, start: 0.6, growth: 1.26 },
+  { aim: 4.5, steady: 0.3, start: 0.6, growth: 1.16 },
+  { aim: 4, steady: 0.28, start: 0.6, growth: 1.19 },
 ];
 /** How the Devil plays rack `n` (1 is the first): aim error in degrees, and what his shots are multiplied by. Endless raises that as fast as it raises targets. */
 export const devilAt = (level: Level, n: number) => {
@@ -95,6 +95,7 @@ export const CLASSIC_AIM = [1.7, 0.9, 0.4];
 export const HAND_SIZE = 5;
 export const BASE_CHALK = 3;
 export const MAX_RELICS = 5;
+export const LATE_RACK = 6; // from the shop after this rack on, one relic on the shelf is a late one
 export const TABLE_CLEAR_BONUS = 500; // × global rack number (1..12)
 
 // ── Economy ─────────────────────────────────────────────────────────
@@ -121,7 +122,7 @@ export const SCORE = {
   combo: 1.0,
   multiPot: 0.5,
   clean: 25,
-  runStep: 1,
+  runStep: 1.5, // the next number is one exact ball, so it pays three times a flush
   solid: 1, // mult of any solid potted, to make up for the lower numbers: a bot then picks solids and stripes equally often
   flushStep: 0.5,
   pair: 1.5, // for each earlier pot of the same number this rack

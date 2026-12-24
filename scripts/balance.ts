@@ -14,7 +14,7 @@ import { BOSSES, CARDS, DEALS, FINISHES, LEVELS, RELICS, shopPrice } from '../sr
 import { legalBalls, otherGroup } from '../src/game/classic';
 import { aimedPocket, defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim } from '../src/game/physics';
 import type { CardInstance, Finish, Level, Mode, Rules } from '../src/game/types';
-import { devils, globalRack, hasRelicRoom, useGameStore } from '../src/store/gameStore';
+import { devils, globalRack, hasRelicRoom, shelfInUse, useGameStore } from '../src/store/gameStore';
 
 const st = () => useGameStore.getState();
 const world = new PhysicsWorld();
@@ -111,6 +111,7 @@ const WANT: Record<string, number> = {
   stripe_fever: 2.5, solid_surge: 2, snowball: 1.4, solid_gold: 0.8, rail_tax: 2, clean_sweep: 2, dial_in: 1.8, magnetic_pocket: 1.4, suit_flip: 1.2, heavy_cue: 1.3, power_break: 1.3,
   cloud_nine: 3.6, underdog: 2.8, elevator_shoes: 1.8, solid_ground: 1.2, double_or_nothing: 2, last_call: 1.3, small_fry: 1.1, lucky_seven: 0.8, lowballing: 1.2, hold_my_beer: 0.6,
   mulligan_chalk: 0.5, wild_eight: 0.5, bridge_shot: 0.7,
+  trophy_shelf: 1.6, encore: 2.5, full_house: 3, high_stakes: 2.5,
 };
 const FINISH_WANT: Record<Finish, number> = { foil: 1.2, shiny: 1.5, shadow: 1.2 };
 const want = (id: string, finish?: Finish) => (WANT[id] ?? 1) * (finish ? FINISH_WANT[finish] : 1) + (finish === 'shiny' ? 3 : finish === 'foil' ? 0.5 : 0);
@@ -121,14 +122,14 @@ function shop() {
     const sh = s.shop!;
     const owned = [...s.deck, ...s.hand, ...s.discard];
     const offers = [
-      ...sh.relics.map((o, i) => ({ v: want(o.relicId, o.finish) * 1.6, price: shopPrice(o.price, s.relics), ok: !o.sold && hasRelicRoom(s, o.finish), buy: () => st().buyRelic(i) })),
+      ...sh.relics.map((o, i) => ({ v: want(o.relicId, o.finish) * 1.6, price: shopPrice(o.price, s.relics), ok: !o.sold && hasRelicRoom(s, o.finish, o.relicId), buy: () => st().buyRelic(i) })),
       // Chalk limits how many cards a shot can use, so each further good one matters less
       ...sh.cards.map((o, i) => ({ v: want(o.cardId, o.finish) * (owned.length < 7 ? 1 : 0.5), price: shopPrice(o.price, s.relics), ok: !o.sold && !UNUSED.includes(o.cardId), buy: () => st().buyCard(i) })),
       { v: sh.modifier.modifier === 'gold' || sh.modifier.modifier === 'glass' ? 0.7 : 0, price: shopPrice(sh.modifier.price, s.relics), ok: !sh.modifier.sold && s.runBalls.some((b) => !b.modifier), buy: () => st().buyModifier(pick(st().runBalls.filter((b) => !b.modifier)).id) },
     ].filter((o) => o.ok && o.price <= s.chips && o.v >= 0.6).sort((a, b) => b.v - a.v);
     // full slots: trade the weakest relic for something clearly better
-    const weakest = s.relics.map((id, i) => ({ i, v: want(id, s.relicFinishes[id]) * 1.6 })).sort((a, b) => a.v - b.v)[0];
-    const better = hasRelicRoom(s) ? undefined : sh.relics.find((o) => !o.sold && want(o.relicId, o.finish) * 1.6 > weakest.v * 1.4 && shopPrice(o.price, s.relics) <= s.chips);
+    const weakest = s.relics.map((id, i) => ({ i, v: want(id, s.relicFinishes[id]) * 1.6 })).filter(({ i }) => !shelfInUse(s, i)).sort((a, b) => a.v - b.v)[0];
+    const better = hasRelicRoom(s) ? undefined : sh.relics.find((o) => !o.sold && !hasRelicRoom(s, o.finish, o.relicId) && want(o.relicId, o.finish) * 1.6 > weakest.v * 1.4 && shopPrice(o.price, s.relics) <= s.chips);
     if (better) st().sellRelic(weakest.i);
     else if (offers.length) offers[0].buy();
     else if (s.chips >= shopPrice(PRICES.reroll + sh.rerolls, s.relics) + 8) st().reroll();

@@ -2,7 +2,7 @@ import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { FINISH_BY_ID, finishName, RELIC_BY_ID } from '../game/content';
 import type { Finish } from '../game/types';
-import { canSellRelic, mine, relicSellPrice, relicSlots, useGameStore } from '../store/gameStore';
+import { canSellRelic, mine, relicSellPrice, relicSlots, sellBlock, useGameStore } from '../store/gameStore';
 import { RelicIcon } from './RelicIcon';
 
 /** The rail beside the table. Its slot hides on the title screen. */
@@ -67,18 +67,18 @@ export function FinishLine({ finish }: { finish?: Finish }) {
 }
 
 export function SellButton({ slot }: { slot: number }) {
-  const { id, finish, sellable, sell } = useGameStore(useShallow((s) => ({ id: mine(s).relics[slot], finish: mine(s).relicFinishes[mine(s).relics[slot]], sellable: canSellRelic(s), sell: s.sellRelic })));
+  const { id, finish, between, held, sell } = useGameStore(useShallow((s) => ({ id: mine(s).relics[slot], finish: mine(s).relicFinishes[mine(s).relics[slot]], between: canSellRelic(s), held: sellBlock(mine(s), slot), sell: s.sellRelic })));
   return (
     <button
-      disabled={!sellable}
-      title={sellable ? undefined : 'You can sell between shots'}
+      disabled={!between || !!held}
+      title={between ? undefined : 'You can sell between shots'}
       onClick={() => {
         sell(slot);
         sfx.kaching();
       }}
       className="btn btn-sm shrink-0 bg-neg tabular-nums text-ink hover:brightness-110"
     >
-      Sell ${relicSellPrice(id, finish)}
+      {held ?? `Sell $${relicSellPrice(id, finish)}`}
     </button>
   );
 }

@@ -65,6 +65,7 @@ export function HandDock() {
       locked: mine(st).lockedCardUid,
       targeting: st.targeting,
       runBalls: st.runBalls,
+      tempOverrides: st.tempOverrides,
       tableIds: st.tableIds,
       play: st.playCard,
       throwAway: st.discardCard,
@@ -116,7 +117,7 @@ export function HandDock() {
   const pips = Math.max(3, s.chalk);
 
   return (
-    <footer className="relative z-10 flex h-52 shrink-0 items-stretch gap-8 border-t border-line bg-base px-6 py-4 max-[1100px]:gap-4 max-[1100px]:px-4 phone:h-full phone:w-[108px] phone:flex-row phone:flex-wrap phone:content-start phone:justify-between phone:gap-x-1 phone:gap-y-2 phone:border-l phone:border-t-0 phone:p-2">
+    <footer className="relative z-10 flex h-52 shrink-0 items-stretch gap-8 border-t border-line bg-base px-6 py-4 max-[1100px]:gap-4 max-[1100px]:px-4 phone:h-full phone:w-[108px] phone:flex-row phone:flex-wrap phone:content-start phone:justify-between phone:gap-x-0 phone:gap-y-2 phone:border-l phone:border-t-0 phone:p-2">
       {/* Left: piles and chalk */}
       <div className="flex w-48 shrink-0 flex-col justify-between max-[1100px]:w-36 phone:contents">
         <div className="space-y-2 phone:contents">
@@ -133,7 +134,7 @@ export function HandDock() {
           <div className="mb-2 text-[12px] text-fg-3 phone:sr-only">
             Chalk <span className="tabular-nums text-fg-2">{s.chalk}</span>
           </div>
-          <div className="flex flex-wrap gap-2 phone:grid phone:grid-flow-col phone:grid-rows-3 phone:gap-0.5 phone:[zoom:0.66]" aria-label={`${s.chalk} chalk`}>
+          <div className={`flex flex-wrap gap-2 phone:grid phone:grid-flow-col phone:gap-0.5 ${pips > 6 ? 'phone:grid-rows-4 phone:[zoom:0.5]' : 'phone:grid-rows-3 phone:[zoom:0.66]'}`} aria-label={`${s.chalk} chalk`}>
             {Array.from({ length: pips }, (_, i) => (
               <ChalkCube key={i} full={i < s.chalk} />
             ))}
@@ -154,7 +155,7 @@ export function HandDock() {
             const active = s.targeting?.uid === c.uid;
             const usable = aiming && !locked && !s.targeting;
             const open = usable && picked === c.uid;
-            const blank = open && playsBlank(c.cardId, s.runBalls, s.tableIds);
+            const blank = open && playsBlank(c.cardId, s, s.tableIds);
             const held = s.heldSince?.some((h) => h.uid === c.uid);
             const mid = (s.hand.length - 1) / 2;
             return (
@@ -189,7 +190,7 @@ export function HandDock() {
                 </button>
                 {open && (
                   <div className="absolute bottom-full left-16 flex -translate-x-1/2 gap-1 pb-1.5 phone:bottom-auto phone:left-auto phone:right-full phone:top-1/2 phone:-translate-y-1/2 phone:translate-x-0 phone:flex-col phone:pb-0 phone:pr-1.5">
-                    <button className="stub stub-play" disabled={!affordable} title={blank ? 'No ball left for it to change. A finish on it still counts' : undefined} onClick={() => play(c.uid)}>
+                    <button className="stub stub-play" disabled={!affordable} title={blank ? `${s.played.some((p) => p.cardId === c.cardId) && CARD_BY_ID[c.cardId].archetype !== 'transform' ? 'One is on this shot already, a second adds nothing' : 'No ball left for it to change'}. A finish on it still counts` : undefined} onClick={() => play(c.uid)}>
                       {!affordable ? 'No chalk' : blank ? 'Play blank' : 'Play'}
                     </button>
                     <button

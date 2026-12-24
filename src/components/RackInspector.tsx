@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { CARD_BY_ID, MODIFIER_BY_ID, RELIC_BY_ID } from '../game/content';
 import { identLabel, isMutated } from '../game/transforms';
@@ -43,6 +44,7 @@ export function RackInspector() {
   const { open, toggle, balls, tableIds, phase, deck, hand, discard, played, relics, finishes, slots, sellable } = useGameStore(
     useShallow((s) => ({ open: s.inspectorOpen, toggle: s.toggleInspector, balls: s.runBalls, tableIds: s.tableIds, phase: s.phase, deck: mine(s).deck, hand: mine(s).hand, discard: mine(s).discard, played: mine(s).played, relics: mine(s).relics, finishes: mine(s).relicFinishes, slots: relicSlots(mine(s)), sellable: canSellRelic(s) })),
   );
+  const dialog = useRef<HTMLDialogElement>(null);
   if (!open) return null;
   const counts = { solid: 0, stripe: 0, eight: 0 };
   balls.forEach((b) => counts[b.suit]++);
@@ -55,8 +57,17 @@ export function RackInspector() {
   });
   const cards = [...stacks].sort(([a], [b]) => a.localeCompare(b));
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => toggle(false)}>
-      <div className="cabinet rise-in max-h-[94%] w-[800px] max-w-[94%] overflow-auto px-6 pb-6 pt-5" onClick={(e) => e.stopPropagation()}>
+    <dialog
+      ref={(d) => {
+        dialog.current = d;
+        if (d && !d.open) d.showModal();
+      }}
+      onClose={() => toggle(false)}
+      onClick={(e) => e.target === e.currentTarget && dialog.current!.close()}
+      aria-label="Rack inspector"
+      className="cabinet m-auto max-h-[calc(var(--app-h)*0.94)] w-[800px] max-w-[calc(var(--app-w)*0.94)] overflow-auto text-fg backdrop:bg-black/60"
+    >
+      <div className="px-6 pb-6 pt-5">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <h2 className="brass-plate">Rack inspector</h2>
@@ -64,7 +75,7 @@ export function RackInspector() {
               {counts.solid} solids, {counts.stripe} stripes, {counts.eight} eight-ball{counts.eight === 1 ? '' : 's'}. {mutated} changed
             </p>
           </div>
-          <button onClick={() => toggle(false)} className="plaque">
+          <button onClick={() => dialog.current!.close()} className="plaque">
             Close
           </button>
         </div>
@@ -104,6 +115,6 @@ export function RackInspector() {
           ))}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

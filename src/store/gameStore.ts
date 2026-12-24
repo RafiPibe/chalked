@@ -1,11 +1,12 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   BASE_CHALK,
   devilAt,
   DUEL_CHIPS,
   DUEL_SHOTS,
   HAND_SIZE,
+  LATE_RACK,
   LOAN_START,
   MAX_RELICS,
   PRICES,
@@ -99,10 +100,14 @@ export function canTarget(cardId: string, ball: RunBall | undefined, picks: numb
   return def.targeting.eligible ? def.targeting.eligible(ball) : true;
 }
 
-/** Too few balls on the table that this card can change. It may still be played, for its finish. */
-export function playsBlank(cardId: string, runBalls: RunBall[], tableIds: number[]): boolean {
-  const t = CARD_BY_ID[cardId]?.targeting;
-  return t?.kind === 'balls' && runBalls.filter((b) => canTarget(cardId, b, [], tableIds)).length < t.min;
+/** The balls as they look right now, Table Wash included. A card played over a wash works on what you see. */
+export const washed = (balls: RunBall[], temp: TempOverrides): RunBall[] => balls.map((b) => ({ ...b, ...temp[b.id] }));
+
+/** The card would do nothing: too few balls it can change, or a copy is on this shot already. It may still be played, for its finish. */
+export function playsBlank(cardId: string, s: Pick<TurnSlice, 'runBalls' | 'tempOverrides' | 'played'>, tableIds: number[]): boolean {
+  const { archetype, targeting: t } = CARD_BY_ID[cardId];
+  if (archetype !== 'transform' && cardId !== 'chalk_reserve' && s.played.some((p) => p.cardId === cardId)) return true;
+  return t?.kind === 'balls' && washed(s.runBalls, s.tempOverrides).filter((b) => canTarget(cardId, b, [], tableIds)).length < t.min;
 }
 
 /** Apply one card play to a turn slice. Returns null if the play is not legal. */
@@ -117,11 +122,20 @@ export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): Tur
     played: [...s.played, { ...play, finish: inHand.finish }],
     chalk: s.chalk - cardCost(inHand),
   };
-  if (def.archetype === 'transform' && ctx.relics.includes('chameleon_chalk')) next.chips += 2;
+  if (play.tipped || (def.archetype === 'transform' && ctx.relics.includes('chameleon_chalk'))) {
+    next.chips += 2;
+    next.played = next.played.map((p) => (p.uid === play.uid ? { ...p, tipped: true } : p));
+  }
 
-  if (!play.targets?.length && playsBlank(play.cardId, s.runBalls, ctx.tableIds)) return next;
+  if (!play.targets?.length && playsBlank(play.cardId, s, ctx.tableIds)) return next;
 
-  const byId = (id: number) => next.runBalls.find((b) => b.id === id);
+  const seen = washed(next.runBalls, next.tempOverrides);
+  const byId = (id: number) => seen.find((b) => b.id === id);
+  const change = (to: RunBall) => {
+    next.runBalls = next.runBalls.map((b) => (b.id === to.id ? to : b));
+    const { [to.id]: _washedOff, ...rest } = next.tempOverrides;
+    next.tempOverrides = rest;
+  };
   switch (play.cardId) {
     case 'chalk_reserve': {
       next.chalk += 1;
@@ -136,16 +150,14 @@ export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): Tur
     case 'dial_in': {
       const targets = play.targets ?? [];
       if (targets.length === 0) return null;
-      let balls = next.runBalls;
       for (const id of targets) {
-        const ball = balls.find((b) => b.id === id);
+        const ball = byId(id);
         if (!ball || !ctx.tableIds.includes(id)) return null;
         const r = applyBallTransform(play.cardId, ball, ctx.streak);
         if (!r) return null;
-        balls = balls.map((b) => (b.id === id ? r.next : b));
+        change(r.next);
         next.chips += r.chips;
       }
-      next.runBalls = balls;
       break;
     }
     case 'mirror_ball': {
@@ -153,17 +165,18 @@ export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): Tur
       const target = byId(t);
       const source = byId(src);
       if (!target || !source || t === src) return null;
-      next.runBalls = next.runBalls.map((b) => (b.id === t ? mirrorBall(target, source) : b));
+      change(mirrorBall(target, source));
       break;
     }
     case 'table_wash': {
       if (!play.choice) return null;
-      const onTable = next.runBalls.filter((b) => ctx.tableIds.includes(b.id)).map((b) => ({ id: b.id, number: b.number, suit: b.suit }));
+      const onTable = seen.filter((b) => ctx.tableIds.includes(b.id));
       next.tempOverrides = { ...next.tempOverrides, ...tableWash(onTable, play.choice) };
       break;
     }
   }
-  return next;
+  const changed = washed(next.runBalls, next.tempOverrides).filter((b, i) => !sameIdent(b, seen[i])).map((b) => b.id);
+  return { ...next, played: next.played.map((p) => (p.uid === play.uid ? { ...p, changed } : p)) };
 }
 
 const toCard = ({ uid, cardId, finish }: PlayedCard): CardInstance => ({ uid, cardId, finish });
@@ -184,7 +197,7 @@ export function deriveShotMods(played: string[], relics: string[], boss: string 
     m.firstHitBoost = 1.25;
   }
   if (played.includes('magnetic_pocket')) m.magneticPocketId = magneticPocket;
-  if (relics.includes('heavy_felt')) m.feltFrictionMultiplier *= 1.2;
+  if (relics.includes('heavy_felt')) m.feltFrictionMultiplier *= 1.1;
   if (boss === 'slick_slate') m.feltFrictionMultiplier *= 0.65;
   return m;
 }
@@ -197,7 +210,7 @@ function rollFinish(cost = 1): Finish | undefined {
   const hit = FINISHES.find((f) => (roll -= f.chance) < 0)?.id;
   return hit === 'shadow' && cost === 0 ? undefined : hit;
 }
-type Owned = Pick<Data, 'relics' | 'relicFinishes' | 'deck' | 'hand' | 'discard'>;
+type Owned = Pick<Data, 'relics' | 'relicFinishes' | 'deck' | 'hand' | 'discard' | 'venueIndex' | 'rackIndex'>;
 const ownsShiny = (s: Owned) => [...Object.values(s.relicFinishes), ...[...s.deck, ...s.hand, ...s.discard].map((c) => c.finish)].includes('shiny');
 const finishPrice = (f?: Finish) => (f ? FINISH_BY_ID[f].price : 0);
 
@@ -218,7 +231,10 @@ function makeShop(s: Owned): ShopState {
       const price = Math.min(PRICES.cardMax, randInt(PRICES.cardMin, PRICES.cardMax) + (c.archetype === 'transform' ? 1 : 0));
       return { cardId: c.id, finish, price: price + finishPrice(finish), sold: false };
     });
-  const relics = shuffle(RELICS.filter((r) => !s.relics.includes(r.id) && (!r.rare || Math.random() < 0.25)))
+  const unowned = RELICS.filter((r) => !s.relics.includes(r.id));
+  // by now the slots are full of ordinary relics, so one of the two on the shelf is always a late one
+  const late = globalRack(s) >= LATE_RACK ? shuffle(unowned.filter((r) => r.late)).slice(0, 1) : [];
+  const relics = [...late, ...shuffle(unowned.filter((r) => !r.late && (!r.rare || Math.random() < 0.25)))]
     .slice(0, 2)
     .map((r) => {
       const finish = roll();
@@ -249,6 +265,7 @@ export interface ShotResolution {
   shatterIds: number[];
   ballInHand: boolean;
   phantomSwap: boolean;
+  luck: number;
 }
 
 export interface EndScoringOutcome {
@@ -272,6 +289,8 @@ interface Data {
   deal: string | null; // on offer, in the DEAL phase
   curse: string | null; // the deal you took, for this rack
   rules: Rules; // Devil's Dealing only
+  /** The shot on its way, to play it again if the page is reloaded before the balls stop. */
+  shot: { dx: number; dy: number; power: number; spin: Spin; mods: ShotMods; luck: number } | null;
   classic: { group: Group | null; call: string; again?: boolean }; // your group (the bot has the other), what the referee last said, and whether the last shot earned another
   phase: Phase;
   venueIndex: number;
@@ -317,6 +336,8 @@ interface Data {
   soundVolume: number; // 0..1
   musicVolume: number; // 0..1
   screenShake: boolean;
+  /** The first-game hint that is up: 0 shooting, 1 scoring, 2 cards, 3 none left. */
+  hint: number;
   spin: Spin;
   uid: number;
   hasRun: boolean;
@@ -350,7 +371,7 @@ interface Actions {
   chooseWash(suit: 'solid' | 'stripe'): boolean;
   choosePocket(pocketId: number | null): boolean;
   cancelTargeting(): void;
-  fireShot(aimedPocket: number): ShotMods;
+  fireShot(aimedPocket: number, shot?: Omit<NonNullable<Data['shot']>, 'mods' | 'luck'>): ShotMods;
   resolveShot(t: ShotTelemetry, tableIds: number[]): ShotResolution;
   endScoring(tableIds: number[]): EndScoringOutcome;
   resolveClassic(t: ShotTelemetry, tableIds: number[]): Ruling;
@@ -375,7 +396,7 @@ interface Actions {
   setFlashRelic(i: number | null): void;
   setCoinInAir(v: boolean): void;
   toggleMute(): void;
-  setSettings(patch: Partial<Pick<Data, 'muted' | 'soundVolume' | 'musicVolume' | 'screenShake'>>): void;
+  setSettings(patch: Partial<Pick<Data, 'muted' | 'soundVolume' | 'musicVolume' | 'screenShake' | 'hint'>>): void;
   toggleInspector(v?: boolean): void;
 }
 
@@ -389,6 +410,7 @@ const initialData = (): Data => ({
   bench: null,
   deal: null,
   curse: null,
+  shot: null,
   classic: { group: null, call: '' },
   phase: 'MENU',
   venueIndex: 0,
@@ -433,6 +455,7 @@ const initialData = (): Data => ({
   soundVolume: 1,
   musicVolume: 0.5,
   screenShake: true,
+  hint: 0,
   spin: { x: 0, y: 0 },
   uid: 0,
   hasRun: false,
@@ -448,25 +471,61 @@ const initialData = (): Data => ({
   lastClearBonus: 0,
 });
 
-const memory: Record<string, string> = {};
-const safeStorage: StateStorage = {
-  getItem: (k) => (typeof localStorage !== 'undefined' ? localStorage.getItem(k) : (memory[k] ?? null)),
-  setItem: (k, v) => {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(k, v);
-    else memory[k] = v;
+const memory: Record<string, string> = {}; // what could not be written
+/** Storage can be missing, blocked or full, and even looking at it may throw. The game then plays on, until the page is closed. */
+export const safeStorage = {
+  getItem(k: string): string | null {
+    try {
+      return memory[k] ?? localStorage.getItem(k);
+    } catch {
+      return null;
+    }
   },
-  removeItem: (k) => {
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(k);
-    else delete memory[k];
+  setItem(k: string, v: string) {
+    try {
+      localStorage.setItem(k, v);
+      delete memory[k];
+    } catch {
+      memory[k] = v;
+    }
+  },
+  removeItem(k: string) {
+    delete memory[k];
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      /* nothing was stored */
+    }
   },
 };
+export const SAVE_KEY = 'chalked.v1';
+let adopting = false;
+
+/** Another tab wrote the save. With no game going in this one take it over, or the next thing changed here would put the old one back. */
+export function adoptSave() {
+  const json = safeStorage.getItem(SAVE_KEY);
+  if (!json) return;
+  const here = useGameStore.getState();
+  const { phase, hasRun, saved } = JSON.parse(json).state as Data;
+  if (here.phase !== 'MENU' && (here.hasRun || !hasRun)) return; // an end screen only gives way to a run
+  if (hasRun && phase === 'MENU' && !saved) return; // halfway through something, another write follows
+  adopting = true;
+  void useGameStore.persist.rehydrate(); // done at once: the storage is not async
+  adopting = false;
+}
 
 /** Relics sell back for half their shop price, between shots or in the shop. */
 export const relicSellPrice = (id: string, finish?: Finish) => Math.floor(((RELIC_BY_ID[id]?.price ?? 0) + finishPrice(finish)) / 2);
-/** Every Shadow relic brings its own slot. */
-export const relicSlots = (s: Pick<Data, 'relics' | 'relicFinishes'>) => MAX_RELICS + s.relics.filter((id) => s.relicFinishes[id] === 'shadow').length;
-export const hasRelicRoom = (s: Pick<Data, 'relics' | 'relicFinishes'>, finish?: Finish) => finish === 'shadow' || s.relics.length < relicSlots(s);
+/** Every Shadow relic brings its own slot, a Trophy Shelf brings one more than that. */
+export const relicSlots = (s: Pick<Data, 'relics' | 'relicFinishes'>) => MAX_RELICS + s.relics.filter((id) => s.relicFinishes[id] === 'shadow').length + (s.relics.includes('trophy_shelf') ? 2 : 0);
+export const hasRelicRoom = (s: Pick<Data, 'relics' | 'relicFinishes'>, finish?: Finish, id?: string) => finish === 'shadow' || id === 'trophy_shelf' || s.relics.length < relicSlots(s);
 export const canSellRelic = (s: Pick<Data, 'phase' | 'turn'>) => s.phase === 'SHOP' || (s.phase === 'AIMING' && s.turn === 'you');
+/** A Trophy Shelf cannot go while other relics stand on it. */
+export const shelfInUse = (s: Pick<Data, 'relics' | 'relicFinishes'>, slot: number) => s.relics.length - 1 > relicSlots({ ...s, relics: s.relics.filter((_, i) => i !== slot) });
+
+/** Why this relic cannot be sold now, or null. */
+export const sellBlock = (s: Pick<Data, 'relics' | 'relicFinishes' | 'phase'>, slot: number) =>
+  shelfInUse(s, slot) ? 'In use, sell another first' : s.relics[slot] === 'encore' && s.phase !== 'SHOP' ? 'Sells in the shop' : null; // its shot is already in this rack
 
 /** The state with your own hand, score and relics in it, whoever's turn it is. */
 export const mine = <T extends Data>(s: T): T => (s.turn === 'bot' && s.bench ? { ...s, ...s.bench } : s);
@@ -484,12 +543,12 @@ export const ranOut = (s: Pick<Data, 'classic' | 'runBalls' | 'tableIds'>, side:
 /** Balls rolling, or their points being counted. */
 export const inShot = (phase: Phase) => phase === 'SIMULATING' || phase === 'SCORING';
 const bestOf = (s: Data) => (s.mode === 'chalked' ? Math.max(s.bestRunScore, s.runScore) : s.bestRunScore);
-const spareRelics = (s: Pick<Data, 'relics'>) => RELICS.filter((r) => !r.rare && !s.relics.includes(r.id));
+const spareRelics = (s: Pick<Data, 'relics'>) => RELICS.filter((r) => !r.rare && !r.late && !s.relics.includes(r.id));
 /** Points the Devil starts with when you owe him for a relic. */
 export const loanStart = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => Math.round((targetFor(s.venueIndex, s.rackIndex) * LOAN_START) / 10) * 10;
 /** A deal you could take right now. */
 const rollDeal = (s: Data) =>
-  shuffle(DEALS.filter((d) => (d.id === 'loan' ? hasRelicRoom(s) && spareRelics(s).length > 0 : d.id === 'gold_teeth' ? s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue).length > 2 : true)))[0].id;
+  shuffle(DEALS.filter((d) => (d.id === 'loan' ? hasRelicRoom(s) && spareRelics(s).length > 0 : d.id === 'gold_teeth' ? s.deck.length > 3 && s.runBalls.filter((b) => !b.modifier && !b.shatteredInVenue).length > 2 : true)))[0].id;
 
 export const globalRack = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => s.venueIndex * RACKS_PER_VENUE + s.rackIndex + 1;
 /** The rack after this one: what the player is shopping for. */
@@ -526,6 +585,9 @@ export const useGameStore = create<GameStore>()(
         const s = get();
         const cursed = (id: string) => s.turn === 'you' && s.curse === id;
         const drawn = drawCards(s, Math.max(0, (cursed('gold_teeth') ? 3 : HAND_SIZE) - s.hand.length));
+        // Chalk Reserve can be taken back, so what it would draw is settled now: no shuffling the discards for a better card
+        const reserves = [...drawn.deck, ...drawn.hand, ...drawn.discard].filter((c) => c.cardId === 'chalk_reserve').length;
+        if (drawn.deck.length < reserves) Object.assign(drawn, { deck: [...drawn.deck, ...shuffle(drawn.discard)], discard: [] });
         let locked: string | null = null;
         if (s.pendingLock && s.activeBoss === 'tax_collector' && drawn.hand.length) locked = drawn.hand[randInt(0, drawn.hand.length - 1)].uid;
         const chalk = BASE_CHALK + s.bonusChalkNext + (s.relics.includes('high_roller') && s.chips >= 15 ? 1 : 0) - (cursed('marked_card') ? 1 : 0);
@@ -553,6 +615,7 @@ export const useGameStore = create<GameStore>()(
         // one pocket as the first boss, one more for every boss before him, up to 4; one corner always stays open, or the rack is near unwinnable
         const corners = shuffle([0, 2, 3, 5]).slice(1);
         const sealedPockets = activeBoss === 'bouncer' ? shuffle([1, 4, ...corners]).slice(0, Math.min(4, venueIndex + 1)) : [];
+        const encore = s.relics.includes('encore') ? 1 : 0;
         const allCards = shuffle([...s.deck, ...s.hand, ...s.discard, ...s.played.map(toCard)]);
         set({
           venueIndex,
@@ -562,7 +625,7 @@ export const useGameStore = create<GameStore>()(
           sealedPockets,
           targetScore: targetFor(venueIndex, rackIndex),
           currentScore: 0,
-          shotsLeft: SHOTS_PER_RACK,
+          shotsLeft: SHOTS_PER_RACK + encore,
           isBreak: true,
           rackRunStreak: EMPTY_STREAK,
           pottedNumbers: [],
@@ -588,7 +651,7 @@ export const useGameStore = create<GameStore>()(
           const hell = devilDeck(venueIndex).map((cardId, i) => ({ uid: `d${i}`, cardId }));
           const { currentScore, rackRunStreak, pottedNumbers, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock } = get();
           set({
-            shotsLeft: DUEL_SHOTS,
+            shotsLeft: DUEL_SHOTS + encore,
             bench: {
               currentScore, rackRunStreak, pottedNumbers, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock,
               deck: s.level === 0 ? [] : shuffle(hell), hand: [], discard: [], played: [], chalk: BASE_CHALK, chips: 0, relics: [], relicFinishes: {}, shotsLeft: DUEL_SHOTS, bonusChalkNext: 0, lockedCardUid: null,
@@ -644,7 +707,7 @@ export const useGameStore = create<GameStore>()(
         const s = get();
         const next = applyPlay(slice(s), play, ctxOf(s));
         if (!next) return false;
-        set({ ...next, targeting: null });
+        set({ ...next, targeting: null, hint: s.hint === 2 && s.turn === 'you' ? 3 : s.hint });
         return true;
       };
 
@@ -662,6 +725,7 @@ export const useGameStore = create<GameStore>()(
             soundVolume: prev.soundVolume,
             musicVolume: prev.musicVolume,
             screenShake: prev.screenShake,
+            hint: prev.hint,
             tableNonce: prev.tableNonce,
             uid,
             deck,
@@ -715,7 +779,9 @@ export const useGameStore = create<GameStore>()(
 
         resumeRun() {
           const { saved } = get();
-          if (saved) set({ phase: saved, saved: null });
+          if (!saved) return;
+          set({ phase: saved, saved: null });
+          get().recoverAfterReload(); // taken over from another tab, it can be in the middle of a shot
         },
 
         recoverAfterReload() {
@@ -724,13 +790,13 @@ export const useGameStore = create<GameStore>()(
             if (s.phase !== 'MENU' && s.phase !== 'GAME_OVER' && s.phase !== 'VICTORY') set({ phase: 'MENU' });
             return;
           }
-          set({ targeting: null, hover: null, breakdown: null, previewCardId: null, inspectorOpen: false });
-          if (s.phase === 'SIMULATING' || s.phase === 'SCORING') {
-            // a shot was interrupted by the reload: settle the turn without its result
-            set({ discard: [...s.discard, ...s.played.map(toCard)], played: [], tempOverrides: {} });
-            if (s.mode === 'devil') passTable();
-            else if (s.mode === 'chalked' && s.shotsLeft <= 0) finishRun('GAME_OVER');
-            else set(startTurn());
+          set({ targeting: null, hover: null, previewCardId: null, inspectorOpen: false });
+          // the points were banked when the balls stopped, only the count was cut off. Balls still rolling are the engine's to replay
+          if (s.phase === 'SCORING') get().endScoring(s.tableIds);
+          else if (s.phase === 'SIMULATING' && !s.shot) {
+            // saved mid-shot before shots were kept: the balls are back where they were, so the shot is too
+            set({ discard: [...s.discard, ...s.played.map(toCard)], played: [], tempOverrides: {}, shotsLeft: s.shotsLeft + (s.isBreak ? 0 : 1) });
+            set(startTurn());
           }
         },
 
@@ -741,7 +807,7 @@ export const useGameStore = create<GameStore>()(
           if (!card || uid === s.lockedCardUid) return false;
           const def = CARD_BY_ID[card.cardId];
           if (s.chalk < cardCost(card)) return false;
-          if (def.targeting && !playsBlank(def.id, s.runBalls, s.tableIds)) {
+          if (def.targeting && !playsBlank(def.id, s, s.tableIds)) {
             set({ targeting: { uid, cardId: def.id, kind: def.targeting.kind, picks: [], min: def.targeting.min, max: def.targeting.max } });
             return true;
           }
@@ -776,7 +842,7 @@ export const useGameStore = create<GameStore>()(
           const s = get();
           const t = s.targeting;
           if (!t || t.kind !== 'balls') return false;
-          const ball = s.runBalls.find((b) => b.id === ballId);
+          const ball = washed(s.runBalls, s.tempOverrides).find((b) => b.id === ballId);
           // Mirror Ball: the source may be any other ball on the table
           const ok = t.cardId === 'mirror_ball' ? !!ball && s.tableIds.includes(ballId) && !t.picks.includes(ballId) : canTarget(t.cardId, ball, t.picks, s.tableIds);
           if (!ok) return false;
@@ -809,7 +875,7 @@ export const useGameStore = create<GameStore>()(
           set({ targeting: null });
         },
 
-        fireShot(aimedPocket) {
+        fireShot(aimedPocket, shot) {
           const s = get();
           const mp = s.played.find((p) => p.cardId === 'magnetic_pocket');
           const pocket = mp ? (mp.pocketId ?? aimedPocket) : null;
@@ -819,25 +885,29 @@ export const useGameStore = create<GameStore>()(
             s.activeBoss,
             pocket,
           );
-          set({ phase: 'SIMULATING', classic: { ...s.classic, call: '', again: false }, shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
+          const cardChips = s.turnSnapshot ? s.chips - s.turnSnapshot.chips : 0; // from Drop & Cash and Chameleon Chalk
+          set({ phase: 'SIMULATING', shot: shot ? { ...shot, mods: { ...mods }, luck: Math.random() } : null, rackChipsEarned: s.rackChipsEarned + cardChips, hint: s.turn === 'you' && s.hint < (s.mode === 'classic' ? 1 : 2) ? s.hint + 1 : s.hint, classic: { ...s.classic, call: '', again: false }, shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
           return mods;
         },
 
         resolveShot(t, tableIds) {
           const s = get();
+          const luck = s.shot?.luck ?? Math.random(); // kept with the shot, so a reload cannot toss the coin again
           const ruled = groupDuel(s);
           const group = groupOf(s, s.turn);
           const gone = ranOut(s, s.turn);
           // by Classic rules the other side's balls are worth nothing, and the 8 is fair once your own are gone
-          const pots = ruled ? t.pots.filter((p) => pays(p.suit, group, gone)).map((p) => (gone ? { ...p, earlyEight: false } : p)) : t.pots;
-          const washIds = Object.keys(s.tempOverrides).map(Number);
-          const transformedIds = [...new Set([...s.played.filter((p) => CARD_BY_ID[p.cardId]?.archetype === 'transform').flatMap((p) => p.targets ?? []), ...washIds])];
+          const paid = ruled ? t.pots.filter((p) => pays(p.suit, group, gone)).map((p) => (gone ? { ...p, earlyEight: false } : p)) : t.pots;
+          // in a full rack every ball is knocked in by a row of others: that is the break, not a combination
+          const pots = s.isBreak ? paid.map((p) => ({ ...p, comboLinks: 0 })) : paid;
+          const early8 = t.earlyEightPotted && !(ruled && gone);
+          const ruling = ruled ? judgeDuel(s.isBreak, group, gone, t.pots.map((p) => p.suit), t.scratch || (early8 && !s.played.some((p) => p.cardId === 'early_eight'))) : null;
           const result = scoreShot({
             pots,
             totalCushionHits: t.totalCushionHits,
             totalCollisions: t.totalCollisions,
             scratch: t.scratch,
-            earlyEightPotted: t.earlyEightPotted && !(ruled && gone),
+            earlyEightPotted: early8,
             played: s.played.map((p) => p.cardId),
             relics: s.relics,
             finishes: [
@@ -847,9 +917,10 @@ export const useGameStore = create<GameStore>()(
             streak: s.rackRunStreak,
             pottedNumbers: s.pottedNumbers,
             glassPolishUsed: s.glassPolishUsed,
-            transformedIds,
-            lastShot: !s.isBreak && s.shotsLeft === 0,
-            coinHeads: Math.random() < 0.5,
+            transformedIds: s.played.flatMap((p) => p.changed ?? []),
+            chipsHeld: s.chips,
+            lastShot: !s.isBreak && s.shotsLeft === 0 && !ruling?.again && !(t.scratch && s.played.some((p) => p.cardId === 'mulligan_chalk')), // a shot that earns another was not the last
+            coinHeads: luck < 0.5,
             cut: s.mode === 'devil' && s.turn === 'bot' ? Math.round(devilAt(s.level, globalRack(s)).cut * (s.curse === 'greased_palm' ? 13 : 10)) / 10 : undefined,
           });
           const chips = Math.max(0, s.chips + result.chips); // Hold My Beer can only take what you have
@@ -879,9 +950,9 @@ export const useGameStore = create<GameStore>()(
           const nothing = t.pots.length === 0;
           const onTable = remaining.filter((id) => !shatterIds.includes(id));
           let classic = s.classic;
-          if (ruled) {
+          if (ruling) {
             const you = s.turn === 'you';
-            const r = judgeDuel(s.isBreak, group, gone, t.pots.map((p) => p.suit), !!result.busted || t.scratch);
+            const r = ruling;
             if (r.again && !s.isBreak) shotsLeft += 1;
             const yours = you ? r.group : otherGroup(r.group);
             const after = { classic: { ...s.classic, group: yours }, runBalls, tableIds: onTable };
@@ -890,6 +961,7 @@ export const useGameStore = create<GameStore>()(
           }
           set({
             phase: 'SCORING',
+            shot: null,
             breakdown: result,
             breakdownShown: 0,
             coinInAir: false,
@@ -902,7 +974,7 @@ export const useGameStore = create<GameStore>()(
             glassPolishUsed: result.glassPolishUsed,
             bonusChalkNext: s.bonusChalkNext + result.bonusChalkNext,
             pendingLock: s.activeBoss === 'tax_collector' && result.lockNextCard,
-            lastShotHadEight: pots.some((p) => p.suit === 'eight') && !result.early8Bust,
+            lastShotHadEight: pots.some((p) => p.suit === 'eight') && !result.busted,
             ballInHand: t.scratch,
             shotsLeft,
             runBalls,
@@ -915,6 +987,7 @@ export const useGameStore = create<GameStore>()(
             shatterIds,
             ballInHand: t.scratch,
             phantomSwap: s.activeBoss === 'phantom_8' && (t.scratch || nothing),
+            luck,
           };
         },
 
@@ -926,7 +999,7 @@ export const useGameStore = create<GameStore>()(
           let runScore = s.runScore;
           let clearBonus = 0;
           const tableEmpty = tableIds.length === 0;
-          if (tableEmpty && s.mode === 'chalked' && score < s.targetScore) {
+          if (tableEmpty && s.mode === 'chalked' && score < s.targetScore && !s.breakdown?.busted) {
             clearBonus = TABLE_CLEAR_BONUS * globalRack(s);
             score += clearBonus;
             runScore += clearBonus;
@@ -968,11 +1041,15 @@ export const useGameStore = create<GameStore>()(
               ? `${you ? 'You' : 'The bot'} sank the 8`
               : `${you ? 'You' : 'The bot'} sank the 8 ${why ? `but ${why}` : 'too early'}`
             : why
-              ? `${you ? 'You' : 'The bot'} ${why}`
+              ? `Foul, ${you ? 'you' : 'the bot'} ${why}`
               : group !== s.classic.group
                 ? `You have ${group}s`
-                : '';
-          set({ classic: { group, call, again: r.again && !r.over }, tableIds: ids, isBreak: false, ballInHand: !!r.foul && !r.over });
+                : r.respotEight
+                  ? 'The 8 goes back on the table'
+                  : !r.again && t.pots.length
+                    ? `${you ? 'You' : 'The bot'} potted the wrong suit`
+                    : '';
+          set({ shot: null, classic: { group, call, again: r.again && !r.over }, tableIds: ids, isBreak: false, ballInHand: !!r.foul && !r.over });
           if (r.over) finishRun((r.over === 'win') === you ? 'VICTORY' : 'GAME_OVER');
           else set({ turn: r.again === you ? 'you' : 'bot', phase: 'AIMING' });
           return r;
@@ -1009,7 +1086,7 @@ export const useGameStore = create<GameStore>()(
         buyRelic(i) {
           const s = get();
           const offer = s.shop?.relics[i];
-          if (!s.shop || !offer || offer.sold || !hasRelicRoom(s, offer.finish)) return;
+          if (!s.shop || !offer || offer.sold || !hasRelicRoom(s, offer.finish, offer.relicId)) return;
           const price = shopPrice(offer.price, s.relics);
           if (s.chips < price) return;
           const relics = s.shop.relics.map((r, k) => (k === i ? { ...r, sold: true } : r));
@@ -1068,9 +1145,11 @@ export const useGameStore = create<GameStore>()(
           const s = get();
           if (!canSellRelic(s)) return;
           const id = s.relics[slot];
-          if (!id) return;
+          if (!id || sellBlock(s, slot)) return;
           const { [id]: finish, ...relicFinishes } = s.relicFinishes;
-          set({ chips: s.chips + relicSellPrice(id, finish), relicFinishes, relics: s.relics.filter((_, i) => i !== slot) });
+          const paid = relicSellPrice(id, finish);
+          // the sale stands when cards are taken back
+          set({ chips: s.chips + paid, turnSnapshot: s.turnSnapshot && { ...s.turnSnapshot, chips: s.turnSnapshot.chips + paid }, relicFinishes, relics: s.relics.filter((_, i) => i !== slot) });
         },
 
         setTableIds(ids) {
@@ -1121,12 +1200,16 @@ export const useGameStore = create<GameStore>()(
       };
     },
     {
-      name: 'chalked.v1',
+      name: SAVE_KEY,
       version: 2,
       migrate: (old) => laserCardToRelic(old as Data) as GameStore,
       storage: createJSONStorage(() => safeStorage),
+      merge: (old, current) => {
+        const s = { ...current, ...(old as Partial<GameStore>) };
+        return adopting ? { ...s, phase: 'MENU', saved: s.hasRun ? (s.saved ?? s.phase) : null } : s;
+      },
       partialize: (s) => {
-        const { targeting: _t, hover: _h, previewCardId: _p, breakdown: _b, breakdownShown: _bs, flashRelic: _f, coinInAir: _c, inspectorOpen: _i, intro: _in, ...rest } = s;
+        const { targeting: _t, hover: _h, previewCardId: _p, breakdownShown: _bs, flashRelic: _f, coinInAir: _c, inspectorOpen: _i, intro: _in, ...rest } = s;
         return Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v !== 'function')) as Partial<GameStore>;
       },
     },

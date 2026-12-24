@@ -1,4 +1,4 @@
-import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack } from '../store/gameStore';
+import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack, safeStorage, washed } from '../store/gameStore';
 import { sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { createBot, type Plan, type Shot } from './bot';
@@ -67,7 +67,8 @@ const COIN = { air: 1.15, hop: 1.45, read: 2.05, gone: 2.3, r: 10 };
 const TABLE_KEY = 'chalked.table';
 const MAX_PULL = 42; // cm of drag for full power
 const DEADZONE = 0.05;
-const GAUGE_W = 68; // px down the left edge kept free for the power bar on touch screens
+const GAUGE_W = 76; // px down the left edge kept free for the power bar on touch screens
+const READ_MS = 300; // a finger held this long on a ball was reading it, not aiming
 // boss rack opening, in seconds
 const SLAM_AT = 0.95; // camera is on the pocket, bumper lands
 const ZOOM = 2.6;
@@ -118,13 +119,14 @@ export class GameEngine {
   private hitstop = 0;
   private aim = { dirX: 1, dirY: 0, dragging: false, pressX: 0, pressY: 0, baseAngle: Math.PI, power: 0 };
   /** A finger on the table: pulling the power bar, turning the aim, carrying the cue ball, or picking for a card. */
-  private finger: { does: 'pull' | 'turn' | 'place' | 'pick'; x: number; y: number; angle: number; moved: boolean } | null = null;
+  private finger: { id: number; at: number; does: 'pull' | 'turn' | 'place' | 'pick'; x: number; y: number; angle: number; moved: boolean } | null = null;
   private mouse: { x: number; y: number } | null = null; // on the canvas, in px
   private look = { uid: '', x: 0, y: 0 }; // how far a finger has dragged the close-up, in table units
   private pointer = { x: HEAD_SPOT.x, y: HEAD_SPOT.y, inside: false };
   private strike = 0; // cue-stick follow-through animation
   private strikeFrom = { x: 0, y: 0, dirX: 1, dirY: 0, follow: 0 }; // where the cue ball stood
   private seq: ScoringSeq | null = null;
+  private calm = 0; // presses before this moment (event time) only skip
   private coin: { t: number; x: number; y: number; heads: boolean } | null = null;
   private tidy: { t: number; moves: { ball: SimBall; x0: number; y0: number; x1: number; y1: number }[] } | null = null;
   private intro: { pockets: number[]; i: number; t: number } | null = null;
@@ -162,7 +164,7 @@ export class GameEngine {
 
     this.unsubs.push(
       useGameStore.subscribe((s, prev) => {
-        if (s.tableNonce !== prev.tableNonce) this.loadTable(s.tableLoadKind);
+        if (s.tableNonce !== prev.tableNonce && !s.saved) this.loadTable(s.tableLoadKind); // saved: another tab's rack
         else if (prev.saved && s.phase === prev.saved) this.reopenTable();
         if (s.phase !== prev.phase) this.onPhase(s.phase, prev.phase);
         if (s.runBalls !== prev.runBalls || s.tempOverrides !== prev.tempOverrides) this.diffAppearance();
@@ -205,6 +207,8 @@ export class GameEngine {
     const s = store();
     if (!this.restoreTable(s.tableNonce)) this.loadTable('rack');
     this.world.sealed = new Set(s.sealedPockets);
+    // left while the balls rolled: the same shot from the same table ends the same way
+    if (s.phase === 'SIMULATING' && s.shot) this.world.beginShot(s.shot.dx, s.shot.dy, s.shot.power, s.shot.spin, { ...s.shot.mods }, this.infoFor);
   }
 
   private resize() {
@@ -329,16 +333,12 @@ export class GameEngine {
   }
 
   private saveTable() {
-    try {
-      localStorage.setItem(TABLE_KEY, JSON.stringify({ nonce: store().tableNonce, balls: this.world.balls.filter((b) => b.onTable).map((b) => ({ id: b.id, x: b.x, y: b.y })) }));
-    } catch {
-      /* storage full or unavailable: table positions are a convenience only */
-    }
+    safeStorage.setItem(TABLE_KEY, JSON.stringify({ nonce: store().tableNonce, balls: this.world.balls.filter((b) => b.onTable).map((b) => ({ id: b.id, x: b.x, y: b.y })) }));
   }
 
   private restoreTable(nonce: number): boolean {
     try {
-      const raw = localStorage.getItem(TABLE_KEY);
+      const raw = safeStorage.getItem(TABLE_KEY);
       if (!raw) return false;
       const data = JSON.parse(raw) as { nonce: number; balls: { id: number; x: number; y: number }[] };
       if (data.nonce !== nonce || !Array.isArray(data.balls)) return false;
@@ -387,7 +387,13 @@ export class GameEngine {
   }
 
   private onPhase(phase: Phase, prev: Phase) {
-    if (phase === 'MENU') this.demoRack();
+    if (phase === 'MENU') {
+      if (store().saved === prev) this.saveTable(); // another tab may have written its own table over this one
+      this.demoRack();
+      // a run abandoned while its points were counted must not come back when the count ends
+      this.seq = null;
+      this.coin = null;
+    }
     if (prev === 'MENU' && phase === 'AIMING' && !store().hasRun) this.demoRack();
     this.finger = null;
     if (phase === 'AIMING') this.aim.dragging = false;
@@ -404,10 +410,25 @@ export class GameEngine {
     store().setIntro(null);
   }
 
-  /** Cuts the laugh short, but still lets the skull fly to its place. */
+  /** Straight to the end, but still lets the skull fly to its place. */
   skipIntro() {
-    if (this.intro && store().intro === 'laugh') this.intro.t = LAUGH_FOR;
-    else if (store().intro === 'block') this.endIntro();
+    if (!this.intro || store().intro === 'leave') return;
+    this.intro.i = this.intro.pockets.length;
+    this.intro.t = 0;
+    store().setIntro('leave');
+  }
+
+  /** Points being counted: the first press jumps to the total, the next one moves on. */
+  private skipCount() {
+    const q = this.seq;
+    if (!q) return;
+    if (q.done) q.hold = 0;
+    else {
+      q.i = q.items.length;
+      q.timer = 0;
+      this.coin = null;
+      store().setCoinInAir(false);
+    }
   }
 
   /** Zoom to each sealed pocket and slam its bumper in, pull back, hold while the skull laughs, then while it leaves. */
@@ -444,8 +465,9 @@ export class GameEngine {
 
   /** Balls this card could be used on, whatever has been picked already. */
   private pickable() {
-    const { targeting, runBalls, tableIds } = store();
-    return this.world.objectBalls().filter((b) => targeting!.cardId === 'mirror_ball' || canTarget(targeting!.cardId, runBalls.find((r) => r.id === b.id), [], tableIds));
+    const { targeting, runBalls, tempOverrides, tableIds } = store();
+    const seen = washed(runBalls, tempOverrides);
+    return this.world.objectBalls().filter((b) => targeting!.cardId === 'mirror_ball' || canTarget(targeting!.cardId, seen.find((r) => r.id === b.id), [], tableIds));
   }
 
   /** Close-up while a card waits for a ball or pocket: everything you can pick, in the middle and as big as fits. Balls too far apart for that run off the sides, and the mouse or a drag brings them in. */
@@ -692,7 +714,8 @@ export class GameEngine {
     const cue = this.world.cue();
     if (!cue || s.phase !== 'AIMING') return;
     const pred = this.prediction();
-    const mods = s.fireShot(aimedPocket(this.world, pred));
+    const { dirX: dx, dirY: dy } = this.aim;
+    const mods = s.fireShot(aimedPocket(this.world, pred), { dx, dy, power, spin });
     this.world.sealed = new Set(s.sealedPockets);
     this.world.beginShot(this.aim.dirX, this.aim.dirY, power, spin, mods, this.infoFor);
     this.snapshotAppearance();
@@ -716,7 +739,6 @@ export class GameEngine {
     this.saveTable();
     if (store().phase === 'VICTORY') sfx.win();
     else if (r.foul || r.over) sfx.bust();
-    if (r.foul && !r.over) this.popup(TABLE_W / 2, TABLE_H / 2, 'FOUL', '#ff6b57', 34);
   }
 
   private respotEight(id: number) {
@@ -747,13 +769,13 @@ export class GameEngine {
       }
       this.popup(b.x, b.y - 6, 'SHATTERED', '#bfe6ff', 18);
     }
-    if (res.phantomSwap) this.phantomSwap();
+    if (res.phantomSwap) this.phantomSwap(res.luck);
     store().setTableIds(this.world.objectBalls().map((b) => b.id));
     this.saveTable();
 
     const items = res.result.items;
     const scratched = store().turn === 'you' && res.result.busted === 'scratch'; // booms at the red 0 instead
-    const whiff = !scratched && !items.some((it) => it.source === 'ball') && !store().isBreak; // an empty break is normal, not a miss
+    const whiff = !scratched && !items.some((it) => it.source === 'ball') && !res.result.total && !store().isBreak; // an empty break is normal, not a miss, and Rail Tax pays without a pot
     const relief = store().turn === 'bot' && (whiff || !!res.result.busted);
     // a whiff holds a beat longer so the taunt can land
     this.seq = { items, i: 0, timer: whiff || relief ? 0.6 : 0.15, streakStep: 0, done: false, hold: 0 };
@@ -781,12 +803,12 @@ export class GameEngine {
     return best;
   }
 
-  private phantomSwap() {
+  private phantomSwap(luck: number) {
     const eights = this.world.objectBalls().filter((b) => this.infoFor(b.id).suit === 'eight');
     const others = this.world.objectBalls().filter((b) => this.infoFor(b.id).suit !== 'eight');
     if (!eights.length || !others.length) return;
-    const a = eights[Math.floor(Math.random() * eights.length)];
-    const b = others[Math.floor(Math.random() * others.length)];
+    const a = eights[Math.floor(luck * eights.length)];
+    const b = others[Math.floor(((luck * 97) % 1) * others.length)];
     [a.x, b.x] = [b.x, a.x];
     [a.y, b.y] = [b.y, a.y];
     for (const q of [a, b]) {
@@ -864,8 +886,7 @@ export class GameEngine {
       return;
     }
     if (it.kind === 'bust') {
-      this.popup(TABLE_W / 2, TABLE_H / 2, it.label.split(' — ')[0], '#ff6b57', 34);
-      shakeScreen(12);
+      shakeScreen(12); // ScoreToast has the words
       return;
     }
     sfx.tally(q.i);
@@ -934,7 +955,16 @@ export class GameEngine {
     unlockAudio();
     const s = store();
     const finger = e.pointerType === 'touch';
-    if (finger && !e.isPrimary) return;
+    if (finger && this.finger) {
+      // a thumb resting on the glass may not block the hand that plays: the bar and the table can take over from each other until there is some pull
+      const bar = pointIn(this.canvas, e).x < GAUGE_W;
+      const f = this.finger;
+      if (!(f.does === 'turn' ? bar : f.does === 'pull' && !bar && this.aim.power < DEADZONE)) return;
+    }
+    if (this.seq || e.timeStamp < this.calm) {
+      this.calm = e.timeStamp + 400; // pressing on quickly after a count must not shoot or place the cue ball
+      return this.skipCount();
+    }
     const p = this.toTable(e);
     if (finger) {
       (document.activeElement as HTMLElement | null)?.blur(); // puts away an open relic tag
@@ -946,7 +976,7 @@ export class GameEngine {
       if (finger) {
         // it counts when the finger lifts, so it can hold a ball to see the change, or drag the close-up
         const at = pointIn(this.canvas, e);
-        this.finger = { does: 'pick', x: at.x, y: at.y, angle: 0, moved: false };
+        this.finger = { id: e.pointerId, at: e.timeStamp, does: 'pick', x: at.x, y: at.y, angle: 0, moved: false };
         this.pointer = { x: p.x, y: p.y, inside: true };
         this.canvas.setPointerCapture?.(e.pointerId);
       } else this.pick(p);
@@ -955,7 +985,7 @@ export class GameEngine {
     if (s.ballInHand) {
       if (finger) {
         // it follows the finger and goes down where the finger lifts
-        this.finger = { does: 'place', x: 0, y: 0, angle: 0, moved: false };
+        this.finger = { id: e.pointerId, at: e.timeStamp, does: 'place', x: 0, y: 0, angle: 0, moved: false };
         this.pointer = { x: p.x, y: p.y, inside: true };
       } else this.placeCue(p);
       return;
@@ -964,7 +994,7 @@ export class GameEngine {
     if (finger) {
       const at = pointIn(this.canvas, e);
       const does = at.x < GAUGE_W ? 'pull' : 'turn';
-      this.finger = { does, x: at.x, y: at.y, angle: 0, moved: false };
+      this.finger = { id: e.pointerId, at: e.timeStamp, does, x: at.x, y: at.y, angle: 0, moved: false };
       this.aim.dragging = does === 'pull';
       this.aim.power = 0;
       this.canvas.setPointerCapture?.(e.pointerId);
@@ -1009,7 +1039,7 @@ export class GameEngine {
   /** A finger hides what it points at, so dragging turns the cue by half as much as the finger goes round the cue ball. */
   private onFinger(e: PointerEvent, p: { x: number; y: number }) {
     const f = this.finger;
-    if (!f || !e.isPrimary) return;
+    if (f?.id !== e.pointerId) return;
     if (f.does === 'place') {
       this.pointer = { x: p.x, y: p.y, inside: true };
       return;
@@ -1027,7 +1057,9 @@ export class GameEngine {
       return;
     }
     if (f.does === 'pull') {
-      this.aim.power = Math.max(0, Math.min(1, (at.y - f.y) / (this.gaugeHeight() * 0.8)));
+      // grabbed low, the way to full power is shorter
+      const way = Math.max(24, Math.min(this.gaugeHeight() * 0.8, this.view.h - f.y - 12));
+      this.aim.power = Math.max(0, Math.min(1, (at.y - f.y) / way));
       return;
     }
     const cue = this.world.cue();
@@ -1071,7 +1103,8 @@ export class GameEngine {
     store().setHover(null);
   };
 
-  private onLost = () => {
+  private onLost = (e: PointerEvent) => {
+    if (this.finger && this.finger.id !== e.pointerId) return;
     this.finger = null;
     if (this.rival) return;
     this.aim.dragging = false;
@@ -1080,7 +1113,8 @@ export class GameEngine {
 
   private onUp = (e: PointerEvent) => {
     const f = this.finger;
-    if (f && e.isPrimary) {
+    if (e.pointerType === 'touch' && f?.id !== e.pointerId) return;
+    if (f) {
       this.finger = null;
       const p = this.toTable(e);
       if (f.does === 'place') this.placeCue(p);
@@ -1089,7 +1123,8 @@ export class GameEngine {
         if (!f.moved) this.pick(p);
         return;
       }
-      if (f.does === 'turn' && !f.moved && this.canAim()) this.updateAimDir(p); // a tap points the cue there
+      const read = store().hover && e.timeStamp - f.at > READ_MS;
+      if (f.does === 'turn' && !f.moved && !read && this.canAim()) this.updateAimDir(p); // a tap points the cue there
     }
     if (!this.aim.dragging || this.rival || e.button === 2) return;
     this.aim.dragging = false;
@@ -1104,7 +1139,9 @@ export class GameEngine {
   };
 
   private onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') this.cancel();
+    if (e.key !== 'Escape' || document.querySelector('dialog[open], :popover-open')) return; // it closes that instead
+    if (this.seq) this.skipCount();
+    else this.cancel();
   };
 
   private cancel() {
@@ -1257,9 +1294,10 @@ export class GameEngine {
     const tg = s.targeting;
     if (aiming && tg?.kind === 'balls') {
       const px = 1 / this.cam.zoom; // one px on screen, however close the camera is
+      const seen = washed(s.runBalls, s.tempOverrides);
       const over = this.pointer.inside && !this.finger?.moved ? hitTestBall(this.pickable(), this.pointer.x, this.pointer.y, 2)?.id : null;
       for (const b of this.world.objectBalls()) {
-        const rb = s.runBalls.find((q) => q.id === b.id);
+        const rb = seen.find((q) => q.id === b.id);
         const picked = tg.picks.includes(b.id);
         const eligible = tg.cardId === 'mirror_ball' ? !picked : canTarget(tg.cardId, rb, tg.picks, s.tableIds);
         if (!eligible && !picked) continue;

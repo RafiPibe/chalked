@@ -3,10 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { unlockAudio } from './game/audio';
 import App from './App';
 import './index.css';
+import { adoptSave, SAVE_KEY } from './store/gameStore';
 import { fitViewport } from './viewport';
 
 fitViewport();
 window.addEventListener('resize', fitViewport);
+window.addEventListener('storage', (e) => e.key === SAVE_KEY && adoptSave());
 
 // Browsers usually require a gesture before audio can start; trying right away loads the samples and works where allowed.
 unlockAudio();

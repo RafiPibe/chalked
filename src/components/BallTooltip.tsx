@@ -4,7 +4,7 @@ import { SCORE } from '../game/config';
 import { MODIFIER_BY_ID } from '../game/content';
 import { flushBonus, flushWith, formatNumber, nextTargetNumbers, runStepBonus } from '../game/scoring';
 import { applyBallTransform, effectiveIdent, formatBeforeAfter, identLabel, isMutated, mirrorBall, previewLabel, scoredValue, suitName } from '../game/transforms';
-import { bridgeActive, useGameStore } from '../store/gameStore';
+import { bridgeActive, useGameStore, washed } from '../store/gameStore';
 import { touch } from '../viewport';
 import { BallSwatch } from './BallSwatch';
 
@@ -74,23 +74,25 @@ export function BallTooltip({ width, height }: { width: number; height: number }
     let preview: { text: string; warn?: string } | null = null;
     const tg = s.targeting;
     if (tg?.kind === 'balls') {
+      const seen = washed(s.runBalls, s.temp);
+      const now = seen.find((b) => b.id === ball.id)!;
       if (tg.cardId === 'mirror_ball') {
         if (tg.picks.length === 0) preview = { text: `Pick as TARGET: ${previewLabel(eff, ball.modifier)}` };
         else {
-          const target = s.runBalls.find((b) => b.id === tg.picks[0]);
+          const target = seen.find((b) => b.id === tg.picks[0]);
           if (target) {
             preview = {
-              text: `#${target.id} ${formatBeforeAfter(target, mirrorBall(target, ball), target.modifier, ball.modifier)}`,
-              warn: ball.suit === 'eight' ? 'Clones an 8-ball' : undefined,
+              text: `#${target.id} ${formatBeforeAfter(target, mirrorBall(target, now), target.modifier, ball.modifier)}`,
+              warn: now.suit === 'eight' ? 'Clones an 8-ball' : undefined,
             };
           }
         }
       } else {
-        const r = applyBallTransform(tg.cardId, ball, s.streak);
+        const r = applyBallTransform(tg.cardId, now, s.streak);
         if (!r) preview = { text: 'Not eligible' };
         else
           preview = {
-            text: formatBeforeAfter(ball, r.next, ball.modifier),
+            text: formatBeforeAfter(now, r.next, ball.modifier),
             warn: r.next.suit === 'eight' ? 'Becomes an 8-ball: Early-8 risk' : r.chips ? `+$${r.chips}` : undefined,
           };
       }

@@ -456,6 +456,14 @@ button:disabled {
   }
 }
 
+/* and one too short for the shop shrinks it, so the way out stays in view */
+@media (max-height: 759px) {
+  .shop-floor {
+    zoom: var(--fit-shop);
+    min-height: calc(100% - 34px / var(--fit-shop));
+  }
+}
+
 /* The stall: plank back wall lit from above, wooden shelves, paper price tags. */
 .stall {
   border-radius: 12px;
@@ -522,13 +530,13 @@ button:disabled {
 /* Too dear: the tag slips crooked on its string, and shakes its head when pointed at or tapped. */
 .tag-broke {
   background: #b9ae99;
-  color: #a8261f;
+  color: #7d1a15;
   cursor: not-allowed;
   rotate: 9deg;
   animation: tag-slip 700ms ease-out;
 }
 .tag-broke .tape-price {
-  color: #a8261f;
+  color: #7d1a15;
 }
 /* on the still wrapper, or the shaking tag would slip out from under the pointer */
 .tag-string:hover .tag-broke {
@@ -752,6 +760,10 @@ button:disabled {
     inset 0 2px 7px rgb(0 0 0 / 0.75),
     0 1px 0 rgb(255 220 170 / 0.2);
 }
+.next-slate {
+  height: auto;
+  min-height: 62px;
+}
 .beads {
   display: flex;
   height: 10px;
@@ -786,6 +798,12 @@ button:disabled {
     inset 0 0 0 1px rgb(110 74 30 / 0.35),
     0 3px 7px rgb(0 0 0 / 0.5);
 }
+.house-note-full {
+  width: max-content;
+  max-width: 320px;
+  margin: auto;
+  padding: 16px 20px 14px;
+}
 /* like the ball return on the table */
 .ball-trough {
   border: 2px solid #8d8a84;
@@ -794,6 +812,17 @@ button:disabled {
   box-shadow:
     inset 0 3px 6px rgb(0 0 0 / 0.8),
     0 1px 3px rgb(0 0 0 / 0.6);
+}
+/* a wide window has room beside the table, where the hint covers no pocket */
+@media (min-aspect-ratio: 3/2) {
+  html:not([data-phone]) .hint {
+    inset: 0 12px 0 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 200px;
+    height: fit-content;
+    margin: auto 0;
+  }
 }
 /* The ball cabinet on the wall: wood frame, felt back, balls on shelves. */
 .cabinet {
@@ -1873,6 +1902,15 @@ button:disabled {
 [data-phone] aside .relic-tag {
   --hole-x: 124px;
   --hole-y: 14px;
+}
+/* the ones at the ends would run under the bars beside the table */
+[data-phone] aside .group:first-child .relic-tag {
+  --hole-x: 94px;
+  translate: 30px;
+}
+[data-phone] aside .group:last-child .relic-tag {
+  --hole-x: 154px;
+  translate: -30px;
 }
 [data-phone] .relic-tag::after {
   display: none;

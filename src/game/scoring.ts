@@ -185,6 +185,8 @@ export function scoreShot(input: ScoringInput): ScoringResult {
   // 4. Relics, left to right
   let glassPolishUsed = input.glassPolishUsed;
   let bonusChalkNext = 0;
+  // Corner Lover takes the trick mult off side pots, and what other relics add on top of it
+  const trickless = (p: PottedBall) => relic('corner_lover') && p.pocketType !== 'corner';
   relics.forEach((rid, slot) => {
     const name = RELIC_BY_ID[rid]?.name ?? rid;
     const r = { source: 'relic' as const, relicSlot: slot };
@@ -239,7 +241,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         for (const p of pots) if (p.suit === 'solid') addBase({ label: name, value: scoredValue(suitFlip(p), p.modifier) - ballVals.get(p.id)!, ...r, ballId: p.id, x: p.x, y: p.y });
         break;
       case 'solid_ground':
-        for (const p of pots) if (p.suit === 'solid' && flushMult.has(p.id)) addMult({ label: `${name}: flush`, value: 2 * flushMult.get(p.id)!, ...r, ballId: p.id, x: p.x, y: p.y });
+        for (const p of pots) if (p.suit === 'solid' && flushMult.has(p.id) && !trickless(p)) addMult({ label: `${name}: flush`, value: 2 * flushMult.get(p.id)!, ...r, ballId: p.id, x: p.x, y: p.y });
         break;
       case 'house_painter': {
         const m = pots.filter((p) => p.isMutated).length;
@@ -254,10 +256,18 @@ export function scoreShot(input: ScoringInput): ScoringResult {
           if (!s.extended) continue;
           addChips({ label: `${name}: run ×${s.length}`, value: 2, ...r });
           const suit = seq[0].suit;
-          if (suit !== 'eight' && seq.every((q) => q.suit === suit)) {
+          if (suit !== 'eight' && seq.every((q) => q.suit === suit) && !trickless(p)) {
             addMult({ label: `${name}: same-suit run`, value: s.bonus, ...r, ballId: p.id, x: p.x, y: p.y });
           }
         }
+        break;
+      }
+      case 'full_house':
+        if (pots.length) addMult({ label: `${name} ×${relics.length}`, value: 0.3 * relics.length, ...r });
+        break;
+      case 'high_stakes': {
+        const v = Math.min(3, 0.1 * input.chipsHeld);
+        if (pots.length && v) addMult({ label: `${name}: $${input.chipsHeld} held`, value: v, ...r });
         break;
       }
     }
@@ -295,7 +305,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
 
   let nextStreak = advanced;
   if (busted) nextStreak = EMPTY_STREAK;
-  else if (pots.length === 0 && !bridge && !relic('scorekeepers_tab')) nextStreak = EMPTY_STREAK;
+  else if (pots.length === 0 && !mulliganed && !bridge && !relic('scorekeepers_tab')) nextStreak = EMPTY_STREAK;
 
   const lockNextCard = pots.length === 0; // only consumed when Tax Collector is the boss
 
@@ -304,8 +314,11 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     items.push({ label: busted === 'scratch' ? 'SCRATCH — shot voided' : 'EARLY 8 — shot voided, −1 shot', kind: 'bust', value: 0, source: 'rule' });
     total = 0;
   }
+  // a voided shot pays no chips either, but what a card costs still goes
+  const voided = (it: LineItem) => busted && it.kind === 'chips' && it.value > 0;
+  chips -= items.filter(voided).reduce((sum, it) => sum + it.value, 0);
 
-  return { total, base, mult, items, chips, nextStreak, steps, glassPolishUsed, busted, early8Bust, mulliganed, bonusChalkNext, lockNextCard };
+  return { total, base, mult, items: items.filter((it) => !voided(it)), chips, nextStreak, steps, glassPolishUsed: busted ? input.glassPolishUsed : glassPolishUsed, busted, early8Bust, mulliganed, bonusChalkNext, lockNextCard };
 }
 
 export const formatChips = (n: number) => (n < 0 ? `−$${-n}` : `+$${n}`);

@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/shallow';
 import { formatChips, formatNumber, scoreHeat } from '../game/scoring';
 import type { LineItem } from '../game/types';
 import { useGameStore } from '../store/gameStore';
-import { pageStep } from '../viewport';
+import { pageStep, TAP } from '../viewport';
 import { LaughingSkull } from './DoomIntro';
 import { Flames } from './Flames';
 import { SadSkull } from './Duel';
@@ -46,7 +46,7 @@ function flyToHud(el: HTMLDivElement | null) {
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
-  const { bot, breakdown, shown, coinInAir, phase, isBreak, score, target } = useGameStore(useShallow((s) => ({ bot: s.turn === 'bot', score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, coinInAir: s.coinInAir, phase: s.phase, isBreak: s.isBreak })));
+  const { bot, breakdown, shown, coinInAir, phase, isBreak, score, target, fresh } = useGameStore(useShallow((s) => ({ bot: s.turn === 'bot', score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, coinInAir: s.coinInAir, phase: s.phase, isBreak: s.isBreak, fresh: s.hint < 3 })));
   const luck = useMemo(Math.random, [breakdown]);
   if (phase !== 'SCORING' || !breakdown) return null;
   const items = breakdown.items.slice(0, shown);
@@ -60,7 +60,7 @@ export function ScoreToast() {
   const done = shown > breakdown.items.length;
   const empty = breakdown.items.length === 0;
   const scratched = !bot && breakdown.busted === 'scratch'; // gets the red 0 even if nothing else dropped
-  const whiff = !isBreak && !scratched && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted
+  const whiff = !isBreak && !scratched && !breakdown.total && !breakdown.items.some((it) => it.source === 'ball'); // nothing potted, nothing earned
   const relief = bot && (whiff || !!breakdown.busted);
   const gloat = bot && !relief && breakdown.total > 0;
   const lines = relief ? RELIEF : TAUNTS;
@@ -108,13 +108,14 @@ export function ScoreToast() {
         </div>
       </div>
     )}
+    {fresh && !done && !coinInAir && <p className="surface pointer-events-none absolute left-1/2 top-4 z-50 -translate-x-1/2 rounded-xl px-4 py-2 text-[13px] text-fg-2 phone:top-1 phone:py-1">{TAP} the table to skip the count</p>}
     <div className="surface pointer-events-none absolute right-4 top-4 z-20 w-56 rounded-xl p-4 shadow-[0_8px_24px_rgba(0,0,0,0.45)] phone:hidden">
       <div className="text-[13px] text-fg-2">{isBreak ? 'Break shot' : 'Shot breakdown'}</div>
       {empty && <div className="mt-1 text-[13px] text-fg-3">No pots, streak {breakdown.nextStreak.lastPottedNumber === null ? 'reset' : 'kept'}</div>}
       <ul className="mt-2 max-h-[calc(var(--app-h)*0.38)] space-y-1 overflow-hidden text-[13px] leading-5">
         {items.slice(-14).map((it, i) => (
           <li key={i} className={`rise-in flex justify-between gap-2 ${it.label.startsWith('RUN') ? 'text-amber' : KIND_COLOR[it.kind]}`}>
-            <span className="truncate">{it.label}</span>
+            <span className="min-w-0">{it.label}</span>
             <span className="shrink-0 tabular-nums">{step(it)}</span>
           </li>
         ))}
