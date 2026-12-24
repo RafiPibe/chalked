@@ -20,15 +20,16 @@ export interface Pocket {
 /**
  * Side pockets sit back in the rail behind a gap in the cushion, this far to each side of the middle.
  * A ball has to be sent in through the gap: one rolling along the rail goes past.
+ * `capture` has to reach the cushion ends to within a ball's radius, or a ball slips past the pocket and behind the rail.
  */
 export const SIDE_MOUTH = 8.2;
 
 export const POCKETS: Pocket[] = [
   { id: 0, x: 0, y: 0, type: 'corner', capture: 7.6 },
-  { id: 1, x: TABLE_W / 2, y: -3.6, type: 'side', capture: 5.6 },
+  { id: 1, x: TABLE_W / 2, y: -3.6, type: 'side', capture: 5.8 },
   { id: 2, x: TABLE_W, y: 0, type: 'corner', capture: 7.6 },
   { id: 3, x: 0, y: TABLE_H, type: 'corner', capture: 7.6 },
-  { id: 4, x: TABLE_W / 2, y: TABLE_H + 3.6, type: 'side', capture: 5.6 },
+  { id: 4, x: TABLE_W / 2, y: TABLE_H + 3.6, type: 'side', capture: 5.8 },
   { id: 5, x: TABLE_W, y: TABLE_H, type: 'corner', capture: 7.6 },
 ];
 
@@ -55,7 +56,7 @@ export const SPIN_SIDE = 0.38;
 // ── Run structure ───────────────────────────────────────────────────
 export const VENUES = ['Dive Bar', 'Neon Parlor', 'High-Roller Lounge', 'Grand Final'] as const;
 export const RACKS_PER_VENUE = 3;
-// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 95 / 90 / 87 / 84%, and wins about 1 run in 3.
+// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 95 / 89 / 81 / 74%, and wins about 1 run in 4.
 export const TARGET_SCORES: number[][] = [
   [300, 700, 1200],
   [1800, 2600, 3500],

@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BallReturn, traySlot } from '../src/game/ballReturn';
 import { judge, judgeDuel, legalBalls, pays } from '../src/game/classic';
 import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
-import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo } from '../src/game/physics';
+import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo, type Seg, type SimBall } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
 import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
-import type { PottedBall, RunStreakState, ScoringInput, Suit } from '../src/game/types';
+import type { PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
 import { devils, freshRunBalls, laserCardToRelic, mine, relicSlots, useGameStore } from '../src/store/gameStore';
 
 const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
@@ -369,6 +369,116 @@ describe('aim line', () => {
       for (let i = 0; i < 600 && ball.vx === 0; i++) w.step(1 / 600);
       expect(ball.vy / ball.vx).toBeCloseTo(targetDir!.y / targetDir!.x, 3);
     }
+  });
+
+  const plain = () => ({ number: 1, suit: 'solid' as const, modifier: null, isMutated: false });
+  const angle = (x: number, y: number) => Math.atan2(y, x);
+  const along = (s: Seg) => angle(s.x2 - s.x1, s.y2 - s.y1);
+  /** Shoot along (dx, dy) until `done`, and give back the ball it is about. */
+  const play = (w: PhysicsWorld, dx: number, dy: number, spin: Spin, mods: ShotMods, id: number, done: (b: SimBall) => boolean) => {
+    w.beginShot(dx, dy, 0.9, spin, mods, plain);
+    const ball = w.balls.find((b) => b.id === id)!;
+    for (let i = 0; i < 3000 && !done(ball); i++) w.step(1 / 600);
+    return ball;
+  };
+  const centre = { x: 0, y: 0 };
+  const laser = { bounces: 2, detailed: true, skipFirstBall: false };
+
+  it('a bank leaves the rail along the line, whatever the side spin', () => {
+    for (const x of [-1, -0.4, 0, 0.4, 1]) {
+      for (const [dx, dy] of [[1, -1], [-1, -1], [1, 3], [-3, 1], [0.05, 1]]) {
+        const w = new PhysicsWorld();
+        w.balls = [makeBall(0, 80, 60)];
+        const path = predictAim(w, dx, dy, { ...laser, spin: { x, y: 0 } }).cuePath;
+        const cue = play(w, dx, dy, { x, y: 0 }, defaultMods(), 0, (b) => b.cushions === 1);
+        expect(angle(cue.vx, cue.vy)).toBeCloseTo(along(path[1]), 6);
+        // on the line, not only parallel to it
+        const a = along(path[1]);
+        expect((cue.x - path[1].x1) * Math.sin(a) - (cue.y - path[1].y1) * Math.cos(a)).toBeCloseTo(0, 2);
+      }
+    }
+  });
+
+  it('side spin throws the ball along the rail, to the side it was struck on', () => {
+    for (const x of [-1, 1]) {
+      const w = new PhysicsWorld();
+      w.balls = [makeBall(0, 80, 60)];
+      const cue = play(w, 0, -1, { x, y: 0 }, defaultMods(), 0, (b) => b.cushions === 1);
+      expect(Math.sign(cue.vx)).toBe(x); // going up the screen, right is right
+    }
+  });
+
+  it('the cue ball leaves a hit along the line with follow, draw, side, Heavy Cue and Power Break', () => {
+    const shots: [Spin, Partial<ShotMods>][] = [[centre, {}], [{ x: 0, y: 1 }, {}], [{ x: 0, y: -1 }, {}], [{ x: 1, y: -0.5 }, {}], [centre, { cueMassMultiplier: 2 }], [centre, { firstHitBoost: 1.25 }]];
+    for (const [spin, over] of shots) {
+      for (const offset of [1, 3, 5]) {
+        const w = new PhysicsWorld();
+        w.balls = [makeBall(0, 60, 60), makeBall(1, 140, 60 + offset)];
+        const mods = { ...defaultMods(), ...over };
+        const { cueAfter } = predictAim(w, 1, 0, { ...laser, spin, mods });
+        const cue = play(w, 1, 0, spin, mods, 0, () => w.telemetry.firstContactId !== null);
+        expect(angle(cue.vx, cue.vy)).toBeCloseTo(along(cueAfter[0]), 6);
+      }
+    }
+  });
+
+  it('a banked object ball follows its line, bouncy or not', () => {
+    for (const modifier of [null, 'bouncy'] as const) {
+      const w = new PhysicsWorld();
+      w.balls = [makeBall(0, 40, 80), makeBall(1, 80, 50, modifier)];
+      const { targetPath } = predictAim(w, 40, -30, laser);
+      const ball = play(w, 40, -30, centre, defaultMods(), 1, (b) => b.cushions === 1);
+      expect(angle(ball.vx, ball.vy)).toBeCloseTo(along(targetPath[1]), 6);
+    }
+  });
+
+  it('a covered pocket bounces the line where it bounces the ball', () => {
+    const w = new PhysicsWorld();
+    w.sealed = new Set([2]);
+    w.balls = [makeBall(0, 200, 54)];
+    const path = predictAim(w, 1, -0.95, laser).cuePath;
+    const cue = play(w, 1, -0.95, centre, defaultMods(), 0, () => w.events.some((e) => e.type === 'bumper'));
+    expect(angle(cue.vx, cue.vy)).toBeCloseTo(along(path[1]), 6);
+  });
+
+  it('the ball the line points at is hit first, also on a thin cut or in a tight cluster', () => {
+    for (let i = 0; i < 40; i++) {
+      const w = new PhysicsWorld();
+      w.balls = [makeBall(0, 60 + i / 40, 60), makeBall(1, 140, 60 + BALL_R * 2 - 0.004)];
+      play(w, 1, 0, centre, defaultMods(), 0, () => w.cue()!.x > 150);
+      expect(w.telemetry.firstContactId).toBe(1);
+      // two balls almost level: the lower one is a hair closer, and comes last in the list
+      w.balls = [makeBall(0, 60 + i / 40, 60), makeBall(1, 140.1, 60 - BALL_R - 0.05), makeBall(2, 140, 60 + BALL_R + 0.05)];
+      play(w, 1, 0, centre, defaultMods(), 0, () => w.telemetry.firstContactId !== null);
+      expect(w.telemetry.firstContactId).toBe(2);
+    }
+  });
+
+  it('a hit goes through a tight row at once, in whatever order the balls are listed', () => {
+    const w = new PhysicsWorld();
+    const row = [1, 2, 3, 4, 5].map((id) => makeBall(id, 120 + id * (BALL_R * 2 + 0.01), 60));
+    w.balls = [makeBall(0, 60, 60), ...row.reverse()];
+    play(w, 1, 0, centre, defaultMods(), 0, () => w.telemetry.firstContactId !== null);
+    w.step(1 / 600);
+    const v = [1, 2, 3, 4, 5].map((id) => w.balls.find((b) => b.id === id)!.vx);
+    expect(v[4]).toBeGreaterThan(300);
+    for (const slow of v.slice(0, 4)) expect(slow).toBeLessThan(100);
+  });
+
+  it('a line into a side pocket never slips past it and off the table', () => {
+    for (let x = 119; x < 135; x += 0.05) {
+      const w = new PhysicsWorld();
+      w.balls = [makeBall(0, x + 12, 30)];
+      for (const s of predictAim(w, -12, -27, laser).cuePath) expect(s.y2).toBeGreaterThan(-5);
+    }
+  });
+
+  it('a ball resting on the rail or against another ball does not send the line through it', () => {
+    const w = new PhysicsWorld();
+    w.balls = [makeBall(0, 60, 40), makeBall(1, 90, BALL_R)];
+    for (const s of predictAim(w, 28, -33, laser).targetPath) expect(Math.min(s.y1, s.y2)).toBeGreaterThan(BALL_R - 0.01);
+    w.balls = [makeBall(0, 60, 60), makeBall(1, 100, 60), makeBall(2, 100 + 2 * BALL_R, 60)];
+    expect(predictAim(w, 1, 0, laser).targetPath.at(-1)!.x2).toBeCloseTo(100, 2);
   });
 });
 

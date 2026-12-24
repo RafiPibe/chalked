@@ -83,6 +83,39 @@ export function makeBall(id: number, x: number, y: number, modifier: Modifier | 
   return { id, x, y, vx: 0, vy: 0, mass: 1, onTable: true, modifier, roll: Math.random() * 6, cushions: 0, railAfterContact: false, depth: id === 0 ? 0 : -1, struck: 0, volatileFired: false };
 }
 
+const BUMPER_RESTITUTION = 0.9;
+const RAIL_GRIP = 0.06; // share of the speed along the rail lost in a bounce
+const SIDE_AFTER_HIT = 0.7; // side spin left on the cue ball after its first hit
+const SIDE_AFTER_RAIL = 0.5; // and after each bounce
+
+// The aim line is drawn with these two as well, so it bends exactly where and how the ball does.
+
+/** Velocity after a bounce off a wall facing (nx, ny). Side spin runs the ball along the wall: right spin to the right of a ball coming straight in. */
+function rebound(vx: number, vy: number, nx: number, ny: number, rest: number, side: number): { vx: number; vy: number } {
+  const vn = vx * nx + vy * ny;
+  const vt = (vy * nx - vx * ny) * (1 - RAIL_GRIP) - side * SPIN_SIDE * Math.abs(vn);
+  return { vx: -rest * vn * nx - vt * ny, vy: -rest * vn * ny + vt * nx };
+}
+
+/** What follow (+) or draw (−) gives the cue ball at its first hit, as a share of the speed it came in with. `cos` is how full the hit is. */
+const followShare = (spin: Spin, cos: number) => spin.y * SPIN_FOLLOW * Math.abs(cos);
+
+/**
+ * How long ago in this step two things came within `min` of each other, -1 if they did not. (dx, dy) is the gap, (vx, vy) how it changes.
+ * Also finds a thin hit that was already over when the step ended. Overlapping for longer than the step counts as 0.
+ */
+function sinceTouch(dx: number, dy: number, vx: number, vy: number, min: number, dt: number): number {
+  const dd = dx * dx + dy * dy;
+  const inside = dd < min * min - 1e-9; // two balls just put side by side do not overlap
+  const vv = vx * vx + vy * vy;
+  const dv = dx * vx + dy * vy;
+  if (!inside && dv <= 0) return -1;
+  const disc = dv * dv + vv * (min * min - dd);
+  const since = vv > 0 && disc >= 0 ? (dv + Math.sqrt(disc)) / vv : Infinity;
+  return since <= dt ? since : inside ? 0 : -1;
+}
+
+const MAX_HITS = 200; // in one step; a full-power break needs a few dozen
 const COUNT_IMPACT = 4; // cm/s: softer contacts are resting touches, not telemetry events
 
 export class PhysicsWorld {
@@ -179,7 +212,7 @@ export class PhysicsWorld {
 
     this.capturePockets();
     this.resolveBallCollisions(dt);
-    this.resolveCushions();
+    this.resolveCushions(dt);
   }
 
   private capturePockets() {
@@ -239,97 +272,101 @@ export class PhysicsWorld {
       const g = list.find((b) => b.id === this.ghostId);
       if (!cue || !g || !g.onTable || Math.hypot(cue.x - g.x, cue.y - g.y) >= minD) this.ghostId = -2;
     }
-    for (let i = 0; i < list.length; i++) {
+    // One hit at a time, earliest first: a hit can turn a ball away from the next one, or knock it on through the pack.
+    const free = list.map(() => dt); // time left after each ball's last hit; it was somewhere else before that
+    for (let n = 0; n < MAX_HITS; n++) {
+      let back = -1;
+      let i = 0;
+      let j = 0;
+      for (let p = 0; p < list.length; p++) {
+        const a = list[p];
+        if (!a.onTable) continue;
+        for (let q = p + 1; q < list.length; q++) {
+          const b = list[q];
+          if (!b.onTable || (a.id === 0 && b.id === this.ghostId) || (b.id === 0 && a.id === this.ghostId)) continue;
+          const since = sinceTouch(b.x - a.x, b.y - a.y, b.vx - a.vx, b.vy - a.vy, minD, Math.min(free[p], free[q]));
+          if (since > back) [back, i, j] = [since, p, q];
+        }
+      }
+      if (back < 0) break;
       const a = list[i];
-      if (!a.onTable) continue;
-      for (let j = i + 1; j < list.length; j++) {
-        const b = list[j];
-        if (!b.onTable) continue;
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 >= minD * minD) continue;
-        const cueHit = a.id === 0 ? b : b.id === 0 ? a : null;
-        if (cueHit) {
-          if (this.ghostId === -1) {
-            this.ghostId = cueHit.id;
-            this.mods.ghostCollisionRemaining -= 1;
-          }
-          if (this.ghostId === cueHit.id) continue;
+      const b = list[j];
+      const cueHit = a.id === 0 ? b : b.id === 0 ? a : null;
+      if (cueHit && this.ghostId === -1) {
+        this.ghostId = cueHit.id;
+        this.mods.ghostCollisionRemaining -= 1;
+        continue;
+      }
+      free[i] = free[j] = back;
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+      // go back to the moment they touched, so the ball leaves along the line the aim preview draws
+      const rvx = b.vx - a.vx;
+      const rvy = b.vy - a.vy;
+      a.x -= a.vx * back;
+      a.y -= a.vy * back;
+      b.x -= b.vx * back;
+      b.y -= b.vy * back;
+      dx -= rvx * back;
+      dy -= rvy * back;
+      const d = Math.hypot(dx, dy) || 0.0001;
+      const nx = dx / d;
+      const ny = dy / d;
+      // positional separation, mass weighted
+      const overlap = minD - d;
+      const tm = a.mass + b.mass;
+      a.x -= nx * overlap * (b.mass / tm);
+      a.y -= ny * overlap * (b.mass / tm);
+      b.x += nx * overlap * (a.mass / tm);
+      b.y += ny * overlap * (a.mass / tm);
+
+      const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (vn <= 0) continue;
+
+      const cue = a.id === 0 ? a : b.id === 0 ? b : null;
+      const firstCueHit = cue !== null && !this.cueFirstContact;
+      const preVx = cue ? cue.vx : 0;
+      const preVy = cue ? cue.vy : 0;
+
+      const aFaster = Math.hypot(a.vx, a.vy) >= Math.hypot(b.vx, b.vy);
+      let J = ((1 + BALL_RESTITUTION) * vn) / (1 / a.mass + 1 / b.mass);
+      if (firstCueHit) J *= this.mods.firstHitBoost;
+      a.vx -= (J / a.mass) * nx;
+      a.vy -= (J / a.mass) * ny;
+      b.vx += (J / b.mass) * nx;
+      b.vy += (J / b.mass) * ny;
+      a.x += a.vx * back;
+      a.y += a.vy * back;
+      b.x += b.vx * back;
+      b.y += b.vy * back;
+
+      if (firstCueHit && cue) {
+        this.cueFirstContact = true;
+        this.telemetry.firstContactId = cue === a ? b.id : a.id;
+        const ps = Math.hypot(preVx, preVy);
+        if (ps > 0 && this.spin.y !== 0) {
+          const k = followShare(this.spin, (preVx * nx + preVy * ny) / ps);
+          cue.vx += preVx * k;
+          cue.vy += preVy * k;
         }
-        // go back to the moment they touched, so the ball leaves along the line the aim preview draws
-        const rvx = b.vx - a.vx;
-        const rvy = b.vy - a.vy;
-        const rr = rvx * rvx + rvy * rvy;
-        const rv = dx * rvx + dy * rvy;
-        const since = rv < 0 ? (rv + Math.sqrt(rv * rv + rr * (minD * minD - d2))) / rr : 0;
-        const back = since <= dt ? since : 0;
-        a.x -= a.vx * back;
-        a.y -= a.vy * back;
-        b.x -= b.vx * back;
-        b.y -= b.vy * back;
-        dx -= rvx * back;
-        dy -= rvy * back;
-        const d = Math.hypot(dx, dy) || 0.0001;
-        const nx = dx / d;
-        const ny = dy / d;
-        // positional separation, mass weighted
-        const overlap = minD - d;
-        const tm = a.mass + b.mass;
-        a.x -= nx * overlap * (b.mass / tm);
-        a.y -= ny * overlap * (b.mass / tm);
-        b.x += nx * overlap * (a.mass / tm);
-        b.y += ny * overlap * (a.mass / tm);
+        this.sideSpin *= SIDE_AFTER_HIT;
+      }
 
-        const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-        if (vn <= 0) continue;
-
-        const cue = a.id === 0 ? a : b.id === 0 ? b : null;
-        const firstCueHit = cue !== null && !this.cueFirstContact;
-        const preVx = cue ? cue.vx : 0;
-        const preVy = cue ? cue.vy : 0;
-
-        const aFaster = Math.hypot(a.vx, a.vy) >= Math.hypot(b.vx, b.vy);
-        let J = ((1 + BALL_RESTITUTION) * vn) / (1 / a.mass + 1 / b.mass);
-        if (firstCueHit) J *= this.mods.firstHitBoost;
-        a.vx -= (J / a.mass) * nx;
-        a.vy -= (J / a.mass) * ny;
-        b.vx += (J / b.mass) * nx;
-        b.vy += (J / b.mass) * ny;
-        a.x += a.vx * back;
-        a.y += a.vy * back;
-        b.x += b.vx * back;
-        b.y += b.vy * back;
-
-        if (firstCueHit && cue) {
-          this.cueFirstContact = true;
-          this.telemetry.firstContactId = cue === a ? b.id : a.id;
-          const ps = Math.hypot(preVx, preVy);
-          if (ps > 0 && this.spin.y !== 0) {
-            const cos = Math.abs((preVx * nx + preVy * ny) / ps);
-            const k = this.spin.y * SPIN_FOLLOW * cos;
-            cue.vx += preVx * k;
-            cue.vy += preVy * k;
+      if (vn > COUNT_IMPACT) {
+        this.telemetry.totalCollisions++;
+        // the faster ball before impact is the striker for chain depth
+        const striker = aFaster ? a : b;
+        const struck = aFaster ? b : a;
+        if (striker.depth >= 0 && struck.id !== 0) struck.depth = striker.depth + 1;
+        for (const o of [a, b]) {
+          o.railAfterContact = false;
+          if (o.id !== 0) {
+            o.struck++;
+            this.telemetry.struckCount[o.id] = o.struck;
           }
-          this.sideSpin *= 0.7;
         }
-
-        if (vn > COUNT_IMPACT) {
-          this.telemetry.totalCollisions++;
-          // the faster ball before impact is the striker for chain depth
-          const striker = aFaster ? a : b;
-          const struck = aFaster ? b : a;
-          if (striker.depth >= 0 && struck.id !== 0) struck.depth = striker.depth + 1;
-          for (const o of [a, b]) {
-            o.railAfterContact = false;
-            if (o.id !== 0) {
-              o.struck++;
-              this.telemetry.struckCount[o.id] = o.struck;
-            }
-          }
-          this.events.push({ type: 'clack', x: a.x + nx * BALL_R, y: a.y + ny * BALL_R, speed: vn, a: a.id, b: b.id });
-          for (const o of [a, b]) if (o.modifier === 'volatile' && !o.volatileFired && this.mods.volatileShockwave) this.shockwave(o);
-        }
+        this.events.push({ type: 'clack', x: a.x + nx * BALL_R, y: a.y + ny * BALL_R, speed: vn, a: a.id, b: b.id });
+        for (const o of [a, b]) if (o.modifier === 'volatile' && !o.volatileFired && this.mods.volatileShockwave) this.shockwave(o);
       }
     }
   }
@@ -351,78 +388,62 @@ export class PhysicsWorld {
     }
   }
 
-  private resolveCushions() {
+  private resolveCushions(dt: number) {
     const R = BALL_R;
     for (const b of this.balls) {
       if (!b.onTable) continue;
       const rest = b.modifier === 'bouncy' ? this.mods.bouncyRestitution : CUSHION_RESTITUTION;
-      let hit: { nx: number; ny: number } | null = null;
-      if (b.x < R) {
-        b.x = R;
-        if (b.vx < 0) hit = { nx: 1, ny: 0 };
-      } else if (b.x > TABLE_W - R) {
-        b.x = TABLE_W - R;
-        if (b.vx > 0) hit = { nx: -1, ny: 0 };
-      }
+      if (b.x < R) this.hitRail(b, R - b.x, 1, 0, rest, dt);
+      else if (b.x > TABLE_W - R) this.hitRail(b, b.x - TABLE_W + R, -1, 0, rest, dt);
       if ((b.y < R || b.y > TABLE_H - R) && inMouth(this, b.x, b.y)) {
         // in the gap of a side pocket there are only the two cushion ends to hit
-        for (const j of jaws(b.y)) {
-          const dx = b.x - j.x;
-          const dy = b.y - j.y;
-          const d = Math.hypot(dx, dy);
-          if (d >= R || d < 0.001) continue;
-          b.x = j.x + (dx / d) * R;
-          b.y = j.y + (dy / d) * R;
-          if (b.vx * dx + b.vy * dy < 0) this.bounce(b, dx / d, dy / d, rest, 'jaw');
-        }
-      } else if (b.y < R) {
-        b.y = R;
-        if (b.vy < 0) hit = { nx: 0, ny: 1 };
-      } else if (b.y > TABLE_H - R) {
-        b.y = TABLE_H - R;
-        if (b.vy > 0) hit = { nx: 0, ny: -1 };
-      }
-      if (hit) this.bounce(b, hit.nx, hit.ny, rest, 'cushion');
+        for (const j of jaws(b.y)) this.hitRound(b, j.x, j.y, R, rest, 'jaw', dt);
+      } else if (b.y < R) this.hitRail(b, R - b.y, 0, 1, rest, dt);
+      else if (b.y > TABLE_H - R) this.hitRail(b, b.y - TABLE_H + R, 0, -1, rest, dt);
 
-      for (const pid of this.sealed) {
-        const p = POCKETS[pid];
-        const dx = b.x - p.x;
-        const dy = b.y - p.y;
-        const d = Math.hypot(dx, dy);
-        const min = R + BUMPER_RADIUS;
-        if (d < min && d > 0.001) {
-          const nx = dx / d;
-          const ny = dy / d;
-          b.x = p.x + nx * min;
-          b.y = p.y + ny * min;
-          if (b.vx * nx + b.vy * ny < 0) this.bounce(b, nx, ny, 0.9, 'bumper');
-        }
-      }
+      for (const pid of this.sealed) this.hitRound(b, POCKETS[pid].x, POCKETS[pid].y, R + BUMPER_RADIUS, BUMPER_RESTITUTION, 'bumper', dt);
     }
   }
 
-  private bounce(b: SimBall, nx: number, ny: number, rest: number, kind: 'cushion' | 'jaw' | 'bumper') {
-    const vn = b.vx * nx + b.vy * ny; // negative: moving into the wall
-    const speed = Math.abs(vn);
-    const preX = b.vx;
-    const preY = b.vy;
-    b.vx -= (1 + rest) * vn * nx;
-    b.vy -= (1 + rest) * vn * ny;
-    // light cushion grip on the tangential component
-    const tx = -ny;
-    const ty = nx;
-    const vt = b.vx * tx + b.vy * ty;
-    b.vx -= vt * 0.06 * tx;
-    b.vy -= vt * 0.06 * ty;
-    if (b.id === 0 && this.sideSpin !== 0) {
-      const ps = Math.hypot(preX, preY) || 1;
-      // "right" of the pre-bounce travel direction (screen coords, y down)
-      const rx = -preY / ps;
-      const ry = preX / ps;
-      b.vx += rx * this.sideSpin * SPIN_SIDE * speed;
-      b.vy += ry * this.sideSpin * SPIN_SIDE * speed;
-      this.sideSpin *= 0.5;
+  /** `deep` is how far the ball got into the rail. Like a ball hit, the bounce happens at the moment they touched. */
+  private hitRail(b: SimBall, deep: number, nx: number, ny: number, rest: number, dt: number) {
+    const into = -(b.vx * nx + b.vy * ny);
+    const back = into > 0 && deep <= into * dt ? deep / into : 0;
+    b.x -= b.vx * back;
+    b.y -= b.vy * back;
+    if (back === 0) {
+      b.x += nx * deep;
+      b.y += ny * deep;
     }
+    if (into <= 0) return;
+    this.bounce(b, nx, ny, rest, 'cushion');
+    b.x += b.vx * back;
+    b.y += b.vy * back;
+  }
+
+  /** A cushion end or a covered pocket: round, and hit when the ball centre is closer than `min`. */
+  private hitRound(b: SimBall, x: number, y: number, min: number, rest: number, kind: 'jaw' | 'bumper', dt: number) {
+    let dx = b.x - x;
+    let dy = b.y - y;
+    const back = sinceTouch(dx, dy, b.vx, b.vy, min, dt);
+    if (back < 0) return;
+    dx -= b.vx * back;
+    dy -= b.vy * back;
+    const d = Math.hypot(dx, dy) || 0.0001;
+    const nx = dx / d;
+    const ny = dy / d;
+    b.x = x + nx * min;
+    b.y = y + ny * min;
+    if (b.vx * nx + b.vy * ny >= 0) return;
+    this.bounce(b, nx, ny, rest, kind);
+    b.x += b.vx * back;
+    b.y += b.vy * back;
+  }
+
+  private bounce(b: SimBall, nx: number, ny: number, rest: number, kind: 'cushion' | 'jaw' | 'bumper') {
+    const speed = Math.abs(b.vx * nx + b.vy * ny);
+    Object.assign(b, rebound(b.vx, b.vy, nx, ny, rest, b.id === 0 ? this.sideSpin : 0));
+    if (b.id === 0) this.sideSpin *= SIDE_AFTER_RAIL;
     if (kind !== 'bumper') {
       // rattling in off a jaw is not a bank
       if (kind === 'cushion' && speed > 1) {
@@ -501,8 +522,8 @@ function rayCircle(px: number, py: number, dx: number, dy: number, cx: number, c
   const c = ox * ox + oy * oy - r * r;
   const disc = b * b - c;
   if (disc < 0) return Infinity;
-  const t = -b - Math.sqrt(disc);
-  return t > 1e-4 ? t : Infinity;
+  // already touching counts as a hit right away, unless it is on its way out
+  return b < 0 ? Math.max(-b - Math.sqrt(disc), 1e-4) : Infinity;
 }
 
 /** Is a ball at the long rail in front of an open side pocket? */
@@ -519,11 +540,19 @@ function jaws(y: number) {
   ];
 }
 
-function rayWalls(world: PhysicsWorld, px: number, py: number, dx: number, dy: number): { t: number; nx: number; ny: number } {
+interface Wall {
+  t: number;
+  nx: number;
+  ny: number;
+  bumper: boolean;
+}
+
+function rayWalls(world: PhysicsWorld, px: number, py: number, dx: number, dy: number): Wall {
   const R = BALL_R;
-  let best = { t: Infinity, nx: 0, ny: 0 };
-  const test = (t: number, nx: number, ny: number) => {
-    if (t > 1e-4 && t < best.t) best = { t, nx, ny };
+  let best: Wall = { t: Infinity, nx: 0, ny: 0, bumper: false };
+  const test = (at: number, nx: number, ny: number, bumper = false) => {
+    const t = Math.max(at, 1e-4); // a ball resting on the rail bounces right away
+    if (t < best.t) best = { t, nx, ny, bumper };
   };
   if (dx < 0) test((R - px) / dx, 1, 0);
   if (dx > 0) test((TABLE_W - R - px) / dx, -1, 0);
@@ -536,6 +565,12 @@ function rayWalls(world: PhysicsWorld, px: number, py: number, dx: number, dy: n
       test(tj, (px + dx * tj - j.x) / R, (py + dy * tj - j.y) / R);
     }
   }
+  for (const pid of world.sealed) {
+    const p = POCKETS[pid];
+    const min = R + BUMPER_RADIUS;
+    const t = rayCircle(px, py, dx, dy, p.x, p.y, min);
+    test(t, (px + dx * t - p.x) / min, (py + dy * t - p.y) / min, true);
+  }
   return best;
 }
 
@@ -546,7 +581,14 @@ function rayPocket(world: PhysicsWorld, px: number, py: number, dx: number, dy: 
   return t;
 }
 
-function traceSimple(world: PhysicsWorld, x: number, y: number, dx: number, dy: number, bounces: number, ignore: number[], maxLen: number): Seg[] {
+/** Direction after bouncing off `w`. */
+function bend(dx: number, dy: number, w: Wall, rest: number, side: number): [number, number] {
+  const { vx, vy } = rebound(dx, dy, w.nx, w.ny, w.bumper ? BUMPER_RESTITUTION : rest, side);
+  const l = Math.hypot(vx, vy) || 1;
+  return [vx / l, vy / l];
+}
+
+function traceSimple(world: PhysicsWorld, x: number, y: number, dx: number, dy: number, bounces: number, ignore: number[], maxLen: number, rest: number, side: number): Seg[] {
   const segs: Seg[] = [];
   let left = maxLen;
   for (let k = 0; k <= bounces && left > 0; k++) {
@@ -569,18 +611,19 @@ function traceSimple(world: PhysicsWorld, x: number, y: number, dx: number, dy: 
     if (ballHit || potted || t !== w.t) break;
     x += dx * t;
     y += dy * t;
-    const dot = dx * w.nx + dy * w.ny;
-    dx -= 2 * dot * w.nx;
-    dy -= 2 * dot * w.ny;
+    [dx, dy] = bend(dx, dy, w, rest, side);
+    side *= SIDE_AFTER_RAIL;
   }
   return segs;
 }
 
 /**
  * Predict the cue path: up to `bounces` rail bounces before contact, ghost ball,
- * object-ball direction and (optionally) post-collision paths.
+ * object-ball direction and (optionally) post-collision paths, with the shot's spin and cards counted in.
  */
-export function predictAim(world: PhysicsWorld, dirX: number, dirY: number, opts: { bounces: number; detailed: boolean; skipFirstBall: boolean }): AimPrediction {
+export function predictAim(world: PhysicsWorld, dirX: number, dirY: number, opts: { bounces: number; detailed: boolean; skipFirstBall: boolean; spin?: Spin; mods?: ShotMods }): AimPrediction {
+  const { spin = { x: 0, y: 0 }, mods = defaultMods() } = opts;
+  let side = spin.x;
   const cue = world.cue();
   const out: AimPrediction = { cuePath: [], ghost: null, targetId: null, targetDir: null, targetPath: [], cueAfter: [] };
   if (!cue || !cue.onTable) return out;
@@ -621,16 +664,18 @@ export function predictAim(world: PhysicsWorld, dirX: number, dirY: number, opts
       const tl = Math.hypot(tx, ty) || 1;
       out.targetDir = { x: tx / tl, y: ty / tl };
       const objLen = opts.detailed ? 260 : 26;
-      out.targetPath = traceSimple(world, hit.x, hit.y, tx / tl, ty / tl, opts.detailed ? 1 : 0, [hit.id, 0], objLen);
-      // cue deflects along the tangent line
+      out.targetPath = traceSimple(world, hit.x, hit.y, tx / tl, ty / tl, opts.detailed ? 1 : 0, [hit.id, 0], objLen, hit.modifier === 'bouncy' ? mods.bouncyRestitution : CUSHION_RESTITUTION, 0);
+      // the cue ball gives up most of its speed along the line of the hit, then follow or draw kicks in
       const dot = dx * out.targetDir.x + dy * out.targetDir.y;
-      let cx = dx - dot * out.targetDir.x;
-      let cy = dy - dot * out.targetDir.y;
+      const lost = ((1 + BALL_RESTITUTION) * dot * mods.firstHitBoost) / (1 + mods.cueMassMultiplier);
+      const kept = 1 + followShare(spin, dot);
+      let cx = dx * kept - lost * out.targetDir.x;
+      let cy = dy * kept - lost * out.targetDir.y;
       const cl = Math.hypot(cx, cy);
       if (cl > 0.05) {
         cx /= cl;
         cy /= cl;
-        out.cueAfter = traceSimple(world, gx, gy, cx, cy, opts.detailed ? 1 : 0, [0, hit.id], opts.detailed ? 140 : 18 * cl);
+        out.cueAfter = traceSimple(world, gx, gy, cx, cy, opts.detailed ? 1 : 0, [0, hit.id], opts.detailed ? 140 : 18 * cl, CUSHION_RESTITUTION, side * SIDE_AFTER_HIT);
       }
       return out;
     }
@@ -642,9 +687,8 @@ export function predictAim(world: PhysicsWorld, dirX: number, dirY: number, opts
     out.cuePath.push({ x1: x, y1: y, x2: x + dx * w.t, y2: y + dy * w.t });
     x += dx * w.t;
     y += dy * w.t;
-    const dot = dx * w.nx + dy * w.ny;
-    dx -= 2 * dot * w.nx;
-    dy -= 2 * dot * w.ny;
+    [dx, dy] = bend(dx, dy, w, CUSHION_RESTITUTION, side);
+    side *= SIDE_AFTER_RAIL;
   }
   return out;
 }
@@ -695,9 +739,10 @@ export function shuffle<T>(arr: T[], rnd: () => number = Math.random): T[] {
   return a;
 }
 
-/** Place balls in a triangle: one 8-ball on the centre spot, the rest shuffled from the apex back. */
+/** Place balls in a triangle: one 8-ball on the centre spot, the rest shuffled from the apex back. No rack is perfectly tight, or the same break would always pot the same ball. */
 export function layoutRack(balls: { id: number; suit: Suit }[], rnd: () => number = Math.random): Map<number, { x: number; y: number }> {
-  const pos = rackPositions();
+  const loose = () => (rnd() - 0.5) * 0.028; // stays inside the gap between two balls
+  const pos = rackPositions().map((p) => ({ x: p.x + loose(), y: p.y + loose() }));
   const out = new Map<number, { x: number; y: number }>();
   const eight = balls.find((b) => b.suit === 'eight');
   const rest = shuffle(balls.filter((b) => b !== eight), rnd);

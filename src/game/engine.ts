@@ -1,4 +1,4 @@
-import { useGameStore, effectiveOf, bridgeActive, canTarget, globalRack } from '../store/gameStore';
+import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack } from '../store/gameStore';
 import { sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { createBot, type Plan, type Shot } from './bot';
@@ -1142,10 +1142,10 @@ export class GameEngine {
   // ── Render ────────────────────────────────────────────────────────
   private prediction(): AimPrediction {
     const s = store();
-    const ids = s.played.map((p) => p.cardId);
     const laser = s.relics.includes('laser_sight');
-    const ghost = ids.includes('ghost_ball') || s.previewCardId === 'ghost_ball';
-    this.pred = predictAim(this.world, this.aim.dirX, this.aim.dirY, { bounces: laser ? 2 : 0, detailed: laser, skipFirstBall: ghost });
+    const mods = deriveShotMods([...s.played.map((p) => p.cardId), s.previewCardId ?? ''], s.relics, s.activeBoss, null);
+    const spin = s.turn === 'you' ? s.spin : { x: 0, y: 0 }; // the bot shoots without
+    this.pred = predictAim(this.world, this.aim.dirX, this.aim.dirY, { bounces: laser ? 2 : 0, detailed: laser, skipFirstBall: mods.ghostCollisionRemaining > 0, spin, mods });
     return this.pred;
   }
 
