@@ -163,6 +163,7 @@ export class GameEngine {
     this.unsubs.push(
       useGameStore.subscribe((s, prev) => {
         if (s.tableNonce !== prev.tableNonce) this.loadTable(s.tableLoadKind);
+        else if (prev.saved && s.phase === prev.saved) this.reopenTable();
         if (s.phase !== prev.phase) this.onPhase(s.phase, prev.phase);
         if (s.runBalls !== prev.runBalls || s.tempOverrides !== prev.tempOverrides) this.diffAppearance();
         if (s.sealedPockets !== prev.sealedPockets) this.world.sealed = new Set(s.sealedPockets);
@@ -193,11 +194,17 @@ export class GameEngine {
     s.recoverAfterReload();
     const st = store();
     if (st.hasRun && st.phase !== 'MENU') {
-      if (!this.restoreTable(st.tableNonce)) this.loadTable('rack');
-      this.world.sealed = new Set(st.sealedPockets);
+      this.reopenTable();
     } else {
       this.demoRack();
     }
+  }
+
+  /** Put a saved run's balls back where they lay, after a reload or from the title screen. */
+  private reopenTable() {
+    const s = store();
+    if (!this.restoreTable(s.tableNonce)) this.loadTable('rack');
+    this.world.sealed = new Set(s.sealedPockets);
   }
 
   private resize() {
@@ -559,7 +566,7 @@ export class GameEngine {
   /** Balls in the return, in tray order. A scratched cue ball waits at the end until it is placed. */
   private returnIds(): number[] {
     const s = store();
-    if (!s.hasRun) return [];
+    if (!s.hasRun || s.phase === 'MENU') return [];
     return this.world.cue()?.onTable === false ? [...s.pottedIds, 0] : s.pottedIds;
   }
 

@@ -108,8 +108,8 @@ function classicShot() {
 /** How much the bot wants each thing, from the `items` report. Anything not listed is 1. */
 const WANT: Record<string, number> = {
   corner_lover: 3, laser_sight: 2.2, heavy_felt: 1.8, velvet_cue: 1.8, chameleon_chalk: 1.3, house_painter: 1.2,
-  stripe_fever: 2.5, solid_surge: 2, rail_tax: 2, clean_sweep: 2, dial_in: 1.8, magnetic_pocket: 1.4, suit_flip: 1.2, heavy_cue: 1.3, power_break: 1.3,
-  cloud_nine: 3.6, double_or_nothing: 2, last_call: 1.3, small_fry: 1.1, lucky_seven: 0.8, lowballing: 1.2, hold_my_beer: 0.6,
+  stripe_fever: 2.5, solid_surge: 2, snowball: 1.4, solid_gold: 0.8, rail_tax: 2, clean_sweep: 2, dial_in: 1.8, magnetic_pocket: 1.4, suit_flip: 1.2, heavy_cue: 1.3, power_break: 1.3,
+  cloud_nine: 3.6, underdog: 2.8, elevator_shoes: 1.8, solid_ground: 1.2, double_or_nothing: 2, last_call: 1.3, small_fry: 1.1, lucky_seven: 0.8, lowballing: 1.2, hold_my_beer: 0.6,
   mulligan_chalk: 0.5, wild_eight: 0.5, bridge_shot: 0.7,
 };
 const FINISH_WANT: Record<Finish, number> = { foil: 1.2, shiny: 1.5, shadow: 1.2 };

@@ -17,12 +17,15 @@ const INKS: Record<string, Inks> = {
   power_break: inks('#f0c52e', '#2a1608', '#2a1608', '#fff6d8', '#d8321f', '#ef8a24'),
   stripe_fever: inks('#ecdcb8', '#3a120d', '#3a120d', '#fff8e6', '#c8311f', '#e9bd86'),
   solid_surge: inks('#33307a', '#f3ead2', '#141236', '#f3ead2', '#f5c52d', '#5a56b8'),
+  snowball: inks('#2c6f9c', '#f4f8fa', '#0c2536', '#f4f8fa', '#f0b63a', '#8fc3de'),
+  solid_gold: inks('#4a1f3d', '#ffeccb', '#230c1c', '#fff1cf', '#f0b63a', '#8a4a2a'),
   rail_tax: inks('#5a3420', '#f6e3bf', '#24120a', '#f6e3bf', '#e8b13a', '#23684a'),
   clean_sweep: inks('#79b8d2', '#10252f', '#10252f', '#f4f6ea', '#e0a63a', '#4c8fae'),
   mulligan_chalk: inks('#cfe0c8', '#17352a', '#17352a', '#f7fbf0', '#3f86bd', '#cf4f28'),
   early_eight: inks('#ab2a31', '#ffeccb', '#1c0a0a', '#ffeccb', '#f0b63a', '#7a171d'),
   chalk_reserve: inks('#d6cfbc', '#2a2622', '#2a2622', '#f8f4e8', '#c22a22', '#3f86bd'),
   suit_flip: inks('#f0b5a4', '#3b1420', '#3b1420', '#fff3e6', '#c8311f', '#2457b8'),
+  fresh_coat: inks('#e9dcc0', '#2a1a12', '#2a1a12', '#fffaf0', '#6c3a9e', '#e8843a'),
   bump_up: inks('#0d615a', '#f3ead2', '#04302c', '#f3ead2', '#f0b63a', '#2c8f83'),
   drop_and_cash: inks('#f3cf8a', '#3a240c', '#3a240c', '#fff6dc', '#3f8f5a', '#6c3a9e'),
   mirror_ball: inks('#5b1f55', '#fbe3f0', '#2a0c28', '#fbe9f6', '#f58fbf', '#b8a5e8'),
@@ -225,6 +228,32 @@ const ART: Record<string, ReactNode> = {
       <path d="M75 12v6M57 60l4-4M93 60l-4-4" stroke={W} strokeWidth="2.6" strokeLinecap="round" />
     </>
   ),
+  snowball: (
+    <>
+      <path d="M0 70L128 104V129H0z" fill={W} />
+      <path d="M0 70L128 104v6L0 77z" fill={B} />
+      <circle cx="74" cy="56" r="33" fill={W} />
+      <path d="M99 34a33 33 0 0 1-50 43 40 40 0 0 0 50-43z" fill={B} />
+      <Ball x={70} y={53} r={18} n={3} c={A} tilt={18} />
+      <path d="M4 52l24 6M10 38l20 5M22 24l14 4" stroke={W} strokeWidth="3" strokeLinecap="round" />
+      <g fill={W}>
+        <circle cx="108" cy="18" r="2.6" />
+        <circle cx="92" cy="9" r="1.8" />
+        <circle cx="116" cy="44" r="2" />
+        <circle cx="54" cy="10" r="2.4" />
+        <circle cx="20" cy="10" r="1.8" />
+      </g>
+    </>
+  ),
+  solid_gold: (
+    <>
+      <Rays x={64} y={48} n={16} c={B} o={0.75} />
+      <path d="M24 78h34l8 24H16zM70 78h34l8 24H62z" fill={A} stroke={K} strokeWidth="2" strokeLinejoin="round" />
+      <path d="M29 83h24M75 83h24" stroke={W} strokeWidth="2.6" strokeLinecap="round" />
+      <Ball x={64} y={48} r={27} n={7} c={A} />
+      <path d="M104 14l2.400 7L113 23.500l-6.600 2.400L104 33l-2.400-7.100L95 23.500l6.600-2.500zM22 40l1.800 5.200L29 47l-5.200 1.800L22 54l-1.800-5.200L15 47l5.200-1.800z" fill={W} />
+    </>
+  ),
   rail_tax: (
     <>
       <path d="M18 0h92v129H18z" fill={B} />
@@ -308,6 +337,20 @@ const ART: Record<string, ReactNode> = {
       <text x="73" y="40" textAnchor="middle" fontSize="14" fill={K} fontFamily="var(--font-display)">
         11
       </text>
+    </>
+  ),
+  fresh_coat: (
+    <>
+      <Ball x={62} y={66} r={31} n={12} c={A} stripe />
+      <path d="M31 66a31 31 0 0 1 62 0q-2 5-5 0t-7 2-7 9-7-9-8 0-8 8-7-8-7-2-6 0z" fill={A} />
+      <circle cx="62" cy="66" r="14.300" fill={W} />
+      <text x="62" y="74.500" textAnchor="middle" fontSize="24" fill={K} fontFamily="var(--font-display)">
+        4
+      </text>
+      <path d="M26 12h62v20H26z" fill={B} stroke={K} strokeWidth="2.400" strokeLinejoin="round" />
+      <path d="M30 17h54" stroke={W} strokeWidth="2.600" strokeLinecap="round" opacity="0.7" />
+      <path d="M88 22h14v24H92v12" fill="none" stroke={K} strokeWidth="4" strokeLinejoin="round" />
+      <path d="M87 56h10v30q-5 5-10 0z" fill={K} />
     </>
   ),
   bump_up: (

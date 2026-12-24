@@ -99,6 +99,12 @@ export function canTarget(cardId: string, ball: RunBall | undefined, picks: numb
   return def.targeting.eligible ? def.targeting.eligible(ball) : true;
 }
 
+/** Too few balls on the table that this card can change. It may still be played, for its finish. */
+export function playsBlank(cardId: string, runBalls: RunBall[], tableIds: number[]): boolean {
+  const t = CARD_BY_ID[cardId]?.targeting;
+  return t?.kind === 'balls' && runBalls.filter((b) => canTarget(cardId, b, [], tableIds)).length < t.min;
+}
+
 /** Apply one card play to a turn slice. Returns null if the play is not legal. */
 export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): TurnSlice | null {
   const def = CARD_BY_ID[play.cardId];
@@ -113,6 +119,8 @@ export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): Tur
   };
   if (def.archetype === 'transform' && ctx.relics.includes('chameleon_chalk')) next.chips += 2;
 
+  if (!play.targets?.length && playsBlank(play.cardId, s.runBalls, ctx.tableIds)) return next;
+
   const byId = (id: number) => next.runBalls.find((b) => b.id === id);
   switch (play.cardId) {
     case 'chalk_reserve': {
@@ -121,6 +129,7 @@ export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): Tur
       break;
     }
     case 'suit_flip':
+    case 'fresh_coat':
     case 'bump_up':
     case 'drop_and_cash':
     case 'wild_eight':
@@ -289,7 +298,7 @@ interface Data {
   sealedPockets: number[];
   intro: 'block' | 'laugh' | 'leave' | null; // opening of a boss rack, run by the engine
   tableIds: number[];
-  pottedNumbers: number[]; // scored since the balls were racked, for pairs
+  pottedNumbers: number[]; // scored since the balls were racked, for pairs and flushes
   pottedIds: number[]; // off the table this rack, in the order they dropped
   turnSnapshot: TurnSlice | null;
   glassPolishUsed: boolean;
@@ -311,6 +320,8 @@ interface Data {
   spin: Spin;
   uid: number;
   hasRun: boolean;
+  /** Where the run was left for the title screen, or null when none is waiting. */
+  saved: Phase | null;
   // transient UI
   targeting: TargetingState | null;
   hover: HoverSnapshot | null;
@@ -327,6 +338,8 @@ interface Actions {
   newRun(mode?: Mode, level?: Level, rules?: Rules): void;
   answerDeal(sign: boolean): void;
   quitToMenu(): void;
+  saveAndQuit(): boolean;
+  resumeRun(): void;
   recoverAfterReload(): void;
   playCard(uid: string): boolean;
   discardCard(uid: string): boolean;
@@ -423,6 +436,7 @@ const initialData = (): Data => ({
   spin: { x: 0, y: 0 },
   uid: 0,
   hasRun: false,
+  saved: null,
   targeting: null,
   hover: null,
   previewCardId: null,
@@ -467,6 +481,8 @@ export const ownLeft = (s: Pick<Data, 'classic' | 'runBalls' | 'tableIds'>, side
 /** This side has a group and none of it is left. */
 export const ranOut = (s: Pick<Data, 'classic' | 'runBalls' | 'tableIds'>, side: Side) => !!s.classic.group && !ownLeft(s, side);
 
+/** Balls rolling, or their points being counted. */
+export const inShot = (phase: Phase) => phase === 'SIMULATING' || phase === 'SCORING';
 const bestOf = (s: Data) => (s.mode === 'chalked' ? Math.max(s.bestRunScore, s.runScore) : s.bestRunScore);
 const spareRelics = (s: Pick<Data, 'relics'>) => RELICS.filter((r) => !r.rare && !s.relics.includes(r.id));
 /** Points the Devil starts with when you owe him for a relic. */
@@ -689,6 +705,19 @@ export const useGameStore = create<GameStore>()(
           finishRun('MENU');
         },
 
+        /** Leave the run where it is. Not while a shot is being played: only the table between shots is saved. */
+        saveAndQuit() {
+          const s = get();
+          if (!s.hasRun || s.phase === 'MENU' || inShot(s.phase)) return false;
+          set({ phase: 'MENU', saved: s.phase, bestRunScore: bestOf(s), targeting: null, hover: null, previewCardId: null, inspectorOpen: false });
+          return true;
+        },
+
+        resumeRun() {
+          const { saved } = get();
+          if (saved) set({ phase: saved, saved: null });
+        },
+
         recoverAfterReload() {
           const s = get();
           if (!s.hasRun) {
@@ -712,7 +741,7 @@ export const useGameStore = create<GameStore>()(
           if (!card || uid === s.lockedCardUid) return false;
           const def = CARD_BY_ID[card.cardId];
           if (s.chalk < cardCost(card)) return false;
-          if (def.targeting) {
+          if (def.targeting && !playsBlank(def.id, s.runBalls, s.tableIds)) {
             set({ targeting: { uid, cardId: def.id, kind: def.targeting.kind, picks: [], min: def.targeting.min, max: def.targeting.max } });
             return true;
           }

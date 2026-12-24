@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { playMusic, sfx, unlockAudio } from '../game/audio';
 import { shakeScreen } from '../game/engine';
+import { LEVELS } from '../game/content';
 import type { Level, Mode, Rules } from '../game/types';
-import { useGameStore } from '../store/gameStore';
+import { inShot, useGameStore, venueName } from '../store/gameStore';
+import { Index } from './Index';
 import { ModeWall } from './ModeWall';
 
-type View = 'main' | 'settings' | 'credits' | 'abandon' | 'modes';
+type View = 'main' | 'settings' | 'credits' | 'abandon' | 'modes' | 'replace';
 
 /** Butcher paper slapped onto the table, then each piece of ink stamped on. */
 export function Paper({ children }: { children: ReactNode }) {
@@ -18,7 +20,7 @@ export function Paper({ children }: { children: ReactNode }) {
     }, 170);
     return () => clearTimeout(hit);
   }, []);
-  return <div className="paper w-[440px] max-w-full px-12 pb-10 pt-9">{children}</div>;
+  return <div className="paper w-[440px] max-w-full px-12 pb-10 pt-9 phone:pb-6 phone:pt-5">{children}</div>;
 }
 
 /** Stamped in `order` after the headline, each with its own gunshot. */
@@ -39,9 +41,10 @@ export function Ink({ order = 0, className = '', children }: { order?: number; c
   );
 }
 
-export function Item({ onClick, children, primary, danger, autoFocus }: { onClick: () => void; children: ReactNode; primary?: boolean; danger?: boolean; autoFocus?: boolean }) {
+export function Item({ onClick, children, primary, danger, autoFocus, disabled }: { onClick: () => void; children: ReactNode; primary?: boolean; danger?: boolean; autoFocus?: boolean; disabled?: boolean }) {
   return (
     <button
+      disabled={disabled}
       autoFocus={autoFocus}
       onClick={() => {
         sfx.click();
@@ -63,8 +66,17 @@ export function Heading({ children }: { children: ReactNode }) {
 }
 
 export function TitleScreen() {
-  const { phase, best, newRun } = useGameStore(useShallow((s) => ({ phase: s.phase, best: s.bestRunScore, newRun: s.newRun })));
+  const { phase, best, newRun, resume, saved } = useGameStore(
+    useShallow((s) => ({
+      phase: s.phase,
+      best: s.bestRunScore,
+      newRun: s.newRun,
+      resume: s.resumeRun,
+      saved: s.saved && (s.mode === 'classic' ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${s.mode === 'devil' ? "Devil's Dealing, " : ''}${venueName(s.venueIndex)}, rack ${s.rackIndex + 1} of 3`),
+    })),
+  );
   const [view, setView] = useState<View>('main');
+  const [index, setIndex] = useState(false);
   if (phase !== 'MENU') return null;
   const start = (mode: Mode, level?: Level, rules?: Rules) => {
     unlockAudio();
@@ -84,26 +96,36 @@ export function TitleScreen() {
               <Ink order={1}>
                 <p className="mt-2 text-[17px] font-medium">Stack the deck. Bend the felt.</p>
               </Ink>
-              <Ink order={2} className="mt-8">
+              <Ink order={2} className="mt-8 phone:mt-4">
                 <Item
                   primary
                   onClick={() => {
                     unlockAudio();
-                    setView('modes');
+                    if (saved) resume();
+                    else setView('modes');
                   }}
                 >
-                  Play
+                  {saved ? 'Continue' : 'Play'}
+                  {saved && <span className="block pb-1 font-ui text-[14px] font-medium leading-5">{saved}</span>}
                 </Item>
               </Ink>
               <div className="relative mt-3">
-                <Ink order={3}>
+                {saved && (
+                  <Ink order={3}>
+                    <Item onClick={() => setView('replace')}>New game</Item>
+                  </Ink>
+                )}
+                <Ink order={saved ? 4 : 3}>
+                  <Item onClick={() => setIndex(true)}>Index</Item>
+                </Ink>
+                <Ink order={saved ? 5 : 4}>
                   <Item onClick={() => setView('settings')}>Settings</Item>
                 </Ink>
-                <Ink order={4}>
+                <Ink order={saved ? 6 : 5}>
                   <Item onClick={() => setView('credits')}>Credits</Item>
                 </Ink>
                 {best > 0 && (
-                  <Ink order={5} className="pointer-events-none absolute -right-5 -top-1">
+                  <Ink order={saved ? 7 : 6} className="pointer-events-none absolute -right-5 -top-1">
                     <div className="best-stamp inked">
                       <span className="text-[13px] font-semibold">Best run</span>
                       <span className="font-display text-[30px] leading-none tabular-nums">{best.toLocaleString()}</span>
@@ -112,11 +134,29 @@ export function TitleScreen() {
                 )}
               </div>
             </div>
+          ) : view === 'replace' ? (
+            <div key="replace" className="text-center">
+              <Heading>Start over?</Heading>
+              <Ink order={1}>
+                <p className="mt-3 text-[15px] leading-6">There is room for one saved game. Yours ({saved}) is lost once a new one starts.</p>
+              </Ink>
+              <Ink order={2} className="mt-6">
+                <Item primary autoFocus onClick={() => setView('main')}>
+                  Keep it
+                </Item>
+              </Ink>
+              <Ink order={3}>
+                <Item danger onClick={() => setView('modes')}>
+                  New game
+                </Item>
+              </Ink>
+            </div>
           ) : (
             <SubView view={view} onBack={() => setView('main')} />
           )}
         </Paper>}
       </div>
+      {index && <Index onClose={() => setIndex(false)} />}
     </div>
   );
 }
@@ -124,6 +164,8 @@ export function TitleScreen() {
 /** Opened by the Menu button during a run. A native dialog, so focus stays inside and Escape closes it. */
 export function PauseMenu({ onClose }: { onClose: () => void }) {
   const quit = useGameStore((s) => s.quitToMenu);
+  const save = useGameStore((s) => s.saveAndQuit);
+  const busy = useGameStore((s) => inShot(s.phase));
   const classic = useGameStore((s) => s.mode === 'classic');
   const abandon = classic ? 'Quit game' : 'Abandon run';
   const [view, setView] = useState<View>('main');
@@ -156,6 +198,11 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
               <Item onClick={() => setView('credits')}>Credits</Item>
             </Ink>
             <Ink order={4}>
+              <Item disabled={busy} onClick={() => save() && onClose()}>
+                {busy ? 'Save after this shot' : 'Save and quit'}
+              </Item>
+            </Ink>
+            <Ink order={5}>
               <Item danger onClick={() => setView('abandon')}>
                 {abandon}
               </Item>

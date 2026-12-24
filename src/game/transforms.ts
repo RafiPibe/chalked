@@ -82,7 +82,7 @@ export function scoredValue(b: Ident, modifier: Modifier | null): number {
 }
 
 export function previewLabel(b: Ident, modifier: Modifier | null): string {
-  return `${identLabel(b)} (${scoredValue(b, modifier)})`;
+  return `${identLabel(b)} (${scoredValue(b, modifier)}${b.suit === 'solid' ? `, +${SCORE.solid}×` : ''})`;
 }
 
 export function formatBeforeAfter(before: Ident, after: Ident, modBefore: Modifier | null, modAfter: Modifier | null = modBefore): string {
@@ -105,6 +105,10 @@ export function applyBallTransform(cardId: string, ball: RunBall, streak: RunStr
   switch (cardId) {
     case 'suit_flip':
       if (cur.suit === 'eight') return null;
+      next = suitFlip(cur);
+      break;
+    case 'fresh_coat':
+      if (cur.suit !== 'stripe') return null;
       next = suitFlip(cur);
       break;
     case 'bump_up':

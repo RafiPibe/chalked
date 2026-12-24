@@ -56,12 +56,12 @@ export const SPIN_SIDE = 0.38;
 // ── Run structure ───────────────────────────────────────────────────
 export const VENUES = ['Dive Bar', 'Neon Parlor', 'High-Roller Lounge', 'Grand Final'] as const;
 export const RACKS_PER_VENUE = 3;
-// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 95 / 89 / 81 / 74%, and wins about 1 run in 4.
+// Set with `npm run balance`: a decent bot (0.6° aim error) clears rack 1 ~99% of the time, boss racks 96 / 87 / 84 / 72%, and wins about 1 run in 4.
 export const TARGET_SCORES: number[][] = [
-  [300, 700, 1200],
-  [1800, 2600, 3500],
-  [3900, 5100, 6000],
-  [6400, 7500, 8600],
+  [400, 900, 1600],
+  [2400, 3400, 4600],
+  [5200, 6800, 7900],
+  [8500, 9900, 11300],
 ];
 
 /** Endless, past the Grand Final: every rack asks for half as much again as the one before. */
@@ -122,6 +122,8 @@ export const SCORE = {
   multiPot: 0.5,
   clean: 25,
   runStep: 1,
+  solid: 1, // mult of any solid potted, to make up for the lower numbers: a bot then picks solids and stripes equally often
+  flushStep: 0.5,
   pair: 1.5, // for each earlier pot of the same number this rack
 };
 

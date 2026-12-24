@@ -722,6 +722,10 @@ button:disabled {
 .plaque:disabled {
   filter: grayscale(0.5) brightness(0.6);
 }
+.plaque[aria-pressed='true'] {
+  color: #2e2009;
+  background: linear-gradient(165deg, #f0d79a, #b8914c 65%, #d3ad66);
+}
 .plaque:active {
   transform: translateY(1px);
 }
@@ -804,9 +808,9 @@ button:disabled {
 /* The house chalkboard, hung over the right side of the table. */
 .chalkboard {
   position: fixed;
-  inset: auto 16px 220px auto;
+  inset: auto 16px 190px auto;
   width: 336px;
-  max-height: calc(var(--app-h) - 236px);
+  max-height: calc(var(--app-h) - 206px);
   overflow: auto;
   margin: 0;
   padding: 14px 18px 10px;
@@ -1452,6 +1456,10 @@ button:disabled {
 }
 .paper-item:hover {
   background: rgb(42 26 14 / 0.13);
+}
+.paper-item:disabled {
+  opacity: 0.45;
+  background: none;
 }
 .paper-item:active {
   transform: scale(0.97);

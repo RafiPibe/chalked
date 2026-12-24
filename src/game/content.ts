@@ -21,12 +21,15 @@ export const CARDS: CardDef[] = [
   { id: 'power_break', name: 'Power Break', cost: 1, archetype: 'chaos', text: '+35% shot power. First hit knocks harder.' },
   { id: 'stripe_fever', name: 'Stripe Fever', cost: 1, archetype: 'scoring', text: 'Stripes potted score their value twice.' },
   { id: 'solid_surge', name: 'Solid Surge', cost: 1, archetype: 'scoring', text: 'Solids potted gain +60 base and +0.8× mult.' },
+  { id: 'snowball', name: 'Snowball', cost: 1, archetype: 'scoring', text: 'Solids potted add +0.5× mult for each solid potted this rack.' },
+  { id: 'solid_gold', name: 'Solid Gold', cost: 1, archetype: 'scoring', text: 'Every solid potted pays $3.' },
   { id: 'rail_tax', name: 'Rail Tax', cost: 1, archetype: 'scoring', text: '+20 base for every cushion touched by any ball.' },
   { id: 'clean_sweep', name: 'Clean Sweep', cost: 1, archetype: 'scoring', text: 'Double Clean Pocket bonuses. +0.5× mult per clean pot.' },
   { id: 'mulligan_chalk', name: 'Mulligan Chalk', cost: 0, archetype: 'rule', text: 'Scratch and the shot is refunded. Streak kept too.' },
   { id: 'early_eight', name: 'Early Eight', cost: 2, archetype: 'rule', text: '8-balls score normally and add +3.0× mult. No bust.' },
   { id: 'chalk_reserve', name: 'Chalk Reserve', cost: 0, archetype: 'rule', text: '+1 Chalk this shot. Draw 1 card.' },
   { id: 'suit_flip', name: 'Suit Flip', cost: 1, archetype: 'transform', permanent: true, text: 'Flip 1 ball to its color twin (3↔11).', targeting: { kind: 'balls', min: 1, max: 1, eligible: nonEight } },
+  { id: 'fresh_coat', name: 'Fresh Coat', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 stripes become their solid twins (11→3).', targeting: { kind: 'balls', min: 1, max: 2, eligible: (b) => b.suit === 'stripe' } },
   { id: 'bump_up', name: 'Bump Up', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go up by 2 (skips 8). After 15 comes 1.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
   { id: 'drop_and_cash', name: 'Drop & Cash', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go down by 2 (skips 8). +$2 each.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
   { id: 'mirror_ball', name: 'Mirror Ball', cost: 2, archetype: 'transform', permanent: true, text: 'The first ball you pick becomes a copy of the second.', targeting: { kind: 'balls', min: 2, max: 2, eligible: anyBall } },
@@ -73,6 +76,9 @@ export const RELICS: RelicDef[] = [
   { id: 'lowballing', name: 'Lowballing', text: 'Everything in the shop is 25% off.', price: 9 },
   { id: 'lucky_seven', name: 'Lucky 7', text: 'Every 7 potted pays $7.', price: 8 },
   { id: 'small_fry', name: 'Small Fry', text: 'Balls 1 to 3 add +100 base when potted.', price: 9 },
+  { id: 'elevator_shoes', name: 'Elevator Shoes', text: 'Solids score the value of their stripe twin (3 pays as 11).', price: 10 },
+  { id: 'solid_ground', name: 'Solid Ground', text: 'A Flush of solids pays triple.', price: 9 },
+  { id: 'underdog', name: 'Underdog', text: '×2 mult if every ball you pot is a solid.', price: 16, rare: true },
 ];
 
 /** What a shop price comes to for this player. Rounded down, never free. */

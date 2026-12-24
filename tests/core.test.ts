@@ -3,8 +3,8 @@ import { BallReturn, traySlot } from '../src/game/ballReturn';
 import { judge, judgeDuel, legalBalls, pays } from '../src/game/classic';
 import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, HEAD_SPOT, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo, type Seg, type SimBall } from '../src/game/physics';
-import { advanceStreak, EMPTY_STREAK, scoreHeat, scoreShot } from '../src/game/scoring';
-import { bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
+import { advanceStreak, EMPTY_STREAK, flushWith, scoreHeat, scoreShot } from '../src/game/scoring';
+import { applyBallTransform, bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
 import { devils, freshRunBalls, laserCardToRelic, mine, relicSlots, useGameStore } from '../src/store/gameStore';
 
@@ -58,7 +58,8 @@ describe('scoring formula', () => {
     const pair = scoreShot(input([pot(5, 0)], { pottedNumbers: [5, 9] }));
     expect(pair.mult).toBeCloseTo(first.mult + 1.5);
     expect(pair.items.map((i) => i.label)).toContain('Pair of 5s');
-    expect(scoreShot(input([pot(5, 0)], { pottedNumbers: [5, 5] })).mult).toBeCloseTo(first.mult + 3);
+    // the third 5 is also the third solid in a row
+    expect(scoreShot(input([pot(5, 0)], { pottedNumbers: [5, 5] })).mult).toBeCloseTo(first.mult + 3 + 1);
     // both in one shot
     const both = scoreShot(input([{ ...pot(5, 0), id: 1 }, { ...pot(5, 1), id: 2 }]));
     expect(both.items.filter((i) => i.label === 'Pair of 5s')).toHaveLength(1);
@@ -74,11 +75,11 @@ describe('scoring formula', () => {
     expect(scoreShot(input([], { played })).items).toHaveLength(0);
   });
 
-  it('clean 1 → 2 → 3 from idle scores 1425', () => {
+  it('clean 1 → 2 → 3 from idle scores 2708', () => {
     const r = scoreShot(input([pot(1, 0), pot(2, 1), pot(3, 2)]));
     expect(r.base).toBe(285);
-    expect(r.mult).toBeCloseTo(5);
-    expect(r.total).toBe(1425);
+    expect(r.mult).toBeCloseTo(5 + 3 + 1.5); // three solids, and a flush of three
+    expect(r.total).toBe(2708);
     expect(r.nextStreak.lastPottedNumber).toBe(3);
     expect(r.nextStreak.rackRunSequence).toHaveLength(3);
   });
@@ -86,7 +87,7 @@ describe('scoring formula', () => {
   it('bank shot and combination add mult; glass scores 2.5×', () => {
     const r = scoreShot(input([pot(5, 0, { bankShot: true, cleanPocket: false, comboLinks: 2, modifier: 'glass' })]));
     expect(r.base).toBe(Math.round(100 * 2.5));
-    expect(r.mult).toBeCloseTo(1 + 1.5 + 2);
+    expect(r.mult).toBeCloseTo(1 + 1 + 1.5 + 2);
   });
 
   it('scratch voids the shot unless Mulligan Chalk is played', () => {
@@ -95,6 +96,54 @@ describe('scoring formula', () => {
     expect(m.total).toBeGreaterThan(0);
     expect(m.mulliganed).toBe(true);
     expect(m.nextStreak.lastPottedNumber).toBe(1);
+  });
+});
+
+describe('solids and stripes', () => {
+  const score = (pots: PottedBall[], over: Partial<ScoringInput> = {}) => scoreShot(input(pots, over));
+
+  it('a solid adds mult, a stripe or an 8 does not', () => {
+    expect(score([pot(3, 0)]).mult).toBeCloseTo(2);
+    expect(score([pot(11, 0)]).mult).toBeCloseTo(1);
+    expect(score([pot(8, 0)]).mult).toBeCloseTo(1);
+  });
+
+  it('a flush grows with each ball of the same suit in a row, across shots, and an 8 or the other suit ends it', () => {
+    expect([flushWith([], 'solid'), flushWith([12, 3, 5], 'solid'), flushWith([3, 5, 12], 'solid'), flushWith([3, 8], 'solid'), flushWith([8], 'eight')]).toEqual([1, 3, 1, 1, 0]);
+    expect(score([pot(14, 0)], { pottedNumbers: [9, 12] }).mult).toBeCloseTo(1 + 1);
+    expect(score([pot(14, 0), pot(9, 1)]).items.filter((i) => i.label.startsWith('Flush')).map((i) => i.value)).toEqual([0.5]);
+    expect(score([pot(14, 0), pot(3, 1)]).items.some((i) => i.label.startsWith('Flush'))).toBe(false);
+  });
+
+  it('Snowball counts every solid this rack and Solid Gold pays for each', () => {
+    const over = { pottedNumbers: [1, 12, 5, 13] };
+    expect(score([pot(3, 0)], { ...over, played: ['snowball'] }).mult - score([pot(3, 0)], over).mult).toBeCloseTo(1.5);
+    expect(score([pot(11, 0)], { ...over, played: ['snowball'] }).mult).toBeCloseTo(score([pot(11, 0)], over).mult);
+    expect(score([pot(3, 0), pot(5, 1), pot(11, 2)], { played: ['solid_gold'] }).chips).toBe(6);
+  });
+
+  it('Fresh Coat turns stripes solid and nothing else', () => {
+    const balls = freshRunBalls();
+    expect(applyBallTransform('fresh_coat', balls[10], EMPTY_STREAK)?.next).toMatchObject({ id: 11, number: 3, suit: 'solid' });
+    expect(applyBallTransform('fresh_coat', balls[2], EMPTY_STREAK)).toBeNull();
+    expect(applyBallTransform('fresh_coat', balls[7], EMPTY_STREAK)).toBeNull();
+  });
+
+  it('Elevator Shoes, Solid Ground and Underdog lift solids only', () => {
+    const lift = (pots: PottedBall[], relic: string, over: Partial<ScoringInput> = {}) => [score(pots, { ...over, relics: [relic] }), score(pots, over)] as const;
+    let [on, off] = lift([pot(3, 0), pot(12, 1)], 'elevator_shoes');
+    expect(on.base - off.base).toBe(80);
+    [on, off] = lift([pot(3, 0, { modifier: 'glass' })], 'elevator_shoes');
+    expect(on.base - off.base).toBe(200);
+    [on, off] = lift([pot(3, 0)], 'solid_ground', { pottedNumbers: [1, 5] });
+    expect(on.mult - off.mult).toBeCloseTo(2);
+    [on, off] = lift([pot(11, 0)], 'solid_ground', { pottedNumbers: [9, 12] });
+    expect(on.mult).toBeCloseTo(off.mult);
+    [on, off] = lift([pot(3, 0), pot(5, 1)], 'underdog');
+    expect(on.total).toBe(2 * off.total);
+    [on, off] = lift([pot(3, 0), pot(12, 1)], 'underdog');
+    expect(on.total).toBe(off.total);
+    expect(score([], { relics: ['underdog'] }).items).toEqual([]);
   });
 });
 
@@ -165,10 +214,10 @@ describe('Cloud 9 and friends', () => {
     expect(total([pot(1, 0)], beer)).toBe(total([pot(1, 0)]));
     expect(scoreShot(input([], beer)).chips).toBe(-3);
     const call = { played: ['last_call'] };
-    expect(total([pot(1, 0)], { ...call, lastShot: true })).toBe(3 * total([pot(1, 0)]));
+    expect(total([pot(9, 0)], { ...call, lastShot: true })).toBe(3 * total([pot(9, 0)]));
     expect(total([pot(1, 0)], call)).toBe(total([pot(1, 0)]));
     const coin = { played: ['double_or_nothing'] };
-    expect(total([pot(1, 0)], { ...coin, coinHeads: true })).toBe(2 * total([pot(1, 0)]));
+    expect(total([pot(9, 0)], { ...coin, coinHeads: true })).toBe(2 * total([pot(9, 0)]));
     expect(total([pot(1, 0)], coin)).toBe(total([pot(1, 0)]));
     expect(scoreShot(input([pot(1, 0)], coin)).items.at(-1)?.coin).toBe('tails');
     expect(scoreShot(input([], coin)).items).toEqual([]); // nothing to double, no flip
@@ -515,6 +564,38 @@ describe('undo rollback before shooting', () => {
     expect(st.hand.map((c) => c.uid)).toContain('a');
   });
 
+  it('a card with nothing to pick plays blank, and comes back to hand if a target returns', () => {
+    const g = useGameStore;
+    // 11 is the only stripe left
+    const runBalls = freshRunBalls().map((b) => (b.number > 8 && b.id !== 11 ? { ...b, number: b.number - 8, suit: 'solid' as const } : b));
+    const hand = [{ uid: 'x', cardId: 'fresh_coat' }, { uid: 'y', cardId: 'fresh_coat', finish: 'foil' as const }];
+    g.setState({ runBalls, hand, turnSnapshot: { ...g.getState().turnSnapshot!, runBalls, hand } });
+
+    g.getState().playCard('x');
+    expect(g.getState().targeting?.cardId).toBe('fresh_coat'); // a stripe is up, so it has to be picked
+    g.getState().pickTarget(11);
+    g.getState().confirmTargeting();
+    const before = g.getState().runBalls;
+
+    expect(g.getState().playCard('y')).toBe(true);
+    expect(g.getState().targeting).toBeNull();
+    expect(g.getState().played.map((p) => [p.uid, p.finish])).toEqual([['x', undefined], ['y', 'foil']]);
+    expect(g.getState().chalk).toBe(1);
+    expect(g.getState().runBalls).toEqual(before);
+
+    g.getState().unplayCard('x'); // the 11 is a stripe again
+    expect(g.getState().played).toEqual([]);
+    expect(g.getState().hand.map((c) => c.uid).sort()).toEqual(['x', 'y']);
+    expect(g.getState().chalk).toBe(3);
+  });
+
+  it('Mirror Ball plays blank with one ball left', () => {
+    const g = useGameStore;
+    g.setState({ tableIds: [3], hand: [{ uid: 'm', cardId: 'mirror_ball' }] });
+    expect(g.getState().playCard('m')).toBe(true);
+    expect([g.getState().targeting, g.getState().played.length]).toEqual([null, 1]);
+  });
+
   it('Clear Selected Cards restores the full pre-shot snapshot', () => {
     const s = useGameStore.getState();
     s.playCard('c');
@@ -698,6 +779,38 @@ describe('the Bouncer', () => {
       expect(new Set(sealed).size).toBe([1, 2, 3, 4, 4][venueIndex]);
       expect([0, 2, 3, 5].some((p) => !sealed.includes(p))).toBe(true);
     }
+  });
+});
+
+describe('save and quit', () => {
+  const st = () => useGameStore.getState();
+
+  it('parks a run on the title screen and picks it up where it was', () => {
+    st().newRun();
+    useGameStore.setState({ chips: 23, relics: ['small_fry'], runScore: 5_000_000, venueIndex: 1 });
+    const { hand, tableIds, tableNonce } = st();
+    expect(st().saveAndQuit()).toBe(true);
+    expect([st().phase, st().saved, st().hasRun]).toEqual(['MENU', 'AIMING', true]);
+    expect(st().bestRunScore).toBe(5_000_000); // kept even if a new game replaces this one
+    st().recoverAfterReload(); // closing the tab on the title screen changes nothing
+    expect([st().phase, st().saved]).toEqual(['MENU', 'AIMING']);
+    st().resumeRun();
+    expect(st()).toMatchObject({ phase: 'AIMING', saved: null, chips: 23, relics: ['small_fry'], hand, tableIds, tableNonce });
+    useGameStore.setState({ bestRunScore: 0 });
+  });
+
+  it('waits for a shot to finish, and a new or ended run leaves nothing to continue', () => {
+    st().newRun();
+    for (const phase of ['SIMULATING', 'SCORING'] as const) {
+      useGameStore.setState({ phase });
+      expect(st().saveAndQuit()).toBe(false);
+    }
+    useGameStore.setState({ phase: 'SHOP' });
+    expect(st().saveAndQuit()).toBe(true);
+    st().newRun('classic');
+    expect([st().phase, st().saved]).toEqual(['AIMING', null]);
+    st().quitToMenu();
+    expect([st().saveAndQuit(), st().saved]).toEqual([false, null]);
   });
 });
 

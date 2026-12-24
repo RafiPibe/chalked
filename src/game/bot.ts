@@ -33,7 +33,7 @@ export interface Plan {
   wash?: 'solid' | 'stripe';
 }
 
-const ON_BALL = ['suit_flip', 'bump_up', 'drop_and_cash', 'dial_in', 'wild_eight'];
+const ON_BALL = ['suit_flip', 'fresh_coat', 'bump_up', 'drop_and_cash', 'dial_in', 'wild_eight'];
 /** Cards the bot has no plan for. */
 export const UNUSED = ['mirror_ball', 'ghost_ball'];
 

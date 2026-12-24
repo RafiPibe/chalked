@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { SCORE } from '../game/config';
 import { MODIFIER_BY_ID } from '../game/content';
-import { nextTargetNumbers, runStepBonus } from '../game/scoring';
+import { flushBonus, flushWith, formatNumber, nextTargetNumbers, runStepBonus } from '../game/scoring';
 import { applyBallTransform, effectiveIdent, formatBeforeAfter, identLabel, isMutated, mirrorBall, previewLabel, scoredValue, suitName } from '../game/transforms';
 import { bridgeActive, useGameStore } from '../store/gameStore';
 import { touch } from '../viewport';
@@ -68,6 +68,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
     const nexts = nextTargetNumbers(s.streak, bridgeActive(s));
     const inRun = !inShop && nexts.includes(eff.number);
     const same = inShop ? 0 : s.potted.filter((n) => n === eff.number).length;
+    const flush = inShop ? 0 : flushWith(s.potted, eff.suit);
     const runLen = s.streak.rackRunSequence.length + 1;
 
     let preview: { text: string; warn?: string } | null = null;
@@ -104,6 +105,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
             <div className="text-[13px] leading-4">
               Base <span className="font-semibold tabular-nums">{value}</span>
               {ball.modifier === 'glass' && <span> (×2.5 glass)</span>}
+              {eff.suit === 'solid' && <span>, +{formatNumber(SCORE.solid)}× mult</span>}
               {s.temp[ball.id] && <span className="text-[#0f5a51]">, washed this shot</span>}
             </div>
           </div>
@@ -133,6 +135,11 @@ export function BallTooltip({ width, height }: { width: number; height: number }
         {inRun && (
           <div className="mt-2 text-[12px] font-semibold text-[#8a4b08]">
             Next in run, +{runStepBonus(runLen).toFixed(1)}× mult
+          </div>
+        )}
+        {flush > 1 && (
+          <div className="mt-2 text-[12px] font-semibold text-[#0f5a51]">
+            Flush of {flush}, +{flushBonus(flush).toFixed(1)}× mult
           </div>
         )}
         {same > 0 && (

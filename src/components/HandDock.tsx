@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { CARD_BY_ID, cardCost, finishName } from '../game/content';
 import { engine } from '../game/engine';
-import { mine, useGameStore } from '../store/gameStore';
+import { mine, playsBlank, useGameStore } from '../store/gameStore';
 import { pageStep, TAP, touch } from '../viewport';
 import { CardView } from './CardView';
 import { ComboBoard } from './ComboBoard';
@@ -64,6 +64,8 @@ export function HandDock() {
       chalk: mine(st).chalk,
       locked: mine(st).lockedCardUid,
       targeting: st.targeting,
+      runBalls: st.runBalls,
+      tableIds: st.tableIds,
       play: st.playCard,
       throwAway: st.discardCard,
       clear: st.clearPlayed,
@@ -152,6 +154,7 @@ export function HandDock() {
             const active = s.targeting?.uid === c.uid;
             const usable = aiming && !locked && !s.targeting;
             const open = usable && picked === c.uid;
+            const blank = open && playsBlank(c.cardId, s.runBalls, s.tableIds);
             const held = s.heldSince?.some((h) => h.uid === c.uid);
             const mid = (s.hand.length - 1) / 2;
             return (
@@ -186,8 +189,8 @@ export function HandDock() {
                 </button>
                 {open && (
                   <div className="absolute bottom-full left-16 flex -translate-x-1/2 gap-1 pb-1.5 phone:bottom-auto phone:left-auto phone:right-full phone:top-1/2 phone:-translate-y-1/2 phone:translate-x-0 phone:flex-col phone:pb-0 phone:pr-1.5">
-                    <button className="stub stub-play" disabled={!affordable} onClick={() => play(c.uid)}>
-                      {affordable ? 'Play' : 'No chalk'}
+                    <button className="stub stub-play" disabled={!affordable} title={blank ? 'No ball left for it to change. A finish on it still counts' : undefined} onClick={() => play(c.uid)}>
+                      {!affordable ? 'No chalk' : blank ? 'Play blank' : 'Play'}
                     </button>
                     <button
                       className="stub"
@@ -233,7 +236,7 @@ export function HandDock() {
  * Hovering or tapping fans them out, and then a click on one takes it back.
  */
 export function PlayedCards() {
-  const s = useGameStore(useShallow((st) => ({ played: st.turn === 'you' ? st.played : NONE, aiming: st.phase === 'AIMING', picking: !!st.targeting && st.targeting.kind !== 'choice', unplay: st.unplayCard })));
+  const s = useGameStore(useShallow((st) => ({ played: st.turn === 'you' && st.phase !== 'MENU' ? st.played : NONE, aiming: st.phase === 'AIMING', picking: !!st.targeting && st.targeting.kind !== 'choice', unplay: st.unplayCard })));
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

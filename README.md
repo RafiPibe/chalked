@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-Open the address it prints, usually http://localhost:5173. There is no server or account: your run is saved in the browser's `localStorage`.
+Open the address it prints, usually http://localhost:5173. There is no server or account: your run is saved in the browser's `localStorage`. **Save and quit** in the menu goes back to the title screen, where **Continue** picks the run up again. There is one save, shared by all three modes.
 
 Other commands:
 
@@ -54,7 +54,7 @@ Run out of shots below the target and the run is over. Win all 12 racks and you 
 
 ### Scoring
 
-Each shot scores **base × mult**. A ball is worth 50 base plus 10 times its number, so the 7 is worth 120. These add more:
+Each shot scores **base × mult**. A ball is worth 50 base plus 10 times its number, so the 7 is worth 120. Stripes have the bigger numbers, so every solid also adds +1× mult. These add more:
 
 | Combo | How | Pays |
 | --- | --- | --- |
@@ -63,6 +63,7 @@ Each shot scores **base × mult**. A ball is worth 50 base plus 10 times its num
 | Combination | One ball knocks in the next | +1× per link |
 | Multi-pot | Each extra ball in one shot | +0.5× |
 | Run | Pot the next number up (3, 4, 5) | +1×, then +2×, +3×… |
+| Flush | Pot solids or stripes in a row, even over a miss | +0.5×, then +1×, +1.5×… |
 | Pair | Pot the same number twice in a rack | +1.5×, and more for a third |
 | Finish on an 8 | Win the rack with an 8 | Double chips |
 | Clear the table | If you are still short of the target | +500 × rack number |
@@ -87,14 +88,14 @@ A miss ends your Run. Pot the cue ball and the shot scores nothing. Pot the 8 wh
 | Undo cards | **Take cards back** | **Take cards back** |
 | Spin | Click the cue ball at the bottom right | Tap the cue ball, then set the mark |
 
-Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game.
+Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game. **Index** on the title screen lists every ball, card and relic.
 
 ## Code layout
 
 | Path | What |
 | --- | --- |
 | `src/game/config.ts` | Table size, physics constants, target score curve, prices, ball colours |
-| `src/game/content.ts` | 25 cards, 17 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
+| `src/game/content.ts` | 28 cards, 20 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
 | `src/game/physics.ts` | Fixed-step (60 Hz × 10) circle physics, telemetry, aim raycast, rack layout |
 | `src/game/scoring.ts` | Pure shot scoring + Run Streak progression |
 | `src/game/transforms.ts` | Pure ball transform helpers (skip-8 math, twins, previews) |
