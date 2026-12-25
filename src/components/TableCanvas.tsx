@@ -75,7 +75,7 @@ function TargetingBar() {
   if (!t) {
     if (s.ballInHand)
       return <div className="tape">{call}Ball in hand, {touch ? 'drag it to a clear spot and let go' : 'click a clear spot to place the cue ball'}</div>;
-    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}{!s.told && (touch ? '. Drag to aim, pull the bar to shoot, slide the cue ball along the line' : '. Drag the cue ball to move it along the line')}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot{s.open && ', the first ball you pot picks your suit'}</div>;
+    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}{touch && !s.told && '. Drag to aim, pull the bar to shoot'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot{s.open && ', the first ball you pot picks your suit'}</div>;
   }
 
   const def = CARD_BY_ID[t.cardId];
