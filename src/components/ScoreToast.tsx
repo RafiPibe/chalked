@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { formatChips, formatNumber, scoreHeat } from '../game/scoring';
 import type { LineItem } from '../game/types';
-import { useGameStore } from '../store/gameStore';
+import { TOUR, useGameStore } from '../store/gameStore';
 import { pageStep, TAP } from '../viewport';
 import { LaughingSkull } from './DoomIntro';
 import { Flames } from './Flames';
@@ -46,7 +46,7 @@ function flyToHud(el: HTMLDivElement | null) {
 
 /** Step-by-step scoring breakdown shown while the SCORING phase plays out. */
 export function ScoreToast() {
-  const { bot, breakdown, shown, coinInAir, phase, isBreak, score, target, fresh } = useGameStore(useShallow((s) => ({ bot: s.turn === 'bot', score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, coinInAir: s.coinInAir, phase: s.phase, isBreak: s.isBreak, fresh: s.hint < 3 })));
+  const { bot, breakdown, shown, coinInAir, phase, isBreak, score, target, fresh } = useGameStore(useShallow((s) => ({ bot: s.turn === 'bot', score: s.currentScore, target: s.targetScore, breakdown: s.breakdown, shown: s.breakdownShown, coinInAir: s.coinInAir, phase: s.phase, isBreak: s.isBreak, fresh: s.hint < TOUR.length })));
   const luck = useMemo(Math.random, [breakdown]);
   if (phase !== 'SCORING' || !breakdown) return null;
   const items = breakdown.items.slice(0, shown);

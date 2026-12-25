@@ -5,7 +5,7 @@ import { RACKS_PER_VENUE, VENUES } from '../game/config';
 import { BOSS_BY_ID, DEAL_BY_ID, LEVELS } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { Phase, RunStreakState, ScoringResult, Side } from '../game/types';
-import { bridgeActive, devils, globalRack, groupDuel, groupOf, mine, ranOut, useGameStore, venueName } from '../store/gameStore';
+import { bridgeActive, devils, globalRack, groupDuel, groupOf, mine, ranOut, tourStep, useGameStore, venueName } from '../store/gameStore';
 import { Help } from './Help';
 import { PauseMenu } from './Menu';
 import { BallSwatch } from './BallSwatch';
@@ -59,7 +59,7 @@ export function TopHud() {
     <header className="wood-rail relative z-40 flex h-[76px] shrink-0 items-center gap-4 px-4 max-[1100px]:gap-3 max-[1100px]:px-3 phone:h-full phone:w-[108px] phone:flex-col phone:items-stretch phone:gap-1.5 phone:p-1.5">
       {/* Scoreboard: a slate let into the wood */}
       <div className="score-slate flex shrink-0 items-center gap-6 max-[1100px]:gap-4 phone:flex-col phone:items-stretch phone:gap-1.5">
-      <div className="min-w-48 whitespace-nowrap max-[1100px]:min-w-40 phone:min-w-0">
+      <div data-tour="shots" className="min-w-48 whitespace-nowrap max-[1100px]:min-w-40 phone:min-w-0">
         <div className="text-[12px] leading-4 text-[#c9cfc8] phone:whitespace-normal phone:text-[11px] phone:leading-[13px]">
           {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : (
             <>
@@ -88,7 +88,7 @@ export function TopHud() {
       </div>
 
       <div className="contents phone:grid phone:grid-cols-[1fr_auto] phone:gap-x-1 phone:gap-y-1">
-      {!classic && <Stat label="Shots" value={s.shots} warn={s.shots <= 2} />}
+      {!classic && <Stat label="Shots" value={s.shots} warn={s.shots <= 2} tour="shots" />}
       {duel && <Stat label="His shots" value={s.devilShots} />}
       {!classic && <Stat label="Chips" value={`$${s.chips}`} />}
       <div className="contents phone:hidden">{!classic && <Stat label="Rack" value={s.venueIndex < VENUES.length ? `${globalRack(s)}/${VENUES.length * RACKS_PER_VENUE}` : globalRack(s)} />}</div>
@@ -228,9 +228,9 @@ function Beads({ pct, duel }: { pct: number; duel: boolean }) {
   );
 }
 
-function Stat({ label, value, warn }: { label: string; value: string | number; warn?: boolean }) {
+function Stat({ label, value, warn, tour }: { label: string; value: string | number; warn?: boolean; tour?: string }) {
   return (
-    <div>
+    <div data-tour={tour}>
       <div className="text-[12px] leading-4 text-[#c9cfc8] phone:whitespace-nowrap phone:text-[11px] phone:leading-3">{label}</div>
       <div className={`chalked font-display text-[30px] leading-none tabular-nums phone:text-[24px] ${warn ? 'text-[#ff7a72]' : ''}`}>{value}</div>
     </div>
@@ -243,12 +243,14 @@ function StreakTracker({ streak, bridge }: { streak: RunStreakState; bridge: boo
     if (streak.rackRunSequence.length) setShown(streak.rackRunSequence);
   }, [streak.rackRunSequence]);
   const idle = streak.rackRunSequence.length === 0;
+  const touring = useGameStore((s) => tourStep(s) === 'run');
   const seq = shown.slice(-5);
   const nexts = nextTargetNumbers(streak, bridge);
   const nextLen = streak.rackRunSequence.length + 1;
   return (
     <div
-      className={`ball-trough flex h-11 shrink-0 items-center gap-2 whitespace-nowrap px-4 phone:h-auto phone:flex-wrap phone:justify-center phone:gap-1 phone:px-1.5 phone:py-1 ${idle ? 'phone:hidden' : ''}`}
+      data-tour="run"
+      className={`ball-trough flex h-11 shrink-0 items-center gap-2 whitespace-nowrap px-4 phone:h-auto phone:flex-wrap phone:justify-center phone:gap-1 phone:px-1.5 phone:py-1 ${idle && !touring ? 'phone:hidden' : ''}`}
       title="Run streak: pot consecutive numbers (1 → 2 → 3) for escalating mult"
     >
       <span className={`font-display text-[20px] leading-none text-amber phone:text-[17px] ${idle ? 'opacity-60' : ''}`}>Run</span>

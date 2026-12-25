@@ -130,7 +130,7 @@ export function HandDock() {
             <span className="phone:sr-only">Rack inspector</span>
           </button>
         </div>
-        <div className="phone:order-2 phone:flex phone:h-14 phone:items-center">
+        <div data-tour="chalk" className="w-fit phone:order-2 phone:flex phone:h-14 phone:items-center">
           <div className="mb-2 text-[12px] text-fg-3 phone:sr-only">
             Chalk <span className="tabular-nums text-fg-2">{s.chalk}</span>
           </div>
@@ -161,6 +161,7 @@ export function HandDock() {
             return (
               <div
                 key={c.uid}
+                data-tour="cards"
                 ref={(el) => {
                   if (el) slots.current.set(c.uid, el);
                   else slots.current.delete(c.uid);
@@ -189,7 +190,7 @@ export function HandDock() {
                   <CardView cardId={c.cardId} finish={c.finish} dim={aiming && !affordable && !locked} locked={locked} selected={open || active} />
                 </button>
                 {open && (
-                  <div className="absolute bottom-full left-16 flex -translate-x-1/2 gap-1 pb-1.5 phone:bottom-auto phone:left-auto phone:right-full phone:top-1/2 phone:-translate-y-1/2 phone:translate-x-0 phone:flex-col phone:pb-0 phone:pr-1.5">
+                  <div data-tour="cards" className="absolute bottom-full left-16 flex -translate-x-1/2 gap-1 pb-1.5 phone:bottom-auto phone:left-auto phone:right-full phone:top-1/2 phone:-translate-y-1/2 phone:translate-x-0 phone:flex-col phone:pb-0 phone:pr-1.5">
                     <button className="stub stub-play" disabled={!affordable} title={blank ? `${s.played.some((p) => p.cardId === c.cardId) && CARD_BY_ID[c.cardId].archetype !== 'transform' ? 'One is on this shot already, a second adds nothing' : 'No ball left for it to change'}. A finish on it still counts` : undefined} onClick={() => play(c.uid)}>
                       {!affordable ? 'No chalk' : blank ? 'Play blank' : 'Play'}
                     </button>

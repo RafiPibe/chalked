@@ -25,6 +25,13 @@ export function fitViewport() {
 /** A step on the screen, as the page sees it. */
 export const pageStep = (dx: number, dy: number) => (sideways ? { x: dy, y: -dx } : { x: dx, y: dy });
 
+/** Where an element is inside another, as the page sees it. */
+export function rectIn(root: Element, el: Element) {
+  const r = el.getBoundingClientRect();
+  const { x, y } = pointIn(root, { clientX: sideways ? r.right : r.left, clientY: r.top });
+  return sideways ? { x, y, w: r.height, h: r.width } : { x, y, w: r.width, h: r.height };
+}
+
 /** Where a pointer is inside an element, from its top left corner as the page sees it. */
 export function pointIn(el: Element, e: { clientX: number; clientY: number }) {
   const r = el.getBoundingClientRect();

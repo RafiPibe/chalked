@@ -824,6 +824,27 @@ button:disabled {
     margin: auto 0;
   }
 }
+/* The first-game tour: everything but the lit part goes dark. */
+.tour {
+  animation: tour-in 250ms ease-out;
+}
+.tour-dim {
+  background: rgb(8 6 5 / 0.72);
+}
+.tour-ring {
+  box-shadow:
+    0 0 0 3px #e6a23c,
+    0 0 22px 4px rgb(230 162 60 / 0.55);
+}
+/* the open board covers the note that points to it */
+body:has(#combos:popover-open) .tour .ball-tag {
+  visibility: hidden;
+}
+@keyframes tour-in {
+  from {
+    opacity: 0;
+  }
+}
 /* The ball cabinet on the wall: wood frame, felt back, balls on shelves. */
 .cabinet {
   border: 14px solid;

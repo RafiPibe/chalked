@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, ToggleEvent } from 'react';
 import { SCORE, TABLE_CLEAR_BONUS } from '../game/config';
 import { flushBonus, formatNumber } from '../game/scoring';
+import { afterStep, tourStep, useGameStore } from '../store/gameStore';
 
 const ball = (x: number, y = 15, n?: number, r = 6) => (
   <>
@@ -29,18 +30,24 @@ const COMBOS: [sketch: ReactNode, name: string, how: string, pays: string][] = [
   [<path d="M22 3l16 24H6zM30 8l5-4M34 13l6-2" />, 'Clear the table', 'If you are still short', `+${TABLE_CLEAR_BONUS} × rack`],
 ];
 
+/** During the tour, closing the board moves it on. */
+const onToggle = (e: ToggleEvent<HTMLElement>) => {
+  const s = useGameStore.getState();
+  if (e.newState === 'closed' && tourStep(s) === 'combos') s.setSettings({ hint: afterStep(s) });
+};
+
 /** Button that hangs the house chalkboard over the right side of the table. The browser closes it on Esc or a click elsewhere. */
 export function ComboBoard() {
   return (
     <>
-      <button popoverTarget="combos" className="plaque w-full phone:order-5 phone:h-9! phone:w-[43px] phone:px-0!">
+      <button popoverTarget="combos" data-tour="combos" className="plaque w-full phone:order-5 phone:h-9! phone:w-[43px] phone:px-0!">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e0b871" strokeWidth="2.4" strokeLinejoin="round" aria-hidden>
           <path d="M2.500 4h19v13h-19zM7 21l2-4M17 21l-2-4" />
           <path d="M6.500 8.500h11M6.500 12.500h7" stroke="#f6e3bf" strokeWidth="1.800" />
         </svg>
         <span className="phone:sr-only">Combos</span>
       </button>
-      <div id="combos" popover="auto" className="chalkboard" aria-label="Combos">
+      <div id="combos" popover="auto" onToggle={onToggle} className="chalkboard" aria-label="Combos">
         <h2 className="mb-2 font-display text-[28px] leading-none">Combos</h2>
         <ul>
           {COMBOS.map(([sketch, name, how, pays]) => (

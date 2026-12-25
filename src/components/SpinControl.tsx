@@ -20,7 +20,7 @@ export function SpinControl() {
   const label = spinLabel(spin);
 
   return (
-    <div className="flex items-center gap-3 phone:order-1">
+    <div data-tour="spin" className="flex items-center gap-3 phone:order-1">
       {touch ? (
         <button
           ref={small}

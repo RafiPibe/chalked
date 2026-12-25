@@ -1,4 +1,4 @@
-import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack, safeStorage, washed } from '../store/gameStore';
+import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack, safeStorage, tourBall, tourStep, washed } from '../store/gameStore';
 import { sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { createBot, type Plan, type Shot } from './bot';
@@ -244,6 +244,12 @@ export class GameEngine {
   private toScreen(x: number, y: number) {
     const l = this.lens();
     return { x: (this.view.ox + x * this.view.scale - l.x) * l.z + this.view.w / 2, y: (this.view.oy + y * this.view.scale - l.y) * l.z + this.view.h / 2 };
+  }
+
+  /** A ball's place on the canvas, in px. */
+  ballOnScreen(id: number) {
+    const b = this.world.balls.find((q) => q.id === id && q.onTable);
+    return b && { ...this.toScreen(b.x, b.y), r: BALL_R * this.view.scale * this.cam.zoom };
   }
 
   private fromScreen(p: { x: number; y: number }) {
@@ -504,8 +510,9 @@ export class GameEngine {
   private stepCamera(dt: number) {
     const q = this.intro;
     const pick = this.pickShot();
-    const p = q && q.i < q.pockets.length ? { ...POCKETS[q.pockets[q.i]], zoom: ZOOM } : pick;
-    const still = pick && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const told = tourStep(store()) === 'ball' ? this.world.balls.find((b) => b.id === tourBall(store())) : null;
+    const p = q && q.i < q.pockets.length ? { ...POCKETS[q.pockets[q.i]], zoom: ZOOM } : told ? { x: told.x, y: told.y, zoom: ZOOM } : pick;
+    const still = (pick || told) && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const k = still || this.finger?.does === 'pick' ? 1 : 1 - Math.exp(-dt * (pick ? 9 : 5.5));
     const was = { ...this.cam };
     this.cam.x += ((p?.x ?? TABLE_W / 2) - this.cam.x) * k;
@@ -948,7 +955,7 @@ export class GameEngine {
   // ── Input ─────────────────────────────────────────────────────────
   private canAim() {
     const s = store();
-    return s.phase === 'AIMING' && s.turn === 'you' && !s.targeting && !s.ballInHand && !this.seq && !this.intro;
+    return s.phase === 'AIMING' && s.turn === 'you' && !s.targeting && !s.ballInHand && !this.seq && !this.intro && (tourStep(s) ?? 'shoot') === 'shoot';
   }
 
   private onDown = (e: PointerEvent) => {
@@ -1512,7 +1519,22 @@ export class GameEngine {
 
     // cue stick + power ring
     const pull = this.aim.dragging ? this.aim.power * 22 : 1.5 + Math.sin(this.time * 2) * 0.4;
+    if (!touch && !this.aim.dragging && tourStep(s) === 'shoot') {
+      const { dirX, dirY } = this.aim;
+      const from = BALL_R + 1.6 + pull;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.shadowColor = AMBER;
+      ctx.shadowBlur = 24;
+      line([{ x1: cx - dirX * from, y1: cy - dirY * from, x2: cx - dirX * (from + 120), y2: cy - dirY * (from + 120) }], this.tourGlow(), 6 * S, []);
+      ctx.restore();
+    }
     drawCueStick(ctx, X(cx), Y(cy), this.aim.dirX, this.aim.dirY, S, r, pull, 1, heavy);
+  }
+
+  /** Around the stick, or the power bar on touch, while the tour says to pull it. */
+  private tourGlow() {
+    return `rgba(230,162,60,${0.6 + Math.sin(this.time * 4) * 0.25})`;
   }
 
   private gaugeHeight() {
@@ -1531,6 +1553,11 @@ export class GameEngine {
     ctx.fillStyle = 'rgba(18,17,15,0.85)';
     roundRect(ctx, x0 - 8, top - 36, 64, h + 52, 12);
     ctx.fill();
+    if (!this.aim.dragging && tourStep(store()) === 'shoot') {
+      ctx.strokeStyle = this.tourGlow();
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
     // cue points up at an imaginary ball above the track; pulls down with power
     drawCueStick(ctx, x0 + 12, top, 0, -1, (h - 30) / 125, 0, p * 24, 1, heavy);
     ctx.fillStyle = `rgba(239,233,222,${touch ? 0.2 : 0.08})`;

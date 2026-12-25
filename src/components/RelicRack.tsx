@@ -24,7 +24,7 @@ export function RelicRack({ inShop }: { inShop?: boolean }) {
   const size = inShop ? 36 : `var(--relic, min(60px, calc((var(--app-h) - 332px) / ${slots} - 10px)))`;
   const box = { width: size, height: size };
   return (
-    <div className={`flex ${inShop ? 'gap-2' : 'flex-col gap-2.5 phone:flex-row'}`}>
+    <div data-tour="relics" className={`flex ${inShop ? 'gap-2' : 'flex-col gap-2.5 phone:flex-row'}`}>
       {Array.from({ length: slots }, (_, i) => {
         const id = relics[i];
         if (!id) return <div key={i} style={box} className="rounded-full border border-dashed border-fg/20" role="img" aria-label="Empty relic slot" />;

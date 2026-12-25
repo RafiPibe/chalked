@@ -4,12 +4,12 @@ import { sfx } from '../game/audio';
 import { CARD_BY_ID } from '../game/content';
 import { GameEngine } from '../game/engine';
 import { identLabel } from '../game/transforms';
-import { groupDuel, useGameStore } from '../store/gameStore';
+import { groupDuel, tourStep, useGameStore } from '../store/gameStore';
 import { TAP, touch } from '../viewport';
 import { BallTooltip } from './BallTooltip';
 import { DevilCards, TurnSpiral } from './Duel';
-import { Hint } from './Help';
 import { ScoreToast } from './ScoreToast';
+import { Tour } from './Tour';
 
 export function TableCanvas() {
   const wrap = useRef<HTMLDivElement>(null);
@@ -35,7 +35,7 @@ export function TableCanvas() {
       <DevilCards />
       <TurnSpiral />
       <TargetingBar />
-      <Hint />
+      <Tour />
     </div>
   );
 }
@@ -63,7 +63,7 @@ function TargetingBar() {
       hasRun: st.hasRun,
       isBreak: st.isBreak,
       intro: st.intro,
-      hint: st.hint,
+      told: tourStep(st) === 'shoot',
     })),
   );
   if (s.phase !== 'AIMING' || !s.hasRun || s.intro) return null;
@@ -75,7 +75,7 @@ function TargetingBar() {
   if (!t) {
     if (s.ballInHand)
       return <div className="tape">{call}Ball in hand, {touch ? 'drag it to a clear spot and let go' : 'click a clear spot to place the cue ball'}</div>;
-    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}{touch && s.hint > 0 && '. Drag to aim, pull the bar to shoot'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot{s.open && ', the first ball you pot picks your suit'}</div>;
+    return s.isBreak ? <div className="tape">{s.mode === 'chalked' ? 'Break shot' : 'You break'}{touch && !s.told && '. Drag to aim, pull the bar to shoot'}</div> : s.mode !== 'chalked' && <div className="tape">{call}Your shot{s.open && ', the first ball you pot picks your suit'}</div>;
   }
 
   const def = CARD_BY_ID[t.cardId];

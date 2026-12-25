@@ -7,7 +7,7 @@ import { advanceStreak, EMPTY_STREAK, flushWith, scoreHeat, scoreShot } from '..
 import { applyBallTransform, bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { CardInstance, PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
 import { RELIC_BY_ID } from '../src/game/content';
-import { adoptSave, devils, freshRunBalls, hasRelicRoom, laserCardToRelic, mine, relicSlots, SAVE_KEY, shelfInUse, useGameStore } from '../src/store/gameStore';
+import { adoptSave, devils, freshRunBalls, hasRelicRoom, laserCardToRelic, migrateSave, mine, relicSlots, SAVE_KEY, shelfInUse, TOUR, tourStep, useGameStore } from '../src/store/gameStore';
 
 const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
 
@@ -767,6 +767,13 @@ describe('old saves', () => {
     expect(laserCardToRelic({ ...old, relics: ['a', 'b', 'c', 'd', 'e'] }).relics).toHaveLength(5);
     expect(laserCardToRelic(s).relics).toEqual([]);
   });
+
+  it('whoever read all the old hints is not shown the tour', () => {
+    const s = useGameStore.getState();
+    const hintOf = (hint: number, from = 2) => migrateSave({ ...s, hint }, from).hint;
+    expect([0, 1, 2, 3].map((h) => hintOf(h))).toEqual([0, 1, 1, TOUR.length]);
+    expect(hintOf(3, 3)).toBe(3);
+  });
 });
 
 describe('the Bouncer', () => {
@@ -1291,5 +1298,38 @@ describe('ball return', () => {
     }
     ret.step(1 / 60, [2]);
     expect(ret.balls.map((b) => b.id)).toEqual([2]);
+  });
+});
+
+describe('first-game tour', () => {
+  const st = () => useGameStore.getState();
+  const next = () => st().setSettings({ hint: Math.max(1, st().hint) + 1 });
+  beforeEach(() => st().setSettings({ hint: 0 }));
+
+  it('goes round the screen, then waits for a shot, then for a pot', () => {
+    st().newRun();
+    const seen = [];
+    for (; tourStep(st()) !== 'shoot'; next()) seen.push(tourStep(st()));
+    expect(seen).toEqual(['ball', 'run', 'cards', 'chalk', 'relics', 'shots', 'spin']);
+    st().fireShot(0);
+    expect(TOUR[st().hint]).toBe('combos');
+    useGameStore.setState({ phase: 'AIMING' });
+    expect(tourStep(st())).toBeNull();
+    useGameStore.setState({ pottedNumbers: [4] });
+    expect(tourStep(st())).toBe('combos');
+    next();
+    expect(tourStep(st())).toBe('recap');
+    next();
+    expect(tourStep(st())).toBeNull();
+  });
+
+  it('Classic only explains shooting, and leaves the rest for a scored game', () => {
+    st().newRun('classic');
+    expect(tourStep(st())).toBe('shoot');
+    st().fireShot(0);
+    useGameStore.setState({ phase: 'AIMING' });
+    expect(tourStep(st())).toBeNull();
+    st().newRun();
+    expect(tourStep(st())).toBe('ball');
   });
 });

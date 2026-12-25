@@ -90,7 +90,7 @@ A miss ends your Run. Pot the cue ball and the shot scores nothing and pays noth
 | Read a card in the shop | Click it to enlarge | Tap it to enlarge |
 | Skip a score count or boss intro | Click the table | Tap the table |
 
-Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game. **Index** on the title screen lists every ball, card and relic. **How to play** is on the title screen, in the pause menu and behind the **?** in the top bar, and your first game shows a few hints.
+Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game. **Index** on the title screen lists every ball, card and relic. **How to play** is on the title screen, in the pause menu and behind the **?** in the top bar, and your first game walks you through the screen one part at a time. **Start tutorial** on the How to play page runs it again.
 
 ## Code layout
 

@@ -257,6 +257,12 @@ export function laserCardToRelic(s: Data): Data {
   };
 }
 
+/** Before version 3 the tour was three hints, and 3 meant all of them were read. */
+export function migrateSave(old: Data, from: number): Data {
+  const s = from < 2 ? laserCardToRelic(old) : old;
+  return from < 3 ? { ...s, hint: s.hint === 3 ? TOUR.length : s.hint ? 1 : 0 } : s;
+}
+
 // ── Store ───────────────────────────────────────────────────────────
 
 export interface ShotResolution {
@@ -336,7 +342,7 @@ interface Data {
   soundVolume: number; // 0..1
   musicVolume: number; // 0..1
   screenShake: boolean;
-  /** The first-game hint that is up: 0 shooting, 1 scoring, 2 cards, 3 none left. */
+  /** How far the first-game tour is: an index into TOUR, past its end when it is over. */
   hint: number;
   spin: Spin;
   uid: number;
@@ -707,7 +713,7 @@ export const useGameStore = create<GameStore>()(
         const s = get();
         const next = applyPlay(slice(s), play, ctxOf(s));
         if (!next) return false;
-        set({ ...next, targeting: null, hint: s.hint === 2 && s.turn === 'you' ? 3 : s.hint });
+        set({ ...next, targeting: null });
         return true;
       };
 
@@ -886,7 +892,7 @@ export const useGameStore = create<GameStore>()(
             pocket,
           );
           const cardChips = s.turnSnapshot ? s.chips - s.turnSnapshot.chips : 0; // from Drop & Cash and Chameleon Chalk
-          set({ phase: 'SIMULATING', shot: shot ? { ...shot, mods: { ...mods }, luck: Math.random() } : null, rackChipsEarned: s.rackChipsEarned + cardChips, hint: s.turn === 'you' && s.hint < (s.mode === 'classic' ? 1 : 2) ? s.hint + 1 : s.hint, classic: { ...s.classic, call: '', again: false }, shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
+          set({ phase: 'SIMULATING', shot: shot ? { ...shot, mods: { ...mods }, luck: Math.random() } : null, rackChipsEarned: s.rackChipsEarned + cardChips, hint: tourStep(s) === 'shoot' ? afterStep(s) : s.hint, classic: { ...s.classic, call: '', again: false }, shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
           return mods;
         },
 
@@ -1201,8 +1207,8 @@ export const useGameStore = create<GameStore>()(
     },
     {
       name: SAVE_KEY,
-      version: 2,
-      migrate: (old) => laserCardToRelic(old as Data) as GameStore,
+      version: 3,
+      migrate: (old, from) => migrateSave(old as Data, from) as GameStore,
       storage: createJSONStorage(() => safeStorage),
       merge: (old, current) => {
         const s = { ...current, ...(old as Partial<GameStore>) };
@@ -1217,6 +1223,25 @@ export const useGameStore = create<GameStore>()(
 );
 
 // ── Selectors / derived helpers ─────────────────────────────────────
+
+/** The first-game tour, in order. Nothing at 0: a first game of Classic only gets the note on shooting, and then goes to 1. */
+export const TOUR = ['', 'ball', 'run', 'cards', 'chalk', 'relics', 'shots', 'spin', 'shoot', 'combos', 'recap'] as const;
+export type TourStep = Exclude<(typeof TOUR)[number], ''>;
+
+/** What the tour is showing now, if anything. */
+export function tourStep(s: Data): TourStep | null {
+  if (!s.hasRun || s.phase !== 'AIMING' || s.turn !== 'you' || s.intro || s.targeting || s.ballInHand) return null;
+  if (s.mode === 'classic') return s.hint === 0 ? 'shoot' : null;
+  const step = TOUR[Math.max(1, s.hint)] as TourStep | undefined;
+  return !step || (step === 'combos' && !s.pottedNumbers.length) ? null : step;
+}
+/** The hint that comes after the one that is up. */
+export const afterStep = (s: Pick<Data, 'mode' | 'hint'>) => (s.mode === 'classic' ? 1 : Math.max(1, s.hint) + 1);
+/** The ball the tour zooms in on: the highest solid, as it has both base and mult. */
+export const tourBall = (s: Pick<Data, 'runBalls' | 'tableIds'>) => {
+  const up = s.runBalls.filter((b) => s.tableIds.includes(b.id));
+  return (up.filter((b) => b.suit === 'solid').sort((a, b) => b.number - a.number)[0] ?? up[0])?.id;
+};
 
 export function effectiveOf(s: Pick<Data, 'runBalls' | 'tempOverrides'>, id: number) {
   const b = s.runBalls.find((r) => r.id === id);
