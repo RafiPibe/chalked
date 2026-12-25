@@ -3,7 +3,7 @@ import { sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { createBot, type Plan, type Shot } from './bot';
 import { legalBalls, otherGroup } from './classic';
-import { BALL_R, CLASSIC_AIM, devilAt, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
+import { BALL_R, CLASSIC_AIM, devilAt, FOOT_SPOT, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
 import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, rackPositions, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawRack, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { formatChips, nextTargetNumbers } from './scoring';
@@ -118,8 +118,8 @@ export class GameEngine {
   private shake = 0;
   private hitstop = 0;
   private aim = { dirX: 1, dirY: 0, dragging: false, pressX: 0, pressY: 0, baseAngle: Math.PI, power: 0 };
-  /** A finger on the table: pulling the power bar, turning the aim, carrying the cue ball, or picking for a card. */
-  private finger: { id: number; at: number; does: 'pull' | 'turn' | 'place' | 'pick'; x: number; y: number; angle: number; moved: boolean } | null = null;
+  /** A finger on the table: pulling the power bar, turning the aim, carrying the cue ball, sliding it along the line for the break (the mouse does this too), or picking for a card. */
+  private finger: { id: number; at: number; does: 'pull' | 'turn' | 'place' | 'slide' | 'pick'; x: number; y: number; angle: number; moved: boolean; grip?: number } | null = null;
   private mouse: { x: number; y: number } | null = null; // on the canvas, in px
   private look = { uid: '', x: 0, y: 0 }; // how far a finger has dragged the close-up, in table units
   private pointer = { x: HEAD_SPOT.x, y: HEAD_SPOT.y, inside: false };
@@ -958,6 +958,17 @@ export class GameEngine {
     return s.phase === 'AIMING' && s.turn === 'you' && !s.targeting && !s.ballInHand && !this.seq && !this.intro && (tourStep(s) ?? 'shoot') === 'shoot';
   }
 
+  /** On the break the cue ball can be dragged along the line: is `p` on it? */
+  private onBreakBall(p: { x: number; y: number }, reach?: number) {
+    const cue = this.world.cue();
+    return store().isBreak && this.canAim() && !!cue && !!hitTestBall([cue], p.x, p.y, reach);
+  }
+
+  private slideCue(y: number) {
+    Object.assign(this.world.cue()!, { x: HEAD_SPOT.x, y: Math.max(BALL_R, Math.min(TABLE_H - BALL_R, y)) });
+    this.updateAimDir(FOOT_SPOT); // stays on the front ball of the rack
+  }
+
   private onDown = (e: PointerEvent) => {
     unlockAudio();
     const s = store();
@@ -998,10 +1009,11 @@ export class GameEngine {
       return;
     }
     if (!this.canAim()) return;
-    if (finger) {
+    const slide = this.onBreakBall(p, finger ? 3 : undefined);
+    if (finger || slide) {
       const at = pointIn(this.canvas, e);
-      const does = at.x < GAUGE_W ? 'pull' : 'turn';
-      this.finger = { id: e.pointerId, at: e.timeStamp, does, x: at.x, y: at.y, angle: 0, moved: false };
+      const does = finger && at.x < GAUGE_W ? 'pull' : slide ? 'slide' : 'turn';
+      this.finger = { id: e.pointerId, at: e.timeStamp, does, x: at.x, y: at.y, angle: 0, moved: false, grip: this.world.cue()!.y - p.y };
       this.aim.dragging = does === 'pull';
       this.aim.power = 0;
       this.canvas.setPointerCapture?.(e.pointerId);
@@ -1052,6 +1064,13 @@ export class GameEngine {
       return;
     }
     const at = pointIn(this.canvas, e);
+    if (f.does === 'slide') {
+      if (!f.moved && Math.hypot(at.x - f.x, at.y - f.y) < 4) return;
+      f.moved = true;
+      store().setHover(null);
+      this.slideCue(p.y + f.grip!);
+      return;
+    }
     if (f.does === 'pick') {
       this.pointer = { x: p.x, y: p.y, inside: true };
       if (store().targeting?.kind !== 'balls' || (!f.moved && Math.hypot(at.x - f.x, at.y - f.y) < 8)) return;
@@ -1090,6 +1109,7 @@ export class GameEngine {
     if (e.pointerType === 'touch') return this.onFinger(e, p);
     this.mouse = pointIn(this.canvas, e);
     this.pointer = { x: p.x, y: p.y, inside: true };
+    if (this.finger?.does === 'slide') return this.onFinger(e, p);
     const s = store();
     if (this.aim.dragging && !this.rival) {
       const ux = Math.cos(this.aim.baseAngle);
@@ -1112,6 +1132,7 @@ export class GameEngine {
 
   private onLost = (e: PointerEvent) => {
     if (this.finger && this.finger.id !== e.pointerId) return;
+    if (this.finger?.does === 'slide') this.saveTable();
     this.finger = null;
     if (this.rival) return;
     this.aim.dragging = false;
@@ -1125,6 +1146,10 @@ export class GameEngine {
       this.finger = null;
       const p = this.toTable(e);
       if (f.does === 'place') this.placeCue(p);
+      if (f.does === 'slide' && f.moved) {
+        this.saveTable();
+        sfx.feltThud();
+      }
       if (f.does === 'pick') {
         this.pointer.inside = false;
         if (!f.moved) this.pick(p);
@@ -1323,6 +1348,30 @@ export class GameEngine {
           ctx.textAlign = 'center';
           ctx.fillText('Changes', X(b.x), Y(b.y) - r - 9 * px);
         }
+      }
+    }
+
+    // Break: the line, and arrows on the cue ball that say it slides
+    const sliding = this.finger?.does === 'slide';
+    this.canvas.style.cursor = sliding ? 'grabbing' : this.pointer.inside && !this.aim.dragging && this.onBreakBall(this.pointer) ? 'grab' : '';
+    const breaker = this.world.cue();
+    if (breaker && s.isBreak && this.canAim() && !this.aim.dragging) {
+      ctx.strokeStyle = ctx.fillStyle = `rgba(235,245,250,${sliding ? 0.75 : 0.5})`;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.moveTo(X(HEAD_SPOT.x), Y(0));
+      ctx.lineTo(X(HEAD_SPOT.x), Y(TABLE_H));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const way of [-1, 1]) {
+        if (way < 0 ? breaker.y <= BALL_R : breaker.y >= TABLE_H - BALL_R) continue; // up against the rail
+        const tip = Y(breaker.y) + way * r * 2.4;
+        ctx.beginPath();
+        ctx.moveTo(X(breaker.x), tip);
+        ctx.lineTo(X(breaker.x) - r * 0.7, tip - way * r * 0.9);
+        ctx.lineTo(X(breaker.x) + r * 0.7, tip - way * r * 0.9);
+        ctx.fill();
       }
     }
 

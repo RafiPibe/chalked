@@ -6,7 +6,7 @@ import { BOSS_BY_ID, CARD_BY_ID, FINISH_BY_ID, finishName, MODIFIER_BY_ID, RELIC
 import { engine } from '../game/engine';
 import { ident, identLabel, sameIdent, shiftSkipEight, suitFlip } from '../game/transforms';
 import type { CardInstance, Ident, RunBall } from '../game/types';
-import { hasRelicRoom, nextRackOf, useGameStore, venueName } from '../store/gameStore';
+import { hasRelicRoom, nextRackOf, tourStep, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 import { RackIcon } from './HandDock';
@@ -16,7 +16,7 @@ import { FinishLine, RelicRack } from './RelicRack';
 
 type Service = 'modifier' | 'repaint' | 'remove' | null;
 /** Card removal is blocked at or below this deck size (see removeCard in the store). */
-const MIN_DECK = 5;
+export const MIN_DECK = 5;
 
 export function ShopModal() {
   const open = useGameStore((st) => st.phase === 'SHOP' && !!st.shop);
@@ -40,6 +40,7 @@ function ShopSheet() {
       reroll: st.reroll,
       leave: st.leaveShop,
       inspector: st.toggleInspector,
+      touring: !!tourStep(st),
     })),
   );
   const [peek, setPeek] = useState(false);
@@ -50,6 +51,16 @@ function ShopSheet() {
   const [line, setLine] = useState('Step right up');
   const [closeUp, setCloseUp] = useState<Pick<CardInstance, 'cardId' | 'finish'> | null>(null);
   const [menu, setMenu] = useState(false);
+  // the tour may only point, not buy. The lock outlasts it a little, so a double click on its last button buys nothing
+  const [locked, setLocked] = useState(s.touring);
+  useEffect(() => {
+    if (s.touring) {
+      setLocked(true);
+      return setPeek(false); // started again from How to play, with the shop put away
+    }
+    const off = setTimeout(() => setLocked(false), 400);
+    return () => clearTimeout(off);
+  }, [s.touring]);
   if (!s.shop) return null;
   const shop = s.shop;
   const rerollList = PRICES.reroll + shop.rerolls;
@@ -74,7 +85,7 @@ function ShopSheet() {
     <>
       <div className={`pointer-events-none absolute inset-0 z-30 bg-black/50 transition-opacity duration-300 ${peek ? 'opacity-0' : ''}`} />
       <div
-        inert={peek}
+        inert={peek || locked}
         className={`sheet-in absolute inset-x-0 bottom-0 top-6 z-30 overflow-auto rounded-t-2xl bg-page phone:fixed phone:top-0 phone:z-40 phone:rounded-none shadow-[0_-16px_48px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-[var(--ease-out)] ${peek ? 'translate-y-full' : ''}`}
       >
         <div className="awning" aria-hidden />
@@ -85,7 +96,7 @@ function ShopSheet() {
               {line}
             </p>
             <Purse chips={s.chips} preview={preview} spent={spent} />
-            <button className="plaque" onClick={() => setPeek(true)}>
+            <button data-tour="table" className="plaque" onClick={() => setPeek(true)}>
               <TableIcon />
               Show table
             </button>
@@ -103,6 +114,7 @@ function ShopSheet() {
             <div className="stall flex flex-col justify-around gap-3 px-6 pb-4 pt-4 phone:justify-between phone:gap-1 phone:px-4 phone:py-2">
               <Shelf
                 title="Cards"
+                tour="buyCards"
                 action={
                   <button
                     disabled={s.chips < rerollCost}
@@ -128,7 +140,7 @@ function ShopSheet() {
                 ))}
               </Shelf>
 
-              <Shelf title="Relics" note={relicsFull ? 'Slots full, sell one' : undefined} action={<RelicRack inShop />}>
+              <Shelf title="Relics" tour="buyRelics" note={relicsFull ? 'Slots full, sell one' : undefined} action={<RelicRack inShop />}>
                 {shop.relics.length === 0 && <p className="py-8 text-[14px] text-fg-2">You own every relic we stock</p>}
                 {shop.relics.map((o, i) => {
                   const def = RELIC_BY_ID[o.relicId];
@@ -162,7 +174,7 @@ function ShopSheet() {
             </div>
 
             <div className="flex min-h-0 flex-col gap-4 phone:gap-2">
-              <Workbench buy={buy} onPreview={setPreview} />
+              <Workbench key={`${s.touring}`} buy={buy} onPreview={setPreview} />
               <div className="flex items-center gap-3">
                 <div className="score-slate next-slate min-w-0 flex-1 text-[13px] leading-4 text-[#c9cfc8]">
                   {venueName(next.venue)}, rack {next.rack + 1}
@@ -269,7 +281,7 @@ function Price({ price, was }: { price: number; was: number }) {
   );
 }
 
-function Shelf({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
+function Shelf({ title, tour, note, action, children }: { title: string; tour: string; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section>
       <div className="relative z-10 mb-3 flex h-9 items-center justify-between gap-4 whitespace-nowrap phone:mb-1">
@@ -279,7 +291,7 @@ function Shelf({ title, note, action, children }: { title: string; note?: string
         </h3>
         {action}
       </div>
-      <div className="shelf flex items-end justify-evenly gap-4">{children}</div>
+      <div data-tour={tour} className="shelf flex items-end justify-evenly gap-4">{children}</div>
     </section>
   );
 }
@@ -368,6 +380,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
         <h3 className="mb-2 flex h-6 items-center text-[15px] font-medium">Workbench</h3>
         <div className="flex flex-1 flex-col gap-2">
           <ServiceRow
+            tour="modify"
             icon={<BallSwatch ident={ident(3)} modifier={mod.id} size={36} />}
             title={`${mod.name} ball`}
             text={mod.text}
@@ -379,6 +392,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
             onPreview={onPreview}
           />
           <ServiceRow
+            tour="repaint"
             icon={<BallSwatch ident={ident(11)} size={36} />}
             title="Repaint a ball"
             text="Flip suit, or shift number by 3"
@@ -390,6 +404,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
             onPreview={onPreview}
           />
           <ServiceRow
+            tour="remove"
             icon={<TornCard />}
             title="Remove a card"
             text={smallDeck ? `Needs a deck of more than ${MIN_DECK} cards, you have ${cards.length}` : 'Take one card out of your deck for good'}
@@ -553,10 +568,11 @@ function BallPicker({ balls, selected, disabled, onSelect }: { balls: RunBall[];
   );
 }
 
-function ServiceRow(p: { icon: ReactNode; title: string; text: string; price: number; was: number; used: boolean; blocked?: boolean; chips: number; onClick: () => void; onPreview: (n: number | null) => void }) {
+function ServiceRow(p: { tour: string; icon: ReactNode; title: string; text: string; price: number; was: number; used: boolean; blocked?: boolean; chips: number; onClick: () => void; onPreview: (n: number | null) => void }) {
   const off = p.used || p.blocked;
   return (
     <button
+      data-tour={p.tour}
       disabled={off}
       onClick={p.onClick}
       onPointerEnter={() => !off && p.onPreview(p.price)}

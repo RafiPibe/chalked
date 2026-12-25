@@ -344,6 +344,8 @@ interface Data {
   screenShake: boolean;
   /** How far the first-game tour is: an index into TOUR, past its end when it is over. */
   hint: number;
+  /** The same for the tour of the first shop: an index into SHOP_TOUR. */
+  shopHint: number;
   spin: Spin;
   uid: number;
   hasRun: boolean;
@@ -402,7 +404,7 @@ interface Actions {
   setFlashRelic(i: number | null): void;
   setCoinInAir(v: boolean): void;
   toggleMute(): void;
-  setSettings(patch: Partial<Pick<Data, 'muted' | 'soundVolume' | 'musicVolume' | 'screenShake' | 'hint'>>): void;
+  setSettings(patch: Partial<Pick<Data, 'muted' | 'soundVolume' | 'musicVolume' | 'screenShake' | 'hint' | 'shopHint'>>): void;
   toggleInspector(v?: boolean): void;
 }
 
@@ -462,6 +464,7 @@ const initialData = (): Data => ({
   musicVolume: 0.5,
   screenShake: true,
   hint: 0,
+  shopHint: 0,
   spin: { x: 0, y: 0 },
   uid: 0,
   hasRun: false,
@@ -732,6 +735,7 @@ export const useGameStore = create<GameStore>()(
             musicVolume: prev.musicVolume,
             screenShake: prev.screenShake,
             hint: prev.hint,
+            shopHint: prev.shopHint,
             tableNonce: prev.tableNonce,
             uid,
             deck,
@@ -1226,10 +1230,13 @@ export const useGameStore = create<GameStore>()(
 
 /** The first-game tour, in order. Nothing at 0: a first game of Classic only gets the note on shooting, and then goes to 1. */
 export const TOUR = ['', 'ball', 'run', 'cards', 'chalk', 'relics', 'shots', 'spin', 'shoot', 'combos', 'recap'] as const;
-export type TourStep = Exclude<(typeof TOUR)[number], ''>;
+/** The first shop has its own tour with its own count, as the one above can still be waiting for a pot. */
+export const SHOP_TOUR = ['buyCards', 'buyRelics', 'sell', 'modify', 'repaint', 'remove', 'table', ...FINISHES.map((f) => f.id)] as const;
+export type TourStep = Exclude<(typeof TOUR)[number], ''> | (typeof SHOP_TOUR)[number];
 
 /** What the tour is showing now, if anything. */
 export function tourStep(s: Data): TourStep | null {
+  if (s.hasRun && s.phase === 'SHOP' && s.shop) return SHOP_TOUR[s.shopHint] ?? null;
   if (!s.hasRun || s.phase !== 'AIMING' || s.turn !== 'you' || s.intro || s.targeting || s.ballInHand) return null;
   if (s.mode === 'classic') return s.hint === 0 ? 'shoot' : null;
   const step = TOUR[Math.max(1, s.hint)] as TourStep | undefined;

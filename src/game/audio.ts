@@ -291,7 +291,7 @@ export const sfx = {
   },
   /** Each line stamped onto a menu. Cut short so several in a row stay separate. */
   gunshot() {
-    playSample('gunshot', 0.5, 0.1, 0.5, 0.09);
+    playSample('gunshot', 0.25, 0.1, 0.5, 0.09);
   },
   /** Disappointed crowd when a shot pots nothing. */
   aww() {

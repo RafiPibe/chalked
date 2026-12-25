@@ -18,8 +18,8 @@ export const AIM = touch
 /** How to play, on one page. Opened from the title screen, the top bar and the pause menu, and at the end of the tour. */
 export function Help({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  // the tour needs a table to point at
-  const waits = useGameStore((s) => (s.hasRun ? (s.saved ?? s.phase) !== 'AIMING' || s.turn === 'bot' : s.phase === 'VICTORY'));
+  // the tour needs a table or a shop to point at
+  const waits = useGameStore((s) => (s.hasRun ? !['AIMING', 'SHOP'].includes(s.saved ?? s.phase) || s.turn === 'bot' : s.phase === 'VICTORY'));
   useEffect(() => {
     if (!dialog.current!.open) dialog.current!.showModal();
   }, []);
@@ -28,7 +28,7 @@ export function Help({ onClose }: { onClose: () => void }) {
     onClose();
     document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close()); // the pause menu too
     const s = useGameStore.getState();
-    s.setSettings({ hint: 0 });
+    s.setSettings({ hint: 0, shopHint: 0 });
     if (!s.hasRun && s.phase !== 'VICTORY') s.newRun(); // after a win, Endless is still on offer
     else if (s.phase === 'MENU') s.resumeRun();
   };
@@ -58,7 +58,7 @@ export function Help({ onClose }: { onClose: () => void }) {
             {AIM} {TAP} the cue ball {touch ? 'on the right' : 'at the bottom right'} to add spin. {touch ? 'Let go near the top of the bar' : 'Right-click or press Esc'} to cancel.
           </Part>
           <Part title="Win the rack" img={win}>
-            Reach the target score before you run out of shots. The break is free. Against the Devil the higher score wins, and a tie goes to you.
+            Reach the target score before you run out of shots. The break is free, and you can drag the cue ball along the line first. Against the Devil the higher score wins, and a tie goes to you.
           </Part>
           <Part title="Score" img={score}>
             Every shot scores base × mult. Higher numbers are worth more base. Solids, bank shots, runs and pairs add mult. The Combos board lists them all.

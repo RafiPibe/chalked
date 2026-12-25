@@ -6,7 +6,7 @@ import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallI
 import { advanceStreak, EMPTY_STREAK, flushWith, scoreHeat, scoreShot } from '../src/game/scoring';
 import { applyBallTransform, bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
 import type { CardInstance, PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
-import { RELIC_BY_ID } from '../src/game/content';
+import { FINISHES, RELIC_BY_ID } from '../src/game/content';
 import { adoptSave, devils, freshRunBalls, hasRelicRoom, laserCardToRelic, migrateSave, mine, relicSlots, SAVE_KEY, shelfInUse, TOUR, tourStep, useGameStore } from '../src/store/gameStore';
 
 const suitOf = (n: number): Suit => (n === 8 ? 'eight' : n < 8 ? 'solid' : 'stripe');
@@ -1331,5 +1331,20 @@ describe('first-game tour', () => {
     expect(tourStep(st())).toBeNull();
     st().newRun();
     expect(tourStep(st())).toBe('ball');
+  });
+
+  it('the first shop has its own tour, whether or not the first one is over', () => {
+    for (const [mode, hint] of [['chalked', TOUR.indexOf('combos')], ['devil', TOUR.length]] as const) {
+      st().setSettings({ hint, shopHint: 0 });
+      st().newRun(mode);
+      st().continueFromVenue();
+      const seen = [];
+      for (; tourStep(st()); st().setSettings({ shopHint: st().shopHint + 1 })) seen.push(tourStep(st()));
+      expect(seen).toEqual(['buyCards', 'buyRelics', 'sell', 'modify', 'repaint', 'remove', 'table', ...FINISHES.map((f) => f.id)]);
+      expect(st().hint).toBe(hint);
+      st().newRun(mode);
+      st().continueFromVenue();
+      expect(tourStep(st())).toBeNull();
+    }
   });
 });

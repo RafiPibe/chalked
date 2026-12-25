@@ -83,6 +83,7 @@ A miss ends your Run. Pot the cue ball and the shot scores nothing and pays noth
 | --- | --- | --- |
 | Aim | Move the mouse | Drag on the table, or tap where to point |
 | Shoot | Hold, pull back, release | Pull the bar on the left, release |
+| Move the cue ball on the break | Drag it along the line | Drag it along the line |
 | Cancel a shot | Right-click or `Esc` | Let go near the top of the bar |
 | Play a card | Double-click it, or click it for options | Tap it for options |
 | Undo cards | **Take cards back** | **Take cards back** |
@@ -90,7 +91,7 @@ A miss ends your Run. Pot the cue ball and the shot scores nothing and pays noth
 | Read a card in the shop | Click it to enlarge | Tap it to enlarge |
 | Skip a score count or boss intro | Click the table | Tap the table |
 
-Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game. **Index** on the title screen lists every ball, card and relic. **How to play** is on the title screen, in the pause menu and behind the **?** in the top bar, and your first game walks you through the screen one part at a time. **Start tutorial** on the How to play page runs it again.
+Hover over a ball, or hold it on touch, to see what it does. **Combos** shows the scoring list during a game. **Index** on the title screen lists every ball, card and relic. **How to play** is on the title screen, in the pause menu and behind the **?** in the top bar, and your first game walks you through the screen one part at a time, and your first shop does the same. **Start tutorial** on the How to play page runs both again.
 
 ## Code layout
 
