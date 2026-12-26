@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { other, type ClientMsg, type RoomMsg, type RoomView, type Seat } from '../game/pvp';
+import { other, WAIT, type ClientMsg, type RoomMsg, type RoomView, type Seat } from '../game/pvp';
 import type { MoveId } from '../game/types';
 import { connect, createRoom, PVP_URL, type Connection, type Link } from '../net/pvp';
 import { isOnline, leaveOnline, startOnline, useGameStore } from './gameStore';
@@ -11,6 +11,7 @@ interface Pvp {
   link: Link | null;
   room: RoomView | null;
   endsAt: number | null; // on performance.now(), when the clock runs out
+  awayUntil: number | null; // the same, for when an absent friend loses
   problem: Problem | null;
   making: boolean;
   create(timer: number): Promise<void>;
@@ -47,9 +48,10 @@ export type Heard = RoomMsg & { at: number; back: boolean }; // when it came, an
 export const inbox: Heard[] = [];
 
 const HANDS_FOR = 2600; // ms the two hands are up before the table is
+const READ_FOR = 6500; // with how to shoot under them, for someone who never has. The room waits 8 s
 let starting: ReturnType<typeof setTimeout> | undefined;
 
-const nowhere = { code: null, link: null, room: null, endsAt: null, making: false };
+const nowhere = { code: null, link: null, room: null, endsAt: null, awayUntil: null, making: false };
 
 /** The room as this page knows it. Nothing here is ever saved. */
 export const usePvpStore = create<Pvp>()((set, get) => {
@@ -64,8 +66,10 @@ export const usePvpStore = create<Pvp>()((set, get) => {
   }
   /** From the draft, or a fresh page, to the table. */
   function begin(first: Heard) {
-    const { seat, moves, duel } = get().room!;
+    const { seat, moves, duel, n } = get().room!;
     startOnline(moves[seat], moves[other(seat)]);
+    const { hint, setSettings } = useGameStore.getState();
+    if (!n && !hint) setSettings({ hint: 1 }); // how to shoot has been read, and now the clock runs
     useGameStore.getState().followRoom(seat, duel!, useGameStore.getState().tableIds);
     inbox.unshift(first);
   }
@@ -76,15 +80,17 @@ export const usePvpStore = create<Pvp>()((set, get) => {
     const heard: Heard = { ...m, at, back: wasLost };
     if (m.t === 'room') {
       wasLost = false;
+      const { rivalLeft } = m.room;
+      set({ awayUntil: rivalLeft === null ? null : at + rivalLeft });
       const { phase, step, n, left } = m.room;
       if (isOnline() && (phase === 'play' || phase === 'over')) return void inbox.push(heard);
       clearTimeout(starting);
       inbox.length = 0;
       set({ room: m.room, endsAt: left === null || phase === 'play' ? null : at + left });
       leaveOnline(); // a rematch: back to the bans
-      if (phase === 'play') starting = setTimeout(begin, n || step !== 'sync' ? 0 : HANDS_FOR, heard);
+      if (phase === 'play') starting = setTimeout(begin, n || step !== 'sync' ? 0 : useGameStore.getState().hint ? HANDS_FOR : READ_FOR, heard);
     } else if (m.t === 'aim' || m.t === 'shot' || m.t === 'steer' || m.t === 'settled' || m.t === 'clock') inbox.push(heard);
-    else if (m.t === 'rival' && room) set({ room: { ...room, rival: m.here ? 'here' : 'away' } });
+    else if (m.t === 'rival' && room) set({ room: { ...room, rival: m.here ? 'here' : 'away' }, awayUntil: m.here || room.phase === 'lobby' || room.phase === 'over' ? null : at + WAIT.rejoin });
     else if (m.t === 'refused') hang(m.why);
   }
   return {

@@ -129,7 +129,7 @@ export type ClientMsg =
   | { t: 'rematch' | 'leave' }
   | { t: 'aim'; aim: PvpAim }
   | { t: 'shot'; n: number; shot: PvpShot }
-  | { t: 'steer'; tilt: Pt[] }
+  | { t: 'steer'; tilt: Pt[]; pearl?: Pt } // the pearl is only for show
   | { t: 'table'; n: number; table: Table; pots: number[]; scratch: boolean }
   | { t: 'ready'; n: number };
 
@@ -137,7 +137,7 @@ export type RoomMsg =
   | { t: 'room'; room: RoomView }
   | { t: 'aim'; aim: PvpAim }
   | { t: 'shot'; n: number; shot: PvpShot }
-  | { t: 'steer'; tilt: Pt[] }
+  | { t: 'steer'; tilt: Pt[]; pearl?: Pt }
   | ({ t: 'settled'; skipped: boolean } & Pick<RoomView, 'n' | 'table' | 'rack'> & PvpRuling)
   | { t: 'clock'; left: number }
   | { t: 'rival'; here: boolean }
@@ -176,7 +176,7 @@ export function readMessage(text: string): ClientMsg | null {
     leave: () => true,
     aim: () => isAim(m.aim),
     shot: () => Number.isInteger(m.n) && isAim(m.shot) && !!m.shot.cue && ((m.shot as PvpShot).seed === undefined || num((m.shot as PvpShot).seed, 0, 2 ** 32)),
-    steer: () => isPts(m.tilt),
+    steer: () => isPts(m.tilt) && (m.pearl === undefined || isPt(m.pearl)),
     table: () => Number.isInteger(m.n) && isTable(m.table) && Array.isArray(m.pots) && m.pots.every(Number.isInteger) && typeof m.scratch === 'boolean',
     ready: () => Number.isInteger(m.n),
   };
@@ -223,6 +223,7 @@ export type RoomView = Pick<Room, 'code' | 'phase' | 'banned' | 'first' | 'moves
   timer: number; // s
   left: number | null; // ms on the clock now, null when it stands still
   rival: 'none' | 'here' | 'away';
+  rivalLeft: number | null; // ms an absent one has to come back
   bans: Both<MoveId | 'hidden' | null>; // the other one's stays hidden until both are in
   again: Both<boolean>;
 };
@@ -267,6 +268,7 @@ export function viewOf(r: Room, seat: Seat, now: number): RoomView {
     timer: r.timer / 1000,
     left: running && r.until ? Math.max(0, r.until - now) : null,
     rival: !r.seats[them] ? 'none' : here(r, them) ? 'here' : 'away',
+    rivalLeft: live(r) && r.seats[them] && !here(r, them) ? Math.max(0, r.seats[them].goneAt! + WAIT.rejoin - now) : null,
     bans: phase === 'ban' ? put<MoveId | 'hidden' | null>(r.bans, them, r.bans[them] && 'hidden') : r.bans,
     again: [!!r.seats[0]?.again, !!r.seats[1]?.again],
   };
@@ -410,7 +412,7 @@ export function stepRoom(state: Room, event: RoomEvent, now: number, rnd: () => 
       case 'steer':
         if (!up || r.step !== 'roll' || !r.shot!.tilt || r.shot!.tilt.length + m.tilt.length > MAX_TILT) return;
         r.shot!.tilt.push(...m.tilt);
-        send.push({ to: theirs, msg: { t: 'steer', tilt: m.tilt } });
+        send.push({ to: theirs, msg: { t: 'steer', tilt: m.tilt, pearl: m.pearl } });
         return;
       case 'table':
         if (r.phase !== 'play' || r.step !== 'roll' || m.n !== r.n || !adds(m)) return;

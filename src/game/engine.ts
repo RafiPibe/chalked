@@ -97,6 +97,7 @@ const unplayed = () => ({
   held: 0, // seconds of that
   late: 0, // seconds the room has been ahead of this table
   aim: null as PvpAim | null, // theirs
+  pearls: [] as { from: number; at: Pt }[], // where they hold the pearl, from which bit of steering on
   said: '', // the last aim of ours
   saidAt: 0,
 });
@@ -1154,6 +1155,7 @@ export class GameEngine {
     if (behind) this.takeRuling(inbox.splice(0, last + 1)[last] as Ruled);
     while (inbox.length && this.hears(inbox[0])) inbox.shift();
     f.late = inbox[0]?.t === 'settled' ? f.late + dt : 0;
+    this.followPearl(dt);
     if (f.late > 1 && this.show && this.show.t < OPEN) this.show.t = OPEN - 1e-6;
 
     const s = store();
@@ -1162,6 +1164,17 @@ export class GameEngine {
     const over = performance.now() - endsAt;
     if (over < 0) this.tellAim();
     else if (over < WAIT.grace) this.shootAnyway();
+  }
+
+  /** Watching the dragon: the pearl goes where your friend had it at this point of the flight. */
+  private followPearl(dt: number) {
+    const { pearls } = this.friend;
+    const { moveTime } = this.world;
+    if (!pearls.length || moveTime === null) return;
+    while (pearls.length > 1 && pearls[1].from * DRAGON.every <= moveTime) pearls.shift();
+    const { at } = pearls[0];
+    const k = 1 - Math.exp(-dt * 12);
+    this.pearl = this.pearl ? { x: this.pearl.x + (at.x - this.pearl.x) * k, y: this.pearl.y + (at.y - this.pearl.y) * k } : at;
   }
 
   /** False when it has to wait for the balls on this screen. */
@@ -1178,7 +1191,9 @@ export class GameEngine {
         if (m.n === f.n && !f.shot && store().turn === 'bot') this.replay(m.shot);
         break;
       case 'steer':
-        if (f.shot) this.world.mods.wuxia?.tilt?.push(...m.tilt);
+        if (!f.shot || !this.world.mods.wuxia?.tilt) break;
+        if (m.pearl) f.pearls.push({ from: this.world.mods.wuxia.tilt.length, at: m.pearl });
+        this.world.mods.wuxia.tilt.push(...m.tilt);
         break;
       case 'settled': {
         const cut = m.skipped || (this.waits() && this.nextTilt() <= 0); // it never came, or no more steering will
@@ -1320,7 +1335,8 @@ export class GameEngine {
     const f = this.friend;
     const tilt = this.world.mods.wuxia?.tilt;
     if (!tilt || store().turn !== 'you' || tilt.length - f.sent < least) return;
-    for (; f.sent < tilt.length; f.sent += 50) tell({ t: 'steer', tilt: tilt.slice(f.sent, f.sent + 50) });
+    const pearl = this.pearl ? { x: +this.pearl.x.toFixed(1), y: +this.pearl.y.toFixed(1) } : undefined;
+    for (; f.sent < tilt.length; f.sent += 50) tell({ t: 'steer', tilt: tilt.slice(f.sent, f.sent + 50), pearl });
     f.sent = tilt.length;
   }
 
@@ -1386,6 +1402,9 @@ export class GameEngine {
         s.setBallInHand(false);
         sfx.feltThud();
       }
+    } else if (!s.ballInHand) {
+      cue.onTable = false; // they refreshed after placing it, and hold it again
+      s.setBallInHand(true);
     }
     const w = s.wuxia!;
     const [armed, pocket] = [aim.move ?? null, aim.pocket ?? null];

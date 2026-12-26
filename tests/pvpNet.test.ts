@@ -115,6 +115,7 @@ describe('at the table with a friend', () => {
   const game = () => useGameStore.getState();
   const moves: RoomView['moves'] = [['flash', 'cow', 'dragon'], ['sway', 'kick', 'bear']];
   const play = (over: Partial<RoomView> = {}) => room({ phase: 'play', moves, duel: startDuel(moves, 1), rival: 'here', rack: 7, ...over });
+  beforeEach(() => game().setSettings({ hint: 1 })); // knows how to shoot
   const sit = (r: RoomView) => {
     usePvpStore.getState().join('ABCD');
     Line.last.open();
@@ -153,6 +154,24 @@ describe('at the table with a friend', () => {
     expect(isOnline()).toBe(false);
     expect(game()).toMatchObject({ phase: 'MENU', saved: 'AIMING', mode: 'chalked', hand, tableNonce, wuxia: null, soundVolume: 0.3, hasRun: true });
     game().quitToMenu();
+  });
+
+  it('gives someone who has never shot the time to read how, before the clock runs', () => {
+    game().setSettings({ hint: 0 });
+    sit(play());
+    expect(isOnline()).toBe(false);
+    vi.advanceTimersByTime(4000);
+    expect(isOnline()).toBe(true);
+    expect(game().hint).toBe(1);
+  });
+
+  it('knows how long an absent friend has left', () => {
+    sit(play({ rival: 'away', rivalLeft: 40_000 }));
+    expect(usePvpStore.getState().awayUntil).toBe(performance.now() - 3000 + 40_000);
+    Line.last.hear({ t: 'rival', here: true });
+    expect(usePvpStore.getState().awayUntil).toBe(null);
+    Line.last.hear({ t: 'rival', here: false });
+    expect(usePvpStore.getState().awayUntil).toBe(performance.now() + 60_000);
   });
 
   it('leaves the table for the bans when both want a rematch', () => {

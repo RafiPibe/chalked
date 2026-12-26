@@ -342,8 +342,9 @@ describe('PvP room: playing', () => {
     expect(r.s.step).toBe('aim');
     fly(7);
     const samples = Math.round(DRAGON.secs / DRAGON.every);
-    for (let i = 0; i < samples; i += 5) r.say(0, { t: 'steer', tilt: Array(5).fill({ x: 1, y: 0 }) });
+    for (let i = 0; i < samples; i += 5) r.say(0, { t: 'steer', tilt: Array(5).fill({ x: 1, y: 0 }), pearl: { x: i, y: 9 } });
     expect(r.s.shot!.tilt).toHaveLength(samples);
+    expect(r.told(1).pop()).toMatchObject({ t: 'steer', pearl: { x: samples - 5, y: 9 } });
   });
 
   it('skips a turn when nothing comes, a moment after zero', () => {

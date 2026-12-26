@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/shallow';
+import { engine } from '../game/engine';
 import { loadWuxia, playMusic, sfx, unlockAudio } from '../game/audio';
 import { LEVELS } from '../game/content';
 import { shuffle } from '../game/physics';
@@ -262,6 +263,16 @@ function DuelSide({ name, side, w, up }: { name: string; side: Side; w: NonNulla
   );
 }
 
+/** Gone once the dragon has landed, which is early when it has eaten every ball. */
+function FlightTape() {
+  const [landed, setLanded] = useState(false);
+  useEffect(() => {
+    const t = setInterval(() => setLanded(!!engine && engine.world.landed !== null), 100);
+    return () => clearInterval(t);
+  }, []);
+  return landed ? null : <div className="tape">Lead the dragon to the balls with the pearl</div>;
+}
+
 /** What to do next, on the tape or in a bar with a way back. Null leaves it to the other games' texts. */
 export function WuxiaBar() {
   const s = useGameStore(useShallow((st) => ({ w: st.wuxia!, phase: st.phase, turn: st.turn, show: !!st.show, steering: st.phase === 'SIMULATING' ? st.shot?.mods.wuxia?.move : null, call: st.classic.call, placing: st.ballInHand, isBreak: st.isBreak, stuck: onlyMoves(st), arm: st.armMove })));
@@ -269,7 +280,7 @@ export function WuxiaBar() {
   const him = isOnline() ? 'Your friend' : 'Your rival';
   if (s.show) return null;
   if (s.steering && s.turn === 'bot' && isOnline()) return null;
-  if (s.steering === 'dragon') return <div className="tape">Lead the dragon to the balls with the pearl</div>;
+  if (s.steering === 'dragon') return <FlightTape />;
   if (s.steering === 'sway') return s.turn === 'you' ? <div className="tape">Hold the table where the balls should roll</div> : null;
   if (s.phase !== 'AIMING') return null;
   if (s.turn === 'bot') return <div className="tape">{call}{him} {s.isBreak ? 'breaks' : 'is up'}</div>;

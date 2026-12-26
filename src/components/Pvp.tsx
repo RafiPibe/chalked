@@ -6,6 +6,7 @@ import type { MoveId, Side } from '../game/types';
 import { MOVE_BY_ID } from '../game/wuxia';
 import { isOnline, useGameStore } from '../store/gameStore';
 import { roomLink, usePvpStore, type Problem } from '../store/pvpStore';
+import { AIM } from './Help';
 import { Slate } from './RackSummary';
 import { MoveArt, Qi, MoveCard, WUXIA_TITLE, WuxiaTune } from './Wuxia';
 
@@ -19,15 +20,15 @@ export function Friend({ onBack }: { onBack: () => void }) {
   };
   const board = room?.phase === 'ban' || room?.phase === 'draft';
   return (
-    <div className={`wall flex flex-col items-center ${board ? 'gap-5 phone:gap-2' : 'gap-7 phone:gap-5'}`}>
+    <div className={`wall flex flex-col items-center ${board ? 'gap-5 phone:gap-2' : room?.phase === 'play' ? 'gap-7 phone:gap-3' : 'gap-7 phone:gap-5'}`}>
       <WuxiaTune />
       {board ? (
         <Board room={room} onLeave={out} />
       ) : (
         <>
-          <h2 className="chalked font-display text-[72px] leading-[0.8]">{room?.phase === 'play' ? 'Ready' : room?.phase === 'over' ? 'Match over' : code ? 'Your room' : WUXIA_TITLE.friend}</h2>
+          <h2 className={`chalked font-display text-[72px] leading-[0.8] ${room?.phase === 'play' ? 'phone:text-[44px]' : ''}`}>{room?.phase === 'play' ? 'Ready' : room?.phase === 'over' ? 'Match over' : code ? 'Your room' : WUXIA_TITLE.friend}</h2>
           {problem ? <Trouble what={problem} /> : !code ? <Door /> : !room ? <Dialling code={code} /> : room.phase === 'lobby' ? <Lobby code={code} /> : room.phase === 'play' ? <Drafted room={room} /> : <Over room={room} />}
-          <button className="plaque phone:h-14! phone:px-10! phone:text-[28px]!" onClick={out}>
+          <button className={`plaque ${room?.phase === 'play' ? 'phone:h-11!' : 'phone:h-14! phone:px-10! phone:text-[28px]!'}`} onClick={out}>
             {room?.phase === 'lobby' ? 'Close the room' : room?.phase === 'play' ? 'Leave match' : 'Back'}
           </button>
         </>
@@ -179,14 +180,14 @@ function Over({ room }: { room: RoomView }) {
 function Rematch({ room }: { room: RoomView }) {
   const mine = room.again[room.seat];
   const theirs = room.again[other(room.seat)];
-  if (room.rival === 'none') return null; // nobody left to play
+  if (room.rival === 'none') return room.why === 'health' ? <p role="status" className="mt-5 text-[15px] text-fg-2">Your friend has left the room</p> : null; // nobody left to play
   return (
     <div className="mt-6 flex flex-col items-center gap-3">
       <button autoFocus disabled={mine} className="btn btn-primary btn-lg" onClick={() => (sfx.stamp(), usePvpStore.getState().rematch())}>
         Rematch
       </button>
       <p role="status" className="min-h-5 text-[15px] leading-5 text-fg-2">
-        {mine ? 'Waiting for your friend' : theirs ? 'Your friend wants a rematch' : ''}
+        {room.rival === 'away' ? 'Your friend lost the connection' : mine ? 'Waiting for your friend' : theirs ? 'Your friend wants a rematch' : ''}
       </p>
     </div>
   );
@@ -194,8 +195,8 @@ function Rematch({ room }: { room: RoomView }) {
 
 // ── Ban and draft ───────────────────────────────────────────────────
 /** Milliseconds left on the room's clock, or null when it stands still. */
-function useLeft() {
-  const endsAt = usePvpStore((s) => s.endsAt);
+function useLeft(of: 'endsAt' | 'awayUntil' = 'endsAt') {
+  const endsAt = usePvpStore((s) => s[of]);
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (endsAt === null) return;
@@ -259,7 +260,7 @@ function Board({ room, onLeave }: { room: RoomView; onLeave: () => void }) {
         </button>
         <div className="text-center" role="status">
           <h2 className="chalked font-display text-[60px] leading-[0.85] phone:text-[44px]">{title}</h2>
-          <p className="mt-2 min-h-5 text-[15px] font-medium leading-5 text-fg [text-shadow:0_1px_4px_#000] phone:mt-1 phone:text-[17px]">{room.rival === 'away' ? 'Your friend lost the connection and has a minute to come back' : text}</p>
+          <p className="mt-2 min-h-5 text-[15px] font-medium leading-5 text-fg [text-shadow:0_1px_4px_#000] phone:mt-1 phone:text-[17px]">{room.rival === 'away' ? <Away /> : text}</p>
         </div>
         <Clock left={Math.min(left, room.timer * 1000)} />
       </header>
@@ -291,6 +292,12 @@ function Board({ room, onLeave }: { room: RoomView; onLeave: () => void }) {
       </div>
     </>
   );
+}
+
+/** They are gone, and lose when they stay away. */
+function Away() {
+  const left = useLeft('awayUntil');
+  return <>Your friend lost the connection{left !== null && ` and has ${Math.ceil(left / 1000)} s to come back`}</>;
 }
 
 const Mark = ({ kind, children }: { kind: 'ban' | 'you' | 'friend'; children: ReactNode }) => <span className={`move-mark move-mark-${kind}`}>{children}</span>;
@@ -339,14 +346,15 @@ function Toss({ room, what, since }: { room: RoomView; what: 'ban' | 'first'; si
 
 /** Both have their three. */
 function Drafted({ room }: { room: RoomView }) {
+  const [fresh] = useState(() => !useGameStore.getState().hint); // has never shot before, and there is no time to read once the clock runs
   const { seat, moves, first } = room;
   const hand = (s: Seat) => (
     <div className="flex-1">
-      <h3 className="mb-3 font-display text-[30px] leading-none">{s === seat ? 'You' : 'Your friend'}</h3>
-      <div className="flex flex-col gap-2.5">
+      <h3 className="mb-3 font-display text-[30px] leading-none phone:mb-1.5 phone:text-[24px]">{s === seat ? 'You' : 'Your friend'}</h3>
+      <div className="flex flex-col gap-2.5 phone:gap-1.5">
         {moves[s].map((id) => (
           <div key={id} className="flex items-center gap-3 text-left">
-            <MoveArt move={MOVE_BY_ID[id]} className="w-[104px] shrink-0 rounded" />
+            <MoveArt move={MOVE_BY_ID[id]} className="w-[104px] shrink-0 rounded phone:w-[64px]" />
             <span className="font-display text-[22px] leading-6">{MOVE_BY_ID[id].name}</span>
           </div>
         ))}
@@ -354,14 +362,15 @@ function Drafted({ room }: { room: RoomView }) {
     </div>
   );
   return (
-    <Panel className="w-[720px] max-w-full text-center">
+    <Panel className="w-[720px] max-w-full text-center phone:py-3">
       <div className="flex gap-9">
         {hand(seat)}
         {hand(other(seat))}
       </div>
-      <p role="status" className="mt-6 text-[18px]">
+      <p role="status" className="mt-6 text-[18px] phone:mt-2">
         {first === seat ? 'Your friend shoots first' : 'You shoot first'}.
       </p>
+      {fresh && <p className="mt-3 text-[16px] font-medium leading-6 text-[#ffd34d] phone:mt-0.5">{AIM}</p>}
     </Panel>
   );
 }
@@ -424,12 +433,12 @@ export function PvpNotes() {
     return () => clearTimeout(t);
   }, [waiting]);
   if (!playing) return null;
-  const text = link !== 'on' ? 'Connection lost, trying again' : away ? 'Your friend lost the connection and has a minute to come back' : waiting && slow ? "Waiting for your friend's screen" : null;
+  const text = link !== 'on' ? 'Connection lost, trying again' : away ? <Away /> : waiting && slow ? "Waiting for your friend's screen" : null;
   return (
     text && (
       <p role="alert" className="surface rise-in absolute bottom-3 left-1/2 z-30 w-max max-w-full -translate-x-1/2 rounded-xl px-4 py-2 text-[15px] text-fg phone:bottom-1 phone:py-1">
         {text}
-        <span className="dots" aria-hidden />
+        {(link !== 'on' || !away) && <span className="dots" aria-hidden />}
       </p>
     )
   );
