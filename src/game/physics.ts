@@ -134,7 +134,7 @@ export const onTheWay = (balls: SimBall[], a: Pt, b: Pt) => {
 };
 
 /** The same numbers for the same seed, on every machine. */
-function seeded(seed: number) {
+export function seeded(seed: number) {
   let a = seed | 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

@@ -1,7 +1,7 @@
 import { BALL_R, HEAD_SPOT, POCKETS, TABLE_H, TABLE_W } from './config';
 import type { MoveId, Pt, Side } from './types';
 
-/** Rules of the two Wuxia games. What the moves do to the balls is in physics.ts, what they look like in wuxiaShow.ts. */
+/** Rules of the two Wuxia games against the house. A match against a friend has its own in pvp.ts. What the moves do to the balls is in physics.ts, what they look like in wuxiaShow.ts. */
 export interface MoveDef {
   id: MoveId;
   zh: string;
@@ -123,10 +123,10 @@ export function smoothPath(drawn: Pt[]): Pt[] | null {
 }
 
 // ── State ───────────────────────────────────────────────────────────
-export type WuxiaSetup = { game: 'trial'; table: number } | { game: 'duel'; moves: MoveId[]; rival: MoveId[] };
+export type WuxiaSetup = { game: 'trial'; table: number } | { game: 'duel' | 'pvp'; moves: MoveId[]; rival: MoveId[] };
 
 export interface WuxiaState {
-  game: 'trial' | 'duel';
+  game: 'trial' | 'duel' | 'pvp';
   table: number; // trial
   moves: Record<Side, MoveId[]>;
   qi: Record<Side, number>;
@@ -138,6 +138,9 @@ export interface WuxiaState {
   pocket: number | null; // where the scorpion sits, once chosen
   carried: MoveId | null; // Flash Step was used: the shot after it cannot have a second one, or carry another move
   stars: number; // for the table just won
+  // against a friend, as the room has it
+  health: Record<Side, number>;
+  turns: number; // from 1, both players' together
 }
 
 export function startWuxia(setup: WuxiaSetup): WuxiaState {
@@ -157,6 +160,8 @@ export function startWuxia(setup: WuxiaSetup): WuxiaState {
     pocket: null,
     carried: null,
     stars: 0,
+    health: { you: 0, bot: 0 },
+    turns: 0,
   };
 }
 
@@ -167,12 +172,12 @@ export const canArm = (w: WuxiaState, side: Side, id: MoveId) => canPay(w, side,
 /** With no shots left the trial goes on while a table move can still be paid for. */
 export const lastHope = (w: WuxiaState) => w.moves.you.some((id) => isTableMove(id) && canPay(w, 'you', id));
 
-/** The move leaves the hand: its Qi is gone, and in a duel the other side gets 1 for having to watch. */
+/** The move leaves the hand: its Qi is gone, and against someone the other side gets 1 for having to watch. */
 export function payFor(w: WuxiaState, side: Side): WuxiaState {
   if (!w.armed) return w;
   const other = side === 'you' ? 'bot' : 'you';
   const qi = { ...w.qi, [side]: w.qi[side] - MOVE_BY_ID[w.armed].cost };
-  if (w.game === 'duel') qi[other] = Math.min(QI_MAX, qi[other] + 1);
+  if (w.game !== 'trial') qi[other] = Math.min(QI_MAX, qi[other] + 1);
   return { ...w, qi, armed: null, pocket: null };
 }
 

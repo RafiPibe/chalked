@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useShallow } from 'zustand/shallow';
 import { sfx } from '../game/audio';
 import { isCode, other, PVP, PVP_POOL, WAIT, type RoomView, type Seat } from '../game/pvp';
-import type { MoveId } from '../game/types';
+import type { MoveId, Side } from '../game/types';
 import { MOVE_BY_ID } from '../game/wuxia';
+import { isOnline, useGameStore } from '../store/gameStore';
 import { roomLink, usePvpStore, type Problem } from '../store/pvpStore';
-import { MoveArt, MoveCard, WUXIA_TITLE, WuxiaTune } from './Wuxia';
+import { Slate } from './RackSummary';
+import { MoveArt, Qi, MoveCard, WUXIA_TITLE, WuxiaTune } from './Wuxia';
 
-/** Wuxia against a friend, up to the first shot. Coin, clock and stamps are drawn in CSS for now. */
+/** Wuxia against a friend: the room up to the first shot, and what is around the table after it. Coin, clock and stamps are drawn in CSS for now. */
 export function Friend({ onBack }: { onBack: () => void }) {
   const { code, room, link, problem, leave } = usePvpStore();
   const out = () => {
@@ -154,14 +157,38 @@ function Trouble({ what }: { what: Problem }) {
   );
 }
 
+const ending = ({ winner, seat, why }: RoomView) => {
+  const won = winner === seat;
+  if (why === 'health') return won ? 'Your friend has no health left.' : 'You have no health left.';
+  if (why === 'left') return 'Your friend left the match.';
+  return won ? 'Your friend was away for more than a minute.' : 'You were away for more than a minute.';
+};
+
 function Over({ room }: { room: RoomView }) {
-  const won = room.winner === room.seat;
   return (
-    <Panel className="w-[460px] max-w-full text-center">
+    <Panel className="flex w-[460px] max-w-full flex-col items-center text-center">
       <p role="status" className="text-[18px] leading-6">
-        {room.why === 'left' ? 'Your friend left the match.' : won ? 'Your friend was away for more than a minute.' : 'You were away for more than a minute.'}
+        {ending(room)}
       </p>
+      <Rematch room={room} />
     </Panel>
+  );
+}
+
+/** Both have to want it. */
+function Rematch({ room }: { room: RoomView }) {
+  const mine = room.again[room.seat];
+  const theirs = room.again[other(room.seat)];
+  if (room.rival === 'none') return null; // nobody left to play
+  return (
+    <div className="mt-6 flex flex-col items-center gap-3">
+      <button autoFocus disabled={mine} className="btn btn-primary btn-lg" onClick={() => (sfx.stamp(), usePvpStore.getState().rematch())}>
+        Rematch
+      </button>
+      <p role="status" className="min-h-5 text-[15px] leading-5 text-fg-2">
+        {mine ? 'Waiting for your friend' : theirs ? 'Your friend wants a rematch' : ''}
+      </p>
+    </div>
   );
 }
 
@@ -333,8 +360,98 @@ function Drafted({ room }: { room: RoomView }) {
         {hand(other(seat))}
       </div>
       <p role="status" className="mt-6 text-[18px]">
-        {first === seat ? 'Your friend shoots first' : 'You shoot first'}. The match itself comes in the next step.
+        {first === seat ? 'Your friend shoots first' : 'You shoot first'}.
       </p>
     </Panel>
+  );
+}
+
+// ── Around the table ────────────────────────────────────────────────
+/** The slate in the top bar: both players' health and Qi, and the clock between them. */
+export function PvpScore() {
+  const s = useGameStore(useShallow((st) => ({ w: st.wuxia!, turn: st.turn, over: !st.hasRun })));
+  const timer = usePvpStore((st) => st.room?.timer ?? PVP.timer);
+  const left = useLeft();
+  const secs = left === null ? null : Math.ceil(left / 1000);
+  const sudden = s.w.turns >= PVP.sudden;
+  return (
+    <div className="flex items-center gap-5 max-[1100px]:gap-3 phone:flex-col phone:items-stretch phone:gap-1.5">
+      <Health name="You" side="you" w={s.w} up={s.turn === 'you' && !s.over} />
+      <div className="flex items-center gap-3 phone:justify-center phone:gap-1.5">
+        <div role="timer" className={`turn-clock turn-clock-small ${secs === null ? 'turn-clock-still' : secs <= 5 ? 'turn-clock-late' : ''}`} aria-label={secs === null ? 'The clock stands still' : `${secs} seconds left`}>
+          {secs ?? timer}
+        </div>
+        <div className="w-[88px] text-[12px] leading-4 text-[#c9cfc8] phone:w-auto phone:text-[11px] phone:leading-3">
+          Turn {s.w.turns}
+          <span className={`block ${sudden ? 'text-[#ff7a72]' : 'phone:hidden'}`}>{sudden ? `${PVP.suddenDamage} damage a ball` : `${PVP.damage} damage a ball`}</span>
+        </div>
+      </div>
+      <Health name="Friend" side="bot" w={s.w} up={s.turn === 'bot' && !s.over} />
+    </div>
+  );
+}
+
+function Health({ name, side, w, up }: { name: string; side: Side; w: NonNullable<ReturnType<typeof useGameStore.getState>['wuxia']>; up: boolean }) {
+  const n = w.health[side];
+  return (
+    <div className={`flex items-center gap-3 transition-opacity duration-150 phone:gap-1.5 ${up ? '' : 'opacity-60'}`} role="img" aria-label={`${name}: ${n} of ${PVP.health} health, ${w.qi[side]} Qi`}>
+      <div>
+        <div className="whitespace-nowrap text-[12px] leading-4 text-[#c9cfc8] phone:text-[11px] phone:leading-3">{name}</div>
+        <div className={`chalked min-w-8 font-display text-[30px] leading-none tabular-nums phone:text-[24px] ${n <= 5 ? 'text-[#ff7a72]' : ''}`}>{n}</div>
+      </div>
+      <div className="space-y-2 phone:space-y-1">
+        <div className="health">
+          <span className="health-lost" style={{ width: `${(n / PVP.health) * 100}%` }} />
+          <span className={`health-left ${side === 'bot' ? 'health-theirs' : ''}`} style={{ width: `${(n / PVP.health) * 100}%` }} />
+        </div>
+        <Qi n={w.qi[side]} small />
+      </div>
+    </div>
+  );
+}
+
+/** Why nothing happens: a line that is down, or a screen that is still busy. */
+export function PvpNotes() {
+  const playing = useGameStore((s) => s.hasRun && s.phase !== 'MENU') && isOnline();
+  const stuck = useGameStore((s) => s.phase === 'AIMING');
+  const { link, away, idle } = usePvpStore(useShallow((s) => ({ link: s.link, away: s.room?.rival === 'away', idle: s.endsAt === null })));
+  const [slow, setSlow] = useState(false);
+  const waiting = playing && stuck && idle;
+  useEffect(() => {
+    setSlow(false);
+    if (!waiting) return;
+    const t = setTimeout(() => setSlow(true), 1200);
+    return () => clearTimeout(t);
+  }, [waiting]);
+  if (!playing) return null;
+  const text = link !== 'on' ? 'Connection lost, trying again' : away ? 'Your friend lost the connection and has a minute to come back' : waiting && slow ? "Waiting for your friend's screen" : null;
+  return (
+    text && (
+      <p role="alert" className="surface rise-in absolute bottom-3 left-1/2 z-30 w-max max-w-full -translate-x-1/2 rounded-xl px-4 py-2 text-[15px] text-fg phone:bottom-1 phone:py-1">
+        {text}
+        <span className="dots" aria-hidden />
+      </p>
+    )
+  );
+}
+
+/** The match is over. */
+export function PvpResult() {
+  const { room, leave } = usePvpStore();
+  const won = useGameStore((s) => s.phase === 'VICTORY');
+  const { you, bot } = useGameStore((s) => s.wuxia!.health);
+  if (room?.phase !== 'over') return null;
+  return (
+    <Slate className="slate-short flex min-w-[420px] flex-col items-center text-center">
+      <p className={`text-[15px] ${won ? 'text-fg-2' : 'text-neg'}`}>{ending(room)}</p>
+      <h2 className="mt-1 chalked font-display text-[64px] leading-none">{won ? 'You win' : 'Your friend wins'}</h2>
+      <p className="mt-2 text-[15px] tabular-nums text-fg-2">
+        Health: you {you}, your friend {bot}
+      </p>
+      <Rematch room={room} />
+      <button autoFocus={room.rival === 'none'} onClick={() => (sfx.click(), leave())} className={`btn btn-secondary btn-lg ${room.rival === 'none' ? 'mt-6' : 'mt-1'}`}>
+        Leave
+      </button>
+    </Slate>
   );
 }

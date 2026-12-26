@@ -8,6 +8,7 @@ import { groupDuel, tourStep, useGameStore } from '../store/gameStore';
 import { TAP, touch } from '../viewport';
 import { BallTooltip } from './BallTooltip';
 import { DevilCards, TurnSpiral } from './Duel';
+import { PvpNotes } from './Pvp';
 import { ScoreToast } from './ScoreToast';
 import { Tour } from './Tour';
 import { MoveShow, WuxiaBar } from './Wuxia';
@@ -37,6 +38,7 @@ export function TableCanvas() {
       <TurnSpiral />
       <TargetingBar />
       <MoveShow />
+      <PvpNotes />
       <Tour />
     </div>
   );

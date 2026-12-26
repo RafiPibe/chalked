@@ -5,7 +5,7 @@ import { shakeScreen } from '../game/engine';
 import { LEVELS } from '../game/content';
 import type { Level, Mode, Rules, Stakes } from '../game/types';
 import type { WuxiaSetup } from '../game/wuxia';
-import { inShot, useGameStore, venueName } from '../store/gameStore';
+import { inShot, isOnline, useGameStore, venueName } from '../store/gameStore';
 import { PVP_URL } from '../net/pvp';
 import { usePvpStore } from '../store/pvpStore';
 import { Help } from './Help';
@@ -174,14 +174,16 @@ export function TitleScreen() {
 
 /** Opened by the Menu button during a run. A native dialog, so focus stays inside and Escape closes it. */
 export function PauseMenu({ onClose }: { onClose: () => void }) {
-  const quit = useGameStore((s) => s.quitToMenu);
+  const online = isOnline();
+  const home = useGameStore((s) => s.quitToMenu);
+  const quit = online ? usePvpStore.getState().leave : home;
   const save = useGameStore((s) => s.saveAndQuit);
   const busy = useGameStore((s) => inShot(s.phase));
   const over = useGameStore((s) => !s.hasRun);
   const [help, setHelp] = useState(false);
   const classic = useGameStore((s) => s.mode === 'classic' || s.mode === 'wuxia');
   const trial = useGameStore((s) => s.wuxia?.game === 'trial');
-  const abandon = classic ? 'Quit game' : 'Abandon run';
+  const abandon = online ? 'Leave match' : classic ? 'Quit game' : 'Abandon run';
   const [view, setView] = useState<View>('main');
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -198,7 +200,12 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
       <Paper>
         {view === 'main' ? (
           <div className="text-center">
-            <Heading>Time out</Heading>
+            <Heading>{online && !over ? 'No time out' : 'Time out'}</Heading>
+            {online && !over && (
+              <Ink order={1}>
+                <p className="mt-3 text-[15px] leading-6">The match goes on, and so does the clock.</p>
+              </Ink>
+            )}
             <Ink order={1} className="mt-7">
               {/* closed as a dialog, so the focus goes back to the Menu button */}
               <Item primary autoFocus onClick={() => ref.current!.close()}>
@@ -212,7 +219,7 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
               <Item onClick={() => setView('settings')}>Settings</Item>
               <Item onClick={() => setView('credits')}>Credits</Item>
             </Ink>
-            {!over && (
+            {!over && !online && (
               <Ink order={4}>
                 <Item disabled={busy} onClick={() => save() && onClose()}>
                   {busy ? 'Save after this shot' : 'Save and quit'}
@@ -240,7 +247,7 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
           <div key="abandon" className="text-center">
             <Heading>{abandon}?</Heading>
             <Ink order={1}>
-              <p className="mt-3 text-[15px] leading-6">{trial ? 'This table starts over next time. Your stars are kept.' : classic ? 'The game ends here, with no winner.' : 'Your deck, relics and chips are lost. Your best score is kept.'}</p>
+              <p className="mt-3 text-[15px] leading-6">{online ? 'Your friend wins the match.' : trial ? 'This table starts over next time. Your stars are kept.' : classic ? 'The game ends here, with no winner.' : 'Your deck, relics and chips are lost. Your best score is kept.'}</p>
             </Ink>
             <Ink order={2} className="mt-6">
               <Item primary autoFocus onClick={() => setView('main')}>

@@ -1,11 +1,13 @@
-import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack, onlyMoves, safeStorage, tourBall, tourStep, washed } from '../store/gameStore';
+import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack, isOnline, onlyMoves, safeStorage, tourBall, tourStep, washed } from '../store/gameStore';
+import { inbox, tell, usePvpStore, verdict, type Heard } from '../store/pvpStore';
 import { loadWuxia, playMove, sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
 import { createBot, type MovePlan, type Plan, type Shot } from './bot';
 import { legalBalls, otherGroup } from './classic';
 import { BALL_R, CLASSIC_AIM, devilAt, FOOT_SPOT, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
-import { aimedPocket, BEAR, defaultMods, DRAGON, FLASH, flashAt, hitTestBall, KICK, layoutRack, makeBall, onTheWay, PhysicsWorld, predictAim, rackPositions, SWAY, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
+import { aimedPocket, BEAR, defaultMods, DRAGON, FLASH, flashAt, hitTestBall, KICK, layoutRack, makeBall, onTheWay, PhysicsWorld, predictAim, rackPositions, seeded, SWAY, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawRack, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
+import { other, WAIT, type PvpAim, type PvpShot, type RoomView, type Table } from './pvp';
 import { formatChips, nextTargetNumbers } from './scoring';
 import type { LineItem, MoveId, MoveShot, Phase, Pt, ShotMods, Spin } from './types';
 import { canArm, isTableMove, layoutShape, smoothPath, TABLES } from './wuxia';
@@ -58,7 +60,7 @@ interface ScoringSeq {
 
 /** The other player's turn, acted out: look, play cards one by one, line up, pull back. `t` is the time in this step. */
 interface Rival {
-  step: 'think' | 'cards' | 'aim' | 'pull';
+  step: 'think' | 'cards' | 'aim' | 'pull' | 'friend'; // friend: a real one, who does all that at home
   t: number;
   plan: Plan & { shot: Shot };
   moves?: ReturnType<ReturnType<typeof createBot>['considerMoves']> | null; // Wuxia: still weighing up its ultimates
@@ -85,6 +87,22 @@ interface Show {
   gulp: number; // seconds since the last
 }
 const unseen = () => ({ fin: -1, hits: [], track: [], eaten: 0, gulp: 9 });
+
+/** Against a friend: how far this screen is. */
+const unplayed = () => ({
+  shot: null as PvpShot | null, // on the table now
+  done: false, // it is over here, and the room has yet to say what it came to
+  sent: 0, // bits of steering the room has
+  holding: true, // watching: waits for more steering
+  held: 0, // seconds of that
+  late: 0, // seconds the room has been ahead of this table
+  aim: null as PvpAim | null, // theirs
+  said: '', // the last aim of ours
+  saidAt: 0,
+});
+type Ruled = Extract<Heard, { t: 'settled' }>;
+const IN_HAND = 0.4; // seconds of steering a watcher keeps in hand, so that a slow line does not show
+const AIM_EVERY = 0.2;
 
 /** Coin flip, in seconds: up and down, a last hop, then lying still to be read. */
 const COIN = { air: 1.15, hop: 1.45, read: 2.05, gone: 2.3, r: 10 };
@@ -163,6 +181,7 @@ export class GameEngine {
     return s.mode === 'devil' ? devilAt(s.level, s.stakes, globalRack(s)).aim : CLASSIC_AIM[s.level];
   });
   private rival: Rival | null = null;
+  private friend = { n: -1, ...unplayed() }; // n: what the room has settled so far, as this table knows it. -1 before the balls are up
   private show: Show | null = null;
   private line: Pt[] | null = null; // Monkey: what is being drawn
   private lean: Pt = { x: 0, y: 0 }; // Shake the Head: how the table lies on screen
@@ -313,7 +332,9 @@ export class GameEngine {
     this.tidy = null;
     const balls = s.runBalls.filter((b) => !b.shatteredInVenue);
     const shape = s.wuxia?.game === 'trial' && layoutShape(s.wuxia.table);
-    const layout = shape ? new Map(shape.map((p, i) => [i + 1, p])) : layoutRack(balls.map((b) => ({ id: b.id, suit: b.suit })));
+    const room = isOnline() ? usePvpStore.getState().room : null;
+    const layout = shape ? new Map(shape.map((p, i) => [i + 1, p])) : layoutRack(balls.map((b) => ({ id: b.id, suit: b.suit })), room ? seeded(room.rack) : undefined); // the same rack on both screens
+    this.friend = { n: -1, ...unplayed() };
     if (s.mode === 'wuxia') this.prepareWuxia();
     const oldCue = this.world.cue();
     const objs = balls.map((b) => {
@@ -387,6 +408,7 @@ export class GameEngine {
   }
 
   private saveTable() {
+    if (isOnline()) return; // another game may be waiting there
     safeStorage.setItem(TABLE_KEY, JSON.stringify({ nonce: store().tableNonce, balls: this.world.balls.filter((b) => b.onTable).map((b) => ({ id: b.id, x: b.x, y: b.y })) }));
   }
 
@@ -591,13 +613,15 @@ export class GameEngine {
 
   private update(dt: number) {
     this.time += dt;
+    if (isOnline()) this.stepFriend(dt);
     const phase = store().phase;
     if (this.show) this.stepShow(dt);
     const finish = this.show?.move === 'finish';
     if (this.hitstop > 0) {
       this.hitstop--;
     } else if (!finish && !(this.show && this.show.t < OPEN) && (phase === 'SIMULATING' || phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY')) {
-      for (let n = this.show?.fast ? 8 : 1; n > 0; n--) {
+      for (let n = this.show?.fast || this.friend.late > 1 ? 8 : 1; n > 0; n--) {
+        if (phase === 'SIMULATING' && isOnline() && (this.friend.done || this.waits())) break;
         this.leadDragon();
         this.world.tick();
         if (phase === 'SIMULATING') this.keepTilt();
@@ -1048,6 +1072,7 @@ export class GameEngine {
   private keepTilt() {
     const m = this.world.mods.wuxia;
     if (!m?.tilt) return;
+    if (isOnline()) return this.tellTilt(m.move === 'dragon' && this.world.landed === null ? 2 : 1);
     const unsaved = m.tilt.length - (store().shot?.mods.wuxia?.tilt?.length ?? 0);
     if (unsaved >= (m.move === 'dragon' && this.world.landed === null ? 5 : 1)) store().steerShot([...m.tilt]); // twice a second will do for the dragon: every save redraws the page
   }
@@ -1098,6 +1123,7 @@ export class GameEngine {
   }
 
   private settleWuxia() {
+    if (isOnline()) return this.reportTable();
     const r = store().resolveWuxia(this.world.telemetry, this.world.objectBalls().map((b) => b.id));
     this.show = null;
     this.trails.clear();
@@ -1116,6 +1142,266 @@ export class GameEngine {
     else if (r.over || r.foul) sfx.bust();
   }
 
+  // ── Against a friend ──────────────────────────────────────────────
+  // Both screens play every shot. Whoever took it reports the table, the room rules on it, and both tables are then set to what the room says.
+
+  /** What the room has said, as soon as this table is ready for it, and your clock. */
+  private stepFriend(dt: number) {
+    const f = this.friend;
+    // left far behind, as by a hidden tab: straight to where things stand
+    const last = inbox.map((m) => m.t).lastIndexOf('settled');
+    const behind = inbox.some((m, i) => (m.t === 'settled' && i < last) || (m.t === 'shot' && i > last && last >= 0));
+    if (behind) this.takeRuling(inbox.splice(0, last + 1)[last] as Ruled);
+    while (inbox.length && this.hears(inbox[0])) inbox.shift();
+    f.late = inbox[0]?.t === 'settled' ? f.late + dt : 0;
+    if (f.late > 1 && this.show && this.show.t < OPEN) this.show.t = OPEN - 1e-6;
+
+    const s = store();
+    const { endsAt } = usePvpStore.getState();
+    if (s.phase !== 'AIMING' || s.turn !== 'you' || endsAt === null) return;
+    const over = performance.now() - endsAt;
+    if (over < 0) this.tellAim();
+    else if (over < WAIT.grace) this.shootAnyway();
+  }
+
+  /** False when it has to wait for the balls on this screen. */
+  private hears(m: Heard): boolean {
+    const f = this.friend;
+    switch (m.t) {
+      case 'clock':
+        usePvpStore.setState({ endsAt: m.at + m.left });
+        break;
+      case 'aim':
+        f.aim = m.aim;
+        break;
+      case 'shot':
+        if (m.n === f.n && !f.shot && store().turn === 'bot') this.replay(m.shot);
+        break;
+      case 'steer':
+        if (f.shot) this.world.mods.wuxia?.tilt?.push(...m.tilt);
+        break;
+      case 'settled': {
+        const cut = m.skipped || (this.waits() && this.nextTilt() <= 0); // it never came, or no more steering will
+        if (m.n > f.n && f.shot && !f.done && !cut) return false;
+        if (m.n > f.n) this.takeRuling(m);
+        break;
+      }
+      case 'room':
+        this.takeRoom(m.room, m);
+    }
+    return true;
+  }
+
+  /** The room as a whole: on sitting down, when the line was broken, when it did not take a shot, and at the end. */
+  private takeRoom(r: RoomView, { at, back }: Heard) {
+    const f = this.friend;
+    if (r.phase === 'over') {
+      usePvpStore.setState({ room: r, endsAt: null });
+      if (!store().hasRun) return;
+      this.endShow(); // someone left, or this screen missed the last blow
+      store().endOnline(r.winner === r.seat);
+      if (r.winner === r.seat) sfx.win();
+      else sfx.bust();
+      return;
+    }
+    if (r.n !== f.n || (!back && !(f.shot && r.step === 'roll'))) {
+      usePvpStore.setState({ room: r });
+      this.lay(r.table);
+      this.friend = { n: r.n, ...unplayed() };
+      store().followRoom(r.seat, r.duel!, this.world.objectBalls().map((b) => b.id));
+      this.lineUp();
+    }
+    const now = this.friend;
+    if (now.shot) {
+      // only what got lost on the way
+      const theirs = r.shot?.tilt ?? [];
+      if (store().turn === 'you') {
+        if (r.step === 'aim') tell({ t: 'shot', n: now.n, shot: now.shot });
+        now.sent = theirs.length;
+        this.tellTilt(1);
+      } else this.world.mods.wuxia?.tilt?.push(...theirs.slice(this.world.mods.wuxia.tilt.length));
+      if (now.done) this.tellTable();
+      return;
+    }
+    usePvpStore.setState({ endsAt: r.step === 'aim' && r.left !== null ? at + r.left : null });
+    if (r.step === 'sync') {
+      if (!r.n && !back) playMove('rival'); // your friend walks on
+      tell({ t: 'ready', n: r.n });
+    }
+    if (r.step === 'roll' && r.shot) {
+      this.replay(r.shot);
+      useGameStore.setState(({ wuxia }) => ({ wuxia: { ...wuxia!, qi: { you: r.duel!.qi[r.seat], bot: r.duel!.qi[other(r.seat)] } } })); // it had been paid already
+    }
+  }
+
+  private takeRuling(m: Ruled) {
+    const { room } = usePvpStore.getState();
+    const { seat } = room!;
+    const { n, duel, table, rack } = m;
+    const shooter = store().turn === 'you' ? seat : other(seat);
+    usePvpStore.setState({ endsAt: null, room: { ...room!, n, duel, table, rack, step: 'sync', shot: null } });
+    this.endShow();
+    this.lay(table);
+    this.friend = { n, ...unplayed() };
+    const won = m.winner === null ? null : m.winner === seat;
+    store().followRoom(seat, duel, this.world.objectBalls().map((b) => b.id), { call: verdict(m, seat, shooter), again: m.again, won });
+    this.lineUp();
+    if (won) {
+      if (still()) sfx.win();
+      else this.startShow('finish', this.world.cue()!);
+      return;
+    }
+    if (won === false || m.skipped || (m.damage && m.hurt === seat)) sfx.bust();
+    else if (m.damage) sfx.comboChime(Math.min(6, m.damage));
+    if (m.damage && m.hurt === seat) this.jolt(6 + m.damage);
+    if (won === null) tell({ t: 'ready', n });
+  }
+
+  /** The balls where the room says, or a fresh rack. */
+  private lay(table: Table | null) {
+    if (!table) this.loadTable('rack');
+    else {
+      const was = new Map(this.world.balls.map((b) => [b.id, b.roll]));
+      const ball = (id: number, { x, y }: Pt) => Object.assign(makeBall(id, x, y), { roll: was.get(id) ?? 0 });
+      this.world.balls = [Object.assign(ball(0, table.cue ?? HEAD_SPOT), { onTable: !!table.cue }), ...table.balls.map((b) => ball(b.id, b))];
+      this.world.mods = defaultMods();
+      this.world.events = [];
+      this.snapshotAppearance();
+    }
+    this.world.moveTime = null; // it may have been cut short
+    this.world.landed = null;
+    this.rival = null;
+    this.finger = null;
+    this.line = null;
+    this.aim.dragging = false;
+    this.aim.power = 0;
+  }
+
+  /** Somewhere sensible to point until someone aims: the nearest ball. */
+  private lineUp() {
+    const cue = this.world.cue()!;
+    const far = (b: Pt) => Math.hypot(b.x - cue.x, b.y - cue.y);
+    const near = this.world.objectBalls().sort((a, b) => far(a) - far(b))[0];
+    if (near) this.updateAimDir(near);
+  }
+
+  /** A shot from the room, on this table. */
+  private replay({ cue, dx, dy, power, spin, move, pocket, ...extra }: PvpShot) {
+    Object.assign(this.world.cue()!, cue, { onTable: true });
+    Object.assign(this.aim, { dirX: dx, dirY: dy, dragging: false, power: 0 });
+    this.rival = null;
+    this.line = null;
+    useGameStore.setState(({ wuxia }) => ({ ballInHand: false, wuxia: { ...wuxia!, armed: move ?? null, pocket: pocket ?? null } }));
+    this.shoot(power, spin, extra, true);
+  }
+
+  /** How many bits of steering there are past the one in use, 0 or less when the next step needs one that is not there. */
+  private nextTilt() {
+    const { mods, moveTime } = this.world;
+    const { secs, every } = mods.wuxia!.move === 'sway' ? SWAY : DRAGON;
+    return mods.wuxia!.tilt!.length - Math.min(Math.round(secs / every) - 1, Math.floor((moveTime! + 1 / 60) / every + 1e-9));
+  }
+
+  /** Watching a steered move. The balls may only go on once we know how it was steered, or this table would make something up. */
+  private waits(): boolean {
+    const f = this.friend;
+    const { mods, moveTime, landed } = this.world;
+    const m = mods.wuxia;
+    if (store().turn === 'you' || !f.shot || !m?.tilt || moveTime === null || landed !== null) return false;
+    const { secs, every } = m.move === 'sway' ? SWAY : DRAGON;
+    const left = this.nextTilt();
+    if (left <= 0) f.holding = true;
+    else if (left > IN_HAND / every || m.tilt.length >= Math.round(secs / every) || f.held > IN_HAND * 1.5) Object.assign(f, { holding: false, held: 0 });
+    if (f.holding) f.held += 1 / 60;
+    return f.holding;
+  }
+
+  private tellTilt(least: number) {
+    const f = this.friend;
+    const tilt = this.world.mods.wuxia?.tilt;
+    if (!tilt || store().turn !== 'you' || tilt.length - f.sent < least) return;
+    for (; f.sent < tilt.length; f.sent += 50) tell({ t: 'steer', tilt: tilt.slice(f.sent, f.sent + 50) });
+    f.sent = tilt.length;
+  }
+
+  private reportTable() {
+    this.endShow();
+    this.friend.done = true;
+    this.tellTilt(1);
+    this.tellTable();
+  }
+
+  private tellTable() {
+    const { pots, scratch } = this.world.telemetry;
+    const at = ({ x, y }: Pt) => ({ x, y });
+    tell({ t: 'table', n: this.friend.n, table: { cue: scratch ? null : at(this.world.cue()!), balls: this.world.objectBalls().map((b) => ({ id: b.id, ...at(b) })) }, pots: pots.map((p) => p.id), scratch });
+  }
+
+  /** What you are doing with the cue, for the other screen. */
+  private tellAim() {
+    const f = this.friend;
+    if (this.time - f.saidAt < AIM_EVERY) return;
+    const { wuxia, ballInHand, spin } = store();
+    const { armed, pocket } = wuxia!;
+    const cue = this.world.cue()!;
+    const at = ({ x, y }: Pt) => ({ x: +x.toFixed(2), y: +y.toFixed(2) });
+    const { dirX, dirY, dragging, power } = this.aim;
+    const path = armed === 'monkey' && this.line ? (smoothPath(this.line) ?? undefined) : armed === 'flash' && this.pointer.inside && this.world.onCloth(this.pointer.x, this.pointer.y) ? [at(cue), at(this.pointer)] : undefined;
+    const aim: PvpAim = { cue: ballInHand ? null : { x: cue.x, y: cue.y }, dx: +dirX.toFixed(4), dy: +dirY.toFixed(4), power: dragging ? +power.toFixed(2) : 0, spin, move: armed ?? undefined, pocket: pocket ?? undefined, path };
+    const said = JSON.stringify(aim);
+    if (said === f.said) return;
+    Object.assign(f, { said, saidAt: this.time });
+    tell({ t: 'aim', aim });
+  }
+
+  /** Your time is up: from where you were, or as good a shot as any. */
+  private shootAnyway() {
+    const s = store();
+    const power = this.aim.dragging && this.aim.power >= DEADZONE ? this.aim.power : 0.5;
+    if (s.ballInHand) {
+      Object.assign(this.world.cue()!, this.world.findClearSpot(HEAD_SPOT.x, HEAD_SPOT.y, 0), { onTable: true });
+      s.setBallInHand(false);
+      this.lineUp();
+    }
+    this.finger = null;
+    this.line = null;
+    if (!this.lined()) s.armMove(null); // it still wanted something from you
+    this.shoot(power);
+    this.aim.dragging = false;
+    this.aim.power = 0;
+  }
+
+  /** The friend's cue, as it moves on their screen. */
+  private stepTheirs(dt: number) {
+    this.rival ??= { step: 'friend', t: 0 } as Rival; // keeps your own mouse off the cue, too
+    const { aim } = this.friend;
+    if (!aim) return;
+    const s = store();
+    const cue = this.world.cue()!;
+    const k = 1 - Math.exp(-dt * 12);
+    if (aim.cue) {
+      const far = Math.hypot(aim.cue.x - cue.x, aim.cue.y - cue.y);
+      Object.assign(cue, s.ballInHand || far < 0.02 ? aim.cue : { x: cue.x + (aim.cue.x - cue.x) * k, y: cue.y + (aim.cue.y - cue.y) * k }, { onTable: true });
+      if (s.ballInHand) {
+        s.setBallInHand(false);
+        sfx.feltThud();
+      }
+    }
+    const w = s.wuxia!;
+    const [armed, pocket] = [aim.move ?? null, aim.pocket ?? null];
+    if (w.armed !== armed || w.pocket !== pocket) {
+      if (armed && w.armed !== armed) sfx.card();
+      useGameStore.setState({ wuxia: { ...w, armed, pocket } });
+    }
+    this.line = armed === 'monkey' ? (aim.path ?? null) : null;
+    const [from, to] = [Math.atan2(this.aim.dirY, this.aim.dirX), Math.atan2(aim.dy, aim.dx)];
+    const a = from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
+    this.aim.dirX = Math.cos(a);
+    this.aim.dirY = Math.sin(a);
+    this.aim.dragging = aim.power > 0;
+    this.aim.power += (aim.power - this.aim.power) * k;
+  }
+
   /** Play the Devil's or the bot's turn, slowly enough to follow. */
   private stepRival(dt: number) {
     const s = store();
@@ -1126,6 +1412,7 @@ export class GameEngine {
       this.rival = null;
       return;
     }
+    if (isOnline()) return this.stepTheirs(dt);
     const duel = s.mode === 'wuxia';
     const legal = () => (duel ? s.tableIds : legalBalls(otherGroup(s.classic.group), s.tableIds));
     const q = (this.rival ??= { step: 'think', t: 0 } as Rival);
@@ -1193,10 +1480,11 @@ export class GameEngine {
   }
 
   // ── Shot lifecycle ────────────────────────────────────────────────
-  private shoot(power: number, spin: Spin = store().spin, extra?: Omit<MoveShot, 'move'>) {
+  /** `known`: it comes from the room, which need not hear of it. */
+  private shoot(power: number, spin: Spin = store().spin, extra?: Omit<MoveShot, 'move'>, known = false) {
     const s = store();
     const cue = this.world.cue();
-    if (!cue || s.phase !== 'AIMING') return;
+    if (!cue || s.phase !== 'AIMING' || (!known && this.early())) return;
     const pred = this.prediction();
     const { dirX: dx, dirY: dy } = this.aim;
     const mods = s.fireShot(aimedPocket(this.world, pred), { dx, dy, power, spin }, extra);
@@ -1204,8 +1492,19 @@ export class GameEngine {
     this.world.beginShot(this.aim.dirX, this.aim.dirY, power, spin, mods, this.infoFor);
     this.snapshotAppearance();
     const move = mods.wuxia?.move;
+    if (isOnline()) {
+      const shot: PvpShot = { cue: { x: cue.x, y: cue.y }, dx, dy, power, spin, move, pocket: mods.magneticPocketId ?? undefined, path: extra?.path, seed: extra?.seed };
+      Object.assign(this.friend, { ...unplayed(), shot, sent: extra?.tilt?.length ?? 0 });
+      usePvpStore.setState({ endsAt: null });
+      if (!known) tell({ t: 'shot', n: this.friend.n, shot });
+    }
     if (move) this.startShow(move, cue, move === 'cow' || move === 'scorpion' ? () => this.struck(cue, power, mods) : undefined);
     else this.struck(cue, power, mods);
+  }
+
+  /** Against a friend: the clock is not running yet, as their screen is still busy with the last shot. */
+  private early() {
+    return isOnline() && usePvpStore.getState().endsAt === null;
   }
 
   /** What a shot looks and sounds like as the cue meets the ball. */
@@ -1464,7 +1763,7 @@ export class GameEngine {
         this.finger = { id: e.pointerId, at: e.timeStamp, does: 'steer', x: 0, y: 0, angle: 0, moved: false };
         this.steerTo(this.toTable(e));
         this.canvas.setPointerCapture?.(e.pointerId);
-      } else this.skipShow();
+      } else if (!(isOnline() && this.friend.shot && this.world.mods.wuxia?.tilt && this.world.moveTime !== null && this.world.landed === null)) this.skipShow(); // a friend's steering cannot be hurried
       this.calm = e.timeStamp + 400;
       return;
     }
@@ -1483,7 +1782,7 @@ export class GameEngine {
       (document.activeElement as HTMLElement | null)?.blur(); // puts away an open relic tag
       this.updateHover(p, s.phase); // hold a ball to read it
     }
-    if (s.phase !== 'AIMING' || s.turn === 'bot') return;
+    if (s.phase !== 'AIMING' || s.turn === 'bot' || this.early()) return;
     if (e.button === 2) return;
     if (s.targeting) {
       if (finger) {
@@ -1741,7 +2040,7 @@ export class GameEngine {
     const laser = s.relics.includes('laser_sight');
     const mods = deriveShotMods([...s.played.map((p) => p.cardId), s.previewCardId ?? ''], s.relics, s.activeBoss, null);
     if (s.wuxia?.armed) mods.wuxia = { move: s.wuxia.armed };
-    const spin = s.turn === 'you' ? s.spin : { x: 0, y: 0 }; // the bot shoots without
+    const spin = s.turn === 'you' ? s.spin : ((isOnline() && this.friend.aim?.spin) || { x: 0, y: 0 }); // the bot shoots without
     this.pred = predictAim(this.world, this.aim.dirX, this.aim.dirY, { bounces: laser ? 2 : 0, detailed: laser, skipFirstBall: mods.ghostCollisionRemaining > 0, spin, mods });
     return this.pred;
   }
@@ -2141,13 +2440,14 @@ export class GameEngine {
     else if (show?.move === 'scorpion') drawScorpion(ctx, mods.magneticPocketId!, t, false);
     if (show) drawTrails(ctx, this.trails.values());
 
-    if (mine === 'flash' && cue) {
-      const there = this.pointer.inside && this.world.onCloth(this.pointer.x, this.pointer.y);
-      if (there) drawSweep(ctx, cue, this.pointer, onTheWay(this.world.balls, cue, this.pointer));
+    const theirs = this.rival?.step === 'friend' && !show ? this.friend.aim : null;
+    if ((mine === 'flash' || theirs?.move === 'flash') && cue) {
+      const to = theirs ? theirs.path?.[1] : this.pointer.inside && this.world.onCloth(this.pointer.x, this.pointer.y) && this.pointer;
+      if (to) drawSweep(ctx, cue, to, onTheWay(this.world.balls, cue, to));
       drawHole(ctx, cue, 1, t);
-      if (there) drawHole(ctx, this.pointer, 1, t);
+      if (to) drawHole(ctx, to, 1, t);
     }
-    if (mine === 'kick' && cue) drawLane(ctx, cue, { x: this.aim.dirX, y: this.aim.dirY }, BALL_R * KICK.big);
+    if ((mine === 'kick' || theirs?.move === 'kick') && cue) drawLane(ctx, cue, { x: this.aim.dirX, y: this.aim.dirY }, BALL_R * KICK.big);
     if (this.line) drawThread(ctx, smoothPath(this.line) ?? this.line, t, false); // as it will be rolled
     if (s.wuxia?.armed !== 'scorpion' || show) return;
     if (s.wuxia.pocket !== null) return drawScorpion(ctx, s.wuxia.pocket, t, false);

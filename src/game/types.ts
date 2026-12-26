@@ -100,7 +100,7 @@ export interface MoveShot {
   move: MoveId;
   path?: Pt[]; // Monkey: the line drawn. Flash Step: its two holes
   tilt?: Pt[]; // Shake the Head: which way the table leaned, 5 times a second, up to now. The dragon: which way it was led, 10 times
-  seed?: number; // Bear
+  seed?: number; // Bear, Dragon
 }
 
 export interface PottedBall {

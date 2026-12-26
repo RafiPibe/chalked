@@ -5,11 +5,12 @@ import { RACKS_PER_VENUE, VENUES } from '../game/config';
 import { BOSS_BY_ID, DEAL_BY_ID, LEVELS } from '../game/content';
 import { nextTargetNumbers, runStepBonus } from '../game/scoring';
 import type { Phase, RunStreakState, ScoringResult, Side } from '../game/types';
-import { bridgeActive, devils, globalRack, groupDuel, groupOf, mine, ranOut, tourStep, useGameStore, venueName } from '../store/gameStore';
+import { bridgeActive, devils, globalRack, groupDuel, groupOf, isOnline, mine, ranOut, tourStep, useGameStore, venueName } from '../store/gameStore';
 import { Help } from './Help';
 import { PauseMenu } from './Menu';
 import { BallSwatch } from './BallSwatch';
 import { BossIcon } from './RelicIcon';
+import { PvpScore } from './Pvp';
 import { WuxiaScore } from './Wuxia';
 
 const counting = (s: { phase: Phase; breakdown: ScoringResult | null }) => (s.phase === 'SCORING' ? (s.breakdown?.total ?? 0) : 0);
@@ -61,7 +62,7 @@ export function TopHud() {
     <header className="wood-rail relative z-40 flex h-[76px] shrink-0 items-center gap-4 px-4 max-[1100px]:gap-3 max-[1100px]:px-3 phone:h-full phone:w-[108px] phone:flex-col phone:items-stretch phone:gap-1.5 phone:p-1.5">
       {/* Scoreboard: a slate let into the wood */}
       <div className="score-slate flex shrink-0 items-center gap-6 max-[1100px]:gap-4 phone:flex-col phone:items-stretch phone:gap-1.5">
-      {wuxia ? <WuxiaScore /> : <>
+      {wuxia ? isOnline() ? <PvpScore /> : <WuxiaScore /> : <>
       <div data-tour="shots" className="min-w-48 whitespace-nowrap max-[1100px]:min-w-40 phone:min-w-0">
         <div className="text-[12px] leading-4 text-[#c9cfc8] phone:whitespace-normal phone:text-[11px] phone:leading-[13px]">
           {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : (

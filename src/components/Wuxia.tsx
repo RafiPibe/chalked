@@ -5,7 +5,7 @@ import { LEVELS } from '../game/content';
 import { shuffle } from '../game/physics';
 import type { Level, MoveId, Side } from '../game/types';
 import { DUEL_BALLS, DUEL_MOVES, DUEL_POOL, DUEL_ROUNDS, MOVE_BY_ID, newMove, QI_EVERY, QI_MAX, shutOut, TABLES, type MoveDef, type WuxiaSetup } from '../game/wuxia';
-import { onlyMoves, useGameStore } from '../store/gameStore';
+import { isOnline, onlyMoves, useGameStore } from '../store/gameStore';
 import { TAP } from '../viewport';
 import { Slate } from './RackSummary';
 import { SpinControl } from './SpinControl';
@@ -158,7 +158,7 @@ export function WuxiaDock() {
         <span className="mt-2 block phone:mt-0">
           <Qi n={qi} />
         </span>
-        <p className="mt-2 text-[12px] leading-[14px] text-fg-3 phone:hidden">{s.w.game === 'duel' ? '1 for every ball you pot' : `1 for every ${QI_EVERY} balls, ${QI_EVERY - s.w.toward} to go`}</p>
+        <p className="mt-2 text-[12px] leading-[14px] text-fg-3 phone:hidden">{s.w.game !== 'trial' ? '1 for every ball you pot' : `1 for every ${QI_EVERY} balls, ${QI_EVERY - s.w.toward} to go`}</p>
       </div>
       <div className="flex min-w-0 flex-1 justify-center gap-2.5 max-[1100px]:gap-1.5 phone:grid phone:flex-none phone:grid-cols-2 phone:gap-1" role="group" aria-label="Your moves">
         {s.w.moves.you.map((id) => {
@@ -266,11 +266,13 @@ function DuelSide({ name, side, w, up }: { name: string; side: Side; w: NonNulla
 export function WuxiaBar() {
   const s = useGameStore(useShallow((st) => ({ w: st.wuxia!, phase: st.phase, turn: st.turn, show: !!st.show, steering: st.phase === 'SIMULATING' ? st.shot?.mods.wuxia?.move : null, call: st.classic.call, placing: st.ballInHand, isBreak: st.isBreak, stuck: onlyMoves(st), arm: st.armMove })));
   const call = s.call && `${s.call}. `;
+  const him = isOnline() ? 'Your friend' : 'Your rival';
   if (s.show) return null;
+  if (s.steering && s.turn === 'bot' && isOnline()) return null;
   if (s.steering === 'dragon') return <div className="tape">Lead the dragon to the balls with the pearl</div>;
   if (s.steering === 'sway') return s.turn === 'you' ? <div className="tape">Hold the table where the balls should roll</div> : null;
   if (s.phase !== 'AIMING') return null;
-  if (s.turn === 'bot') return <div className="tape">{call}Your rival {s.isBreak ? 'breaks' : 'is up'}</div>;
+  if (s.turn === 'bot') return <div className="tape">{call}{him} {s.isBreak ? 'breaks' : 'is up'}</div>;
   if (s.placing) return <div className="tape">{call}{TAP} a clear spot to place the cue ball</div>;
   if (!s.w.armed) return <div className="tape">{s.stuck ? 'No shots left. Use a move that needs none' : s.isBreak ? 'You break' : `${call}Your shot`}</div>;
   const m = MOVE_BY_ID[s.w.armed];
@@ -304,7 +306,7 @@ export function MoveShow() {
           ))}
         </p>
         <p className="font-display text-[34px] leading-none text-[#ffeed2] phone:text-[22px]">
-          {show.by === 'bot' && <span className="text-[#ff7a72]">Rival: </span>}
+          {show.by === 'bot' && <span className="text-[#ff7a72]">{isOnline() ? 'Friend' : 'Rival'}: </span>}
           {m.name}
         </p>
       </div>

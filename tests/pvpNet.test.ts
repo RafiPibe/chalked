@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newRoom, PROTOCOL, viewOf, type RoomView } from '../src/game/pvp';
+import { newRoom, PROTOCOL, startDuel, viewOf, type RoomView } from '../src/game/pvp';
 import { connect } from '../src/net/pvp';
-import { usePvpStore } from '../src/store/pvpStore';
+import { adoptSave, isOnline, SAVE_KEY, safeStorage, useGameStore } from '../src/store/gameStore';
+import { inbox, usePvpStore, verdict, type Heard } from '../src/store/pvpStore';
 
 /** A line that only does what the test makes it do. */
 class Line {
@@ -107,5 +108,67 @@ describe('the room as the page knows it', () => {
     Line.last.open();
     Line.last.hear({ t: 'refused', why: 'full' });
     expect(st()).toMatchObject({ code: null, problem: 'full' });
+  });
+});
+
+describe('at the table with a friend', () => {
+  const game = () => useGameStore.getState();
+  const moves: RoomView['moves'] = [['flash', 'cow', 'dragon'], ['sway', 'kick', 'bear']];
+  const play = (over: Partial<RoomView> = {}) => room({ phase: 'play', moves, duel: startDuel(moves, 1), rival: 'here', rack: 7, ...over });
+  const sit = (r: RoomView) => {
+    usePvpStore.getState().join('ABCD');
+    Line.last.open();
+    Line.last.hear({ t: 'room', room: r });
+    vi.advanceTimersByTime(3000);
+  };
+
+  it('shows the hands first, then puts you on the near side of the table whichever seat is yours', () => {
+    usePvpStore.getState().join('ABCD');
+    Line.last.open();
+    Line.last.hear({ t: 'room', room: play({ seat: 1 }) });
+    expect(isOnline()).toBe(false);
+    vi.advanceTimersByTime(3000);
+    expect(isOnline()).toBe(true);
+    expect(game()).toMatchObject({ mode: 'wuxia', phase: 'AIMING', turn: 'you', isBreak: true, wuxia: { game: 'pvp', moves: { you: moves[1], bot: moves[0] }, health: { you: 20, bot: 20 }, turns: 1 } });
+    expect(inbox.map((m) => m.t)).toEqual(['room']); // for the engine
+    Line.last.hear({ t: 'clock', left: 20_000 });
+    expect(inbox).toHaveLength(2);
+  });
+
+  it('never touches the save but for the volume, and gives the run back after the match', () => {
+    game().newRun('chalked');
+    game().saveAndQuit();
+    const saved = () => JSON.parse(safeStorage.getItem(SAVE_KEY)!);
+    const before = saved();
+    const { hand, tableNonce } = game();
+    sit(play());
+    game().setSpin({ x: 0.5, y: 0 });
+    game().endOnline(true);
+    adoptSave(); // another tab wrote something
+    expect(game().phase).toBe('VICTORY');
+    expect(saved()).toEqual(before);
+    game().setSettings({ soundVolume: 0.3 });
+    expect(saved()).toEqual({ ...before, state: { ...before.state, soundVolume: 0.3 } });
+    usePvpStore.getState().leave();
+    expect(isOnline()).toBe(false);
+    expect(game()).toMatchObject({ phase: 'MENU', saved: 'AIMING', mode: 'chalked', hand, tableNonce, wuxia: null, soundVolume: 0.3, hasRun: true });
+    game().quitToMenu();
+  });
+
+  it('leaves the table for the bans when both want a rematch', () => {
+    sit(play());
+    Line.last.hear({ t: 'room', room: room({ phase: 'ban', left: 9000, rival: 'here' }) });
+    expect(isOnline()).toBe(false);
+    expect(game().phase).toBe('MENU');
+    expect(usePvpStore.getState().room!.phase).toBe('ban');
+  });
+
+  it('says what a shot came to', () => {
+    const m = { t: 'settled', n: 3, skipped: false, table: null, rack: 1, duel: startDuel(moves, 0), hurt: 1, damage: 3, again: false, rerack: false, winner: null, at: 0, back: false } as Extract<Heard, { t: 'settled' }>;
+    expect(verdict(m, 0, 0)).toBe('3 damage to your friend');
+    expect(verdict(m, 1, 0)).toBe('3 damage to you');
+    expect(verdict({ ...m, hurt: 0, rerack: true }, 1, 0)).toBe('Your friend potted the cue ball, 3 damage to your friend. Fresh rack');
+    expect(verdict({ ...m, damage: 0, skipped: true }, 0, 0)).toBe('Your turn was skipped');
+    expect(verdict({ ...m, damage: 0 }, 0, 0)).toBe('');
   });
 });

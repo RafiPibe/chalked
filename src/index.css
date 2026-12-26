@@ -2357,6 +2357,49 @@ body:has(#combos:popover-open) .tour .ball-tag {
   width: 64px;
   height: 64px;
 }
+.turn-clock-small {
+  width: 48px;
+  height: 48px;
+  padding-top: 3px;
+  font-size: 28px;
+  border-width: 3px;
+}
+[data-phone] .turn-clock-small {
+  width: 38px;
+  height: 38px;
+  font-size: 22px;
+}
+.turn-clock-still {
+  color: #8f8a80;
+  border-color: #6d5f34;
+}
+.health {
+  position: relative;
+  width: 132px;
+  height: 12px;
+  overflow: hidden;
+  background: #0b0f0d;
+  border-radius: 3px;
+}
+[data-phone] .health {
+  width: 38px;
+  height: 9px;
+}
+.health > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+.health-left {
+  background: #4b8ec2;
+}
+.health-theirs {
+  background: #e0402a;
+}
+/* what was just lost stays a moment */
+.health-lost {
+  background: #ffeed2;
+  transition: width 500ms 500ms ease-in;
+}
 /* with a third one under it, a phone has no room for a big one */
 [data-phone] .ticket-big:nth-last-child(n + 3) {
   zoom: 1;

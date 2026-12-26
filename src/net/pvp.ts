@@ -16,6 +16,9 @@ export interface Connection {
   close(): void;
 }
 
+/** What belongs to one moment of the match. After a break the table looks at what the room has, and says again only what is missing. */
+const OF_THE_MOMENT: ClientMsg['t'][] = ['aim', 'shot', 'steer', 'table', 'ready'];
+
 const BACKOFF = [300, 700, 1500, 3000, 5000]; // ms before each new try, the last one from then on
 /** The room closes with these when there is no point in coming back. */
 const FINAL: Record<number, 'elsewhere' | 'refused' | 'left'> = { 1000: 'left', 4000: 'elsewhere', 4001: 'refused' };
@@ -62,7 +65,7 @@ export function connect(code: string, key: string, on: { message(m: RoomMsg): vo
   return {
     send(m) {
       if (seated && ws!.readyState === WebSocket.OPEN) ws!.send(JSON.stringify(m));
-      else if (m.t !== 'aim') queue.push(m); // where someone aimed a moment ago is no news
+      else if (!OF_THE_MOMENT.includes(m.t)) queue.push(m);
     },
     close() {
       done = true;

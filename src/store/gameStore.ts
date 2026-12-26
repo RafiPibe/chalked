@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type StorageValue } from 'zustand/middleware';
 import {
   BASE_CHALK,
   BREAK_POWER,
@@ -25,6 +25,7 @@ import { judge, judgeDuel, otherGroup, pays, type Group, type Ruling } from '../
 import { BOSSES, CARD_BY_ID, cardCost, CARDS, DEALS, devilDeck, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
+import type { Duel, Seat as Chair } from '../game/pvp';
 import { canArm, isTableMove, layoutShape, lastHope, nextRound, payFor, settleDuel, settleTrial, startWuxia, TABLES, trialMods, type WuxiaSetup, type WuxiaState } from '../game/wuxia';
 import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, respray, sameIdent, shiftSkipEight, suitFlip, tableWash } from '../game/transforms';
 import type {
@@ -419,6 +420,8 @@ interface Actions {
   armMove(id: MoveId | null): boolean;
   aimMove(pocketId: number): void;
   steerShot(tilt: Pt[]): void;
+  followRoom(seat: Chair, duel: Duel, ids: number[], said?: { call: string; again: boolean; won: boolean | null }): void;
+  endOnline(won: boolean): void;
   setShow(show: Data['show']): void;
   continueFromVenue(): void;
   goEndless(): void;
@@ -549,10 +552,43 @@ export const safeStorage = {
   },
 };
 export const SAVE_KEY = 'chalked.v1';
+const SAVE_VERSION = 6;
+const disk = createJSONStorage<Partial<GameStore>>(() => safeStorage)!;
 let adopting = false;
+
+// ── Against a friend ────────────────────────────────────────────────
+// There is one save for all modes, and a game may be waiting in it. While a match is on it is left alone, but for the settings.
+let online = false;
+export const isOnline = () => online;
+
+const settingsOf = ({ muted, soundVolume, musicVolume, screenShake, hint, shopHint }: Data) => ({ muted, soundVolume, musicVolume, screenShake, hint, shopHint });
+function saveSettings() {
+  const was = disk.getItem(SAVE_KEY) as StorageValue<Partial<GameStore>> | null;
+  disk.setItem(SAVE_KEY, { version: SAVE_VERSION, ...was, state: { ...was?.state, ...settingsOf(useGameStore.getState()) } });
+}
+
+/** To the table with a friend. What was going on here stays behind in the save. */
+export function startOnline(moves: MoveId[], rival: MoveId[]) {
+  online = true;
+  useGameStore.getState().newRun('wuxia', 0, undefined, undefined, { game: 'pvp', moves, rival });
+}
+
+/** Back to the title screen, with whatever is in the save. */
+export function leaveOnline() {
+  if (!online) return;
+  const s = useGameStore.getState();
+  saveSettings();
+  useGameStore.setState({ phase: 'MENU', show: null, targeting: null, hover: null });
+  useGameStore.setState({ ...initialData(), ...settingsOf(s), tableNonce: s.tableNonce }); // for when nothing was ever saved
+  adopting = true;
+  void useGameStore.persist.rehydrate();
+  adopting = false;
+  online = false;
+}
 
 /** Another tab wrote the save. With no game going in this one take it over, or the next thing changed here would put the old one back. */
 export function adoptSave() {
+  if (online) return; // it is read again after the match
   const json = safeStorage.getItem(SAVE_KEY);
   if (!json) return;
   const here = useGameStore.getState();
@@ -1193,6 +1229,22 @@ export const useGameStore = create<GameStore>()(
           if (shot?.mods.wuxia) set({ shot: { ...shot, mods: { ...shot.mods, wuxia: { ...shot.mods.wuxia, tilt } } } });
         },
 
+        /** Everything as the room has it. This side of the table is always `you`. */
+        followRoom(seat, duel, ids, said = { call: '', again: false, won: null }) {
+          const you = <T>(both: [T, T]) => ({ you: both[seat], bot: both[seat ? 0 : 1] });
+          get().setTableIds(ids);
+          set({
+            wuxia: { ...get().wuxia!, moves: you(duel.moves), qi: you(duel.qi), health: you(duel.health), turns: duel.turn, carried: duel.carried, armed: null, pocket: null },
+            shot: null, classic: { group: null, call: said.call, again: said.again }, isBreak: duel.isBreak, ballInHand: duel.ballInHand, turn: duel.up === seat ? 'you' : 'bot',
+            ...(said.won === null && { phase: 'AIMING' }),
+          });
+          if (said.won !== null) get().endOnline(said.won);
+        },
+
+        endOnline(won) {
+          finishRun(won ? 'VICTORY' : 'GAME_OVER');
+        },
+
         setShow(show) {
           set({ show });
         },
@@ -1332,9 +1384,10 @@ export const useGameStore = create<GameStore>()(
         },
         setSettings(patch) {
           set(patch);
+          if (online) saveSettings();
         },
         toggleMute() {
-          set({ muted: !get().muted });
+          get().setSettings({ muted: !get().muted });
         },
         toggleInspector(v) {
           set({ inspectorOpen: v ?? !get().inspectorOpen });
@@ -1343,9 +1396,9 @@ export const useGameStore = create<GameStore>()(
     },
     {
       name: SAVE_KEY,
-      version: 6,
+      version: SAVE_VERSION,
       migrate: (old, from) => migrateSave(old as Data, from) as GameStore,
-      storage: createJSONStorage(() => safeStorage),
+      storage: { ...disk, setItem: (name, value) => (online ? undefined : disk.setItem(name, value)) },
       merge: (old, current) => {
         const s = { ...current, ...(old as Partial<GameStore>) };
         return adopting ? { ...s, phase: 'MENU', saved: s.hasRun ? (s.saved ?? s.phase) : null } : s;

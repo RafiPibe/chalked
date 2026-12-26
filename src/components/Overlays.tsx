@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
-import { devils, globalRack, useGameStore, venueName } from '../store/gameStore';
+import { devils, globalRack, isOnline, useGameStore, venueName } from '../store/gameStore';
 import { TAP } from '../viewport';
 import { LaughingSkull } from './DoomIntro';
 import { Slate } from './RackSummary';
 import { BossIcon } from './RelicIcon';
+import { PvpResult } from './Pvp';
 import { WuxiaResult } from './Wuxia';
 
 const LAUGH_MS = 4300; // as long as the recording
@@ -35,7 +36,7 @@ function Result() {
     useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, mode: st.mode, show: !!st.show, level: st.level, rules: st.rules, stakes: st.stakes, call: st.classic.call, devil: devils(st)?.currentScore ?? 0, current: st.currentScore, target: st.targetScore, newRun: st.newRun, endless: st.goEndless, quit: st.quitToMenu })),
   );
   if (s.phase !== 'GAME_OVER' && s.phase !== 'VICTORY') return null;
-  if (s.mode === 'wuxia') return s.show ? null : <WuxiaResult />; // the dragon first
+  if (s.mode === 'wuxia') return s.show ? null : isOnline() ? <PvpResult /> : <WuxiaResult />; // the dragon first
   const won = s.phase === 'VICTORY';
   const classic = s.mode === 'classic';
   const duel = s.mode === 'devil';

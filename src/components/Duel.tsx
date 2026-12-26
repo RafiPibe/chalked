@@ -4,7 +4,7 @@ import { sfx } from '../game/audio';
 import { suitForNumber } from '../game/config';
 import { otherGroup, type Group } from '../game/classic';
 import { DEAL_BY_ID } from '../game/content';
-import { groupDuel, loanStart, ranOut, useGameStore } from '../store/gameStore';
+import { groupDuel, isOnline, loanStart, ranOut, useGameStore } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
 import { CardView } from './CardView';
 import { Heading, Ink, Item, Paper } from './Menu';
@@ -105,21 +105,21 @@ export function TurnSpiral() {
     let gone = ranOut(useGameStore.getState(), 'you');
     let timer = 0;
     const stop = useGameStore.subscribe((s, prev) => {
-      if (s.phase === prev.phase) return;
+      if (s.phase === prev.phase && !(isOnline() && s.turn !== prev.turn && prev.turn)) return; // a skipped turn has no shot in between
       if (s.phase !== 'AIMING') {
         setNote(null);
         if (s.phase === 'SIMULATING') shooter = s.turn;
         return;
       }
-      if (s.mode === 'chalked' || s.wuxia?.game === 'trial' || !s.hasRun || (prev.phase !== 'SCORING' && prev.phase !== 'SIMULATING')) return;
+      if (s.mode === 'chalked' || s.wuxia?.game === 'trial' || !s.hasRun || (prev.phase !== 'SCORING' && prev.phase !== 'SIMULATING' && !(isOnline() && prev.phase === 'AIMING'))) return;
       const you = s.turn === 'you';
-      const him = s.mode === 'devil' ? 'The Devil' : s.mode === 'wuxia' ? 'Your rival' : 'The bot';
+      const him = s.mode === 'devil' ? 'The Devil' : isOnline() ? 'Your friend' : s.mode === 'wuxia' ? 'Your rival' : 'The bot';
       const cleared = you && groupDuel(s) && !gone && ranOut(s, 'you');
       if (you) gone = ranOut(s, 'you'); // on his turn it waits: the note then is about him
       const stays = s.turn === shooter;
       const title = cleared ? `Your ${s.classic.group}s are gone!` : !stays ? (you ? 'Your turn' : `${him}'s turn`) : s.classic.again ? (you ? 'Go again' : `${him} goes again`) : you ? 'Your turn' : `${him}'s turn`;
       const placed = s.mode !== 'devil' && s.ballInHand ? `. ${you ? 'Place the cue ball anywhere' : `${him} places the cue ball`}` : '';
-      const sub = cleared ? 'Now you can pot any ball you like' : s.classic.call ? s.classic.call + placed : (stays && !s.classic.again ? (you ? 'He is out of shots' : 'You are out of shots') : '');
+      const sub = cleared ? 'Now you can pot any ball you like' : s.classic.call ? s.classic.call + placed : (stays && !s.classic.again && !isOnline() ? (you ? 'He is out of shots' : 'You are out of shots') : '');
       sfx.chalkBrush();
       setNote({ id: performance.now(), you, title, sub, big: cleared });
       clearTimeout(timer);
