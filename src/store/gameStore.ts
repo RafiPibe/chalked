@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   BASE_CHALK,
+  BREAK_POWER,
   devilAt,
   DUEL_CHIPS,
   DUEL_SHOTS,
@@ -24,16 +25,21 @@ import { judge, judgeDuel, otherGroup, pays, type Group, type Ruling } from '../
 import { BOSSES, CARD_BY_ID, cardCost, CARDS, DEALS, devilDeck, FINISH_BY_ID, FINISHES, MODIFIERS, RELIC_BY_ID, RELICS, shopPrice, STARTER_DECK } from '../game/content';
 import { defaultMods, shuffle } from '../game/physics';
 import { EMPTY_STREAK, scoreShot } from '../game/scoring';
-import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, sameIdent, shiftSkipEight, suitFlip, tableWash } from '../game/transforms';
+import { canArm, isTableMove, layoutShape, lastHope, nextRound, payFor, settleDuel, settleTrial, startWuxia, TABLES, trialMods, type WuxiaSetup, type WuxiaState } from '../game/wuxia';
+import { applyBallTransform, effectiveIdent, isMutated, ident, mirrorBall, respray, sameIdent, shiftSkipEight, suitFlip, tableWash } from '../game/transforms';
 import type {
   CardInstance,
   Finish,
   HoverSnapshot,
+  Ident,
   Level,
   Mode,
   Rules,
   Modifier,
+  MoveId,
+  MoveShot,
   Phase,
+  Pt,
   PlayedCard,
   RackPayout,
   RunBall,
@@ -44,6 +50,7 @@ import type {
   ShotTelemetry,
   Side,
   Spin,
+  Stakes,
   TargetingState,
   TempOverrides,
 } from '../game/types';
@@ -143,7 +150,8 @@ export function applyPlay(s: TurnSlice, play: PlayedCard, ctx: PlayContext): Tur
       break;
     }
     case 'suit_flip':
-    case 'fresh_coat':
+    case 'respray':
+    case 'racing_stripe':
     case 'bump_up':
     case 'drop_and_cash':
     case 'wild_eight':
@@ -257,10 +265,23 @@ export function laserCardToRelic(s: Data): Data {
   };
 }
 
+/** Before version 4 only the numbers of the potted balls were kept, as every number had one suit. */
+const withSuits = <T extends object>({ pottedNumbers, ...rest }: T & { pottedNumbers?: number[] }) => ({ ...rest, potted: (pottedNumbers ?? []).map(ident) }) as unknown as T;
+
+/** Before version 5 there was a Fresh Coat card, which Respray replaced. */
+function coatToRespray(s: Data): Data {
+  const swap = <T extends { cardId: string }>(c: T): T => (c.cardId === 'fresh_coat' ? { ...c, cardId: 'respray' } : c);
+  const all = <T extends Pick<TurnSlice, 'deck' | 'hand' | 'discard' | 'played'>>(t: T): T => ({ ...t, deck: t.deck.map(swap), hand: t.hand.map(swap), discard: t.discard.map(swap), played: t.played.map(swap) });
+  return { ...all(s), turnSnapshot: s.turnSnapshot && all(s.turnSnapshot), bench: s.bench && all(s.bench), shop: s.shop && { ...s.shop, cards: s.shop.cards.map(swap) } };
+}
+
 /** Before version 3 the tour was three hints, and 3 meant all of them were read. */
 export function migrateSave(old: Data, from: number): Data {
   const s = from < 2 ? laserCardToRelic(old) : old;
-  return from < 3 ? { ...s, hint: s.hint === 3 ? TOUR.length : s.hint ? 1 : 0 } : s;
+  const t = from < 3 ? { ...s, hint: s.hint === 3 ? TOUR.length : s.hint ? 1 : 0 } : s;
+  const u = from < 4 ? { ...withSuits(t), bench: t.bench && withSuits(t.bench) } : t;
+  const v = from < 5 ? coatToRespray(u) : u;
+  return from < 6 ? { ...v, stakes: v.level } : v; // the level used to decide what the Devil brings as well
 }
 
 // ── Store ───────────────────────────────────────────────────────────
@@ -274,6 +295,12 @@ export interface ShotResolution {
   luck: number;
 }
 
+export interface WuxiaRuling {
+  foul: boolean;
+  newRack: boolean; // the next round of a duel
+  over: 'win' | 'loss' | null; // for you
+}
+
 export interface EndScoringOutcome {
   clearBonus: number;
   won: boolean;
@@ -282,7 +309,7 @@ export interface EndScoringOutcome {
 
 /** What each side of a duel has of its own. On the Devil's turn his things are the live ones and yours wait on the `bench`. */
 const SEAT = [
-  'deck', 'hand', 'discard', 'played', 'chalk', 'chips', 'relics', 'relicFinishes', 'rackRunStreak', 'pottedNumbers', 'currentScore', 'shotsLeft',
+  'deck', 'hand', 'discard', 'played', 'chalk', 'chips', 'relics', 'relicFinishes', 'rackRunStreak', 'potted', 'currentScore', 'shotsLeft',
   'glassPolishUsed', 'rackChipsEarned', 'lastShotHadEight', 'bonusChalkNext', 'pendingLock', 'lockedCardUid',
 ] as const;
 type Seat = Pick<Data, (typeof SEAT)[number]>;
@@ -290,6 +317,7 @@ type Seat = Pick<Data, (typeof SEAT)[number]>;
 interface Data {
   mode: Mode;
   level: Level;
+  stakes: Stakes; // Devil's Dealing only
   turn: Side;
   bench: Seat | null; // Devil's Dealing only
   deal: string | null; // on offer, in the DEAL phase
@@ -298,6 +326,9 @@ interface Data {
   /** The shot on its way, to play it again if the page is reloaded before the balls stop. */
   shot: { dx: number; dy: number; power: number; spin: Spin; mods: ShotMods; luck: number } | null;
   classic: { group: Group | null; call: string; again?: boolean }; // your group (the bot has the other), what the referee last said, and whether the last shot earned another
+  wuxia: WuxiaState | null; // Wuxia only
+  /** Best stars on each trial table cleared so far, kept between games. One more table than this is open. */
+  trialStars: number[];
   phase: Phase;
   venueIndex: number;
   rackIndex: number;
@@ -323,7 +354,7 @@ interface Data {
   sealedPockets: number[];
   intro: 'block' | 'laugh' | 'leave' | null; // opening of a boss rack, run by the engine
   tableIds: number[];
-  pottedNumbers: number[]; // scored since the balls were racked, for pairs and flushes
+  potted: Ident[]; // scored since the balls were racked, for pairs and flushes
   pottedIds: number[]; // off the table this rack, in the order they dropped
   turnSnapshot: TurnSlice | null;
   glassPolishUsed: boolean;
@@ -360,11 +391,12 @@ interface Data {
   flashRelic: number | null;
   coinInAir: boolean;
   inspectorOpen: boolean;
+  show: { move: MoveId | 'finish'; by: Side } | null; // the ultimate on screen, run by the engine
   lastClearBonus: number;
 }
 
 interface Actions {
-  newRun(mode?: Mode, level?: Level, rules?: Rules): void;
+  newRun(mode?: Mode, level?: Level, rules?: Rules, stakes?: Stakes, wuxia?: WuxiaSetup): void;
   answerDeal(sign: boolean): void;
   quitToMenu(): void;
   saveAndQuit(): boolean;
@@ -379,17 +411,22 @@ interface Actions {
   chooseWash(suit: 'solid' | 'stripe'): boolean;
   choosePocket(pocketId: number | null): boolean;
   cancelTargeting(): void;
-  fireShot(aimedPocket: number, shot?: Omit<NonNullable<Data['shot']>, 'mods' | 'luck'>): ShotMods;
+  fireShot(aimedPocket: number, shot?: Omit<NonNullable<Data['shot']>, 'mods' | 'luck'>, move?: Omit<MoveShot, 'move'>): ShotMods;
   resolveShot(t: ShotTelemetry, tableIds: number[]): ShotResolution;
   endScoring(tableIds: number[]): EndScoringOutcome;
   resolveClassic(t: ShotTelemetry, tableIds: number[]): Ruling;
+  resolveWuxia(t: Pick<ShotTelemetry, 'pots' | 'scratch'>, tableIds: number[]): WuxiaRuling;
+  armMove(id: MoveId | null): boolean;
+  aimMove(pocketId: number): void;
+  steerShot(tilt: Pt[]): void;
+  setShow(show: Data['show']): void;
   continueFromVenue(): void;
   goEndless(): void;
   leaveShop(): void;
   buyCard(i: number): void;
   buyRelic(i: number): void;
   buyModifier(ballId: number): void;
-  repaint(ballId: number, op: 'flip' | 'up' | 'down'): void;
+  repaint(ballId: number, op: 'flip' | 'respray' | 'up' | 'down'): void;
   removeCard(uid: string): void;
   reroll(): void;
   sellRelic(slot: number): void;
@@ -413,6 +450,7 @@ export type GameStore = Data & Actions;
 const initialData = (): Data => ({
   mode: 'chalked',
   level: 0,
+  stakes: 0,
   rules: 'chalked',
   turn: 'you',
   bench: null,
@@ -420,6 +458,8 @@ const initialData = (): Data => ({
   curse: null,
   shot: null,
   classic: { group: null, call: '' },
+  wuxia: null,
+  trialStars: [],
   phase: 'MENU',
   venueIndex: 0,
   rackIndex: 0,
@@ -444,7 +484,7 @@ const initialData = (): Data => ({
   sealedPockets: [],
   intro: null,
   tableIds: [],
-  pottedNumbers: [],
+  potted: [],
   pottedIds: [],
   turnSnapshot: null,
   glassPolishUsed: false,
@@ -477,6 +517,7 @@ const initialData = (): Data => ({
   flashRelic: null,
   coinInAir: false,
   inspectorOpen: false,
+  show: null,
   lastClearBonus: 0,
 });
 
@@ -552,6 +593,9 @@ export const ranOut = (s: Pick<Data, 'classic' | 'runBalls' | 'tableIds'>, side:
 /** Balls rolling, or their points being counted. */
 export const inShot = (phase: Phase) => phase === 'SIMULATING' || phase === 'SCORING';
 const bestOf = (s: Data) => (s.mode === 'chalked' ? Math.max(s.bestRunScore, s.runScore) : s.bestRunScore);
+/** Wuxia trial: out of shots, with only a table move left to play. */
+export const onlyMoves = (s: Pick<Data, 'wuxia' | 'shotsLeft'>) => s.wuxia?.game === 'trial' && s.shotsLeft <= 0 && lastHope(s.wuxia);
+const disarmed = (w: WuxiaState | null) => w && { ...w, armed: null, pocket: null };
 const spareRelics = (s: Pick<Data, 'relics'>) => RELICS.filter((r) => !r.rare && !r.late && !s.relics.includes(r.id));
 /** Points the Devil starts with when you owe him for a relic. */
 export const loanStart = (s: Pick<Data, 'venueIndex' | 'rackIndex'>) => Math.round((targetFor(s.venueIndex, s.rackIndex) * LOAN_START) / 10) * 10;
@@ -637,7 +681,7 @@ export const useGameStore = create<GameStore>()(
           shotsLeft: SHOTS_PER_RACK + encore,
           isBreak: true,
           rackRunStreak: EMPTY_STREAK,
-          pottedNumbers: [],
+          potted: [],
           glassPolishUsed: false,
           rackChipsEarned: 0,
           lastShotHadEight: false,
@@ -658,15 +702,15 @@ export const useGameStore = create<GameStore>()(
         });
         if (s.mode === 'devil') {
           const hell = devilDeck(venueIndex).map((cardId, i) => ({ uid: `d${i}`, cardId }));
-          const { currentScore, rackRunStreak, pottedNumbers, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock } = get();
+          const { currentScore, rackRunStreak, potted, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock } = get();
           set({
             shotsLeft: DUEL_SHOTS + encore,
             bench: {
-              currentScore, rackRunStreak, pottedNumbers, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock,
-              deck: s.level === 0 ? [] : shuffle(hell), hand: [], discard: [], played: [], chalk: BASE_CHALK, chips: 0, relics: [], relicFinishes: {}, shotsLeft: DUEL_SHOTS, bonusChalkNext: 0, lockedCardUid: null,
+              currentScore, rackRunStreak, potted, glassPolishUsed, rackChipsEarned, lastShotHadEight, pendingLock,
+              deck: s.stakes === 0 ? [] : shuffle(hell), hand: [], discard: [], played: [], chalk: BASE_CHALK, chips: 0, relics: [], relicFinishes: {}, shotsLeft: DUEL_SHOTS, bonusChalkNext: 0, lockedCardUid: null,
             },
           });
-          if (s.level === 2) return set({ phase: 'DEAL', deal: rollDeal(get()) });
+          if (s.stakes === 2) return set({ phase: 'DEAL', deal: rollDeal(get()) });
         }
         set(startTurn()); // in a duel you always break: the break is a free shot, and worth a lot
       };
@@ -723,13 +767,14 @@ export const useGameStore = create<GameStore>()(
       return {
         ...initialData(),
 
-        newRun(mode = 'chalked', level = 0, rules = 'chalked') {
+        newRun(mode = 'chalked', level = 0, rules = 'chalked', stakes = 0, wuxia = { game: 'trial', table: 0 }) {
           const prev = get();
           let uid = 0;
           const deck = shuffle(STARTER_DECK.map((cardId) => ({ uid: `c${uid++}`, cardId })));
           set({
             ...initialData(),
             bestRunScore: prev.bestRunScore,
+            trialStars: prev.trialStars,
             muted: prev.muted,
             soundVolume: prev.soundVolume,
             musicVolume: prev.musicVolume,
@@ -745,9 +790,15 @@ export const useGameStore = create<GameStore>()(
             mode,
             level,
             rules,
+            stakes,
           });
           if (mode === 'classic') set({ phase: 'AIMING', deck: [], tableIds: get().runBalls.map((b) => b.id), tableNonce: prev.tableNonce + 1, tableLoadKind: 'rack' });
-          else setupRack(0, 0, true);
+          else if (mode === 'wuxia') {
+            const trial = wuxia.game === 'trial';
+            // a trial's balls are its shape; all of them are plain solids, so nothing about them matters but the colour
+            const runBalls = trial ? layoutShape(wuxia.table).map(({ number }, i): RunBall => ({ ...freshRunBalls()[0], id: i + 1, originalNumber: number, number })) : freshRunBalls();
+            set({ phase: 'AIMING', deck: [], wuxia: startWuxia(wuxia), runBalls, shotsLeft: trial ? TABLES[wuxia.table].shots : 0, isBreak: !trial, tableIds: runBalls.map((b) => b.id), tableNonce: prev.tableNonce + 1, tableLoadKind: 'rack' });
+          } else setupRack(0, 0, true);
         },
 
         /** Take the Devil's deal or wave it away. Either way the rack starts. */
@@ -783,7 +834,7 @@ export const useGameStore = create<GameStore>()(
         saveAndQuit() {
           const s = get();
           if (!s.hasRun || s.phase === 'MENU' || inShot(s.phase)) return false;
-          set({ phase: 'MENU', saved: s.phase, bestRunScore: bestOf(s), targeting: null, hover: null, previewCardId: null, inspectorOpen: false });
+          set({ phase: 'MENU', saved: s.phase, bestRunScore: bestOf(s), wuxia: disarmed(s.wuxia), show: null, targeting: null, hover: null, previewCardId: null, inspectorOpen: false });
           return true;
         },
 
@@ -800,7 +851,7 @@ export const useGameStore = create<GameStore>()(
             if (s.phase !== 'MENU' && s.phase !== 'GAME_OVER' && s.phase !== 'VICTORY') set({ phase: 'MENU' });
             return;
           }
-          set({ targeting: null, hover: null, previewCardId: null, inspectorOpen: false });
+          set({ targeting: null, hover: null, previewCardId: null, inspectorOpen: false, wuxia: disarmed(s.wuxia) });
           // the points were banked when the balls stopped, only the count was cut off. Balls still rolling are the engine's to replay
           if (s.phase === 'SCORING') get().endScoring(s.tableIds);
           else if (s.phase === 'SIMULATING' && !s.shot) {
@@ -885,7 +936,7 @@ export const useGameStore = create<GameStore>()(
           set({ targeting: null });
         },
 
-        fireShot(aimedPocket, shot) {
+        fireShot(aimedPocket, shot, extra) {
           const s = get();
           const mp = s.played.find((p) => p.cardId === 'magnetic_pocket');
           const pocket = mp ? (mp.pocketId ?? aimedPocket) : null;
@@ -895,8 +946,13 @@ export const useGameStore = create<GameStore>()(
             s.activeBoss,
             pocket,
           );
+          if (s.isBreak) mods.powerMultiplier *= BREAK_POWER;
+          if (s.wuxia?.game === 'trial') Object.assign(mods, trialMods(shot?.power ?? 1));
+          const move = s.wuxia?.armed;
+          if (move) mods.wuxia = { move, ...extra };
+          if (move === 'scorpion') mods.magneticPocketId = s.wuxia!.pocket ?? aimedPocket;
           const cardChips = s.turnSnapshot ? s.chips - s.turnSnapshot.chips : 0; // from Drop & Cash and Chameleon Chalk
-          set({ phase: 'SIMULATING', shot: shot ? { ...shot, mods: { ...mods }, luck: Math.random() } : null, rackChipsEarned: s.rackChipsEarned + cardChips, hint: tourStep(s) === 'shoot' ? afterStep(s) : s.hint, classic: { ...s.classic, call: '', again: false }, shotsLeft: s.isBreak ? s.shotsLeft : s.shotsLeft - 1, turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
+          set({ phase: 'SIMULATING', shot: shot ? { ...shot, mods: { ...mods }, luck: Math.random() } : null, rackChipsEarned: s.rackChipsEarned + cardChips, hint: tourStep(s) === 'shoot' ? afterStep(s) : s.hint, classic: { ...s.classic, call: '', again: false }, shotsLeft: s.isBreak || isTableMove(move) ? s.shotsLeft : s.shotsLeft - 1, wuxia: s.wuxia && payFor(s.wuxia, s.turn), turnSnapshot: null, targeting: null, hover: null, previewCardId: null });
           return mods;
         },
 
@@ -925,13 +981,14 @@ export const useGameStore = create<GameStore>()(
               ...s.relics.map((id, relicSlot) => ({ finish: s.relicFinishes[id], name: RELIC_BY_ID[id].name, relicSlot })),
             ].flatMap(({ finish, ...f }) => (finish ? [{ finish, ...f }] : [])),
             streak: s.rackRunStreak,
-            pottedNumbers: s.pottedNumbers,
+            potted: s.potted,
             glassPolishUsed: s.glassPolishUsed,
             transformedIds: s.played.flatMap((p) => p.changed ?? []),
+            racedIds: s.played.flatMap((p) => (p.cardId === 'racing_stripe' ? (p.changed ?? []) : [])),
             chipsHeld: s.chips,
             lastShot: !s.isBreak && s.shotsLeft === 0 && !ruling?.again && !(t.scratch && s.played.some((p) => p.cardId === 'mulligan_chalk')), // a shot that earns another was not the last
             coinHeads: luck < 0.5,
-            cut: s.mode === 'devil' && s.turn === 'bot' ? Math.round(devilAt(s.level, globalRack(s)).cut * (s.curse === 'greased_palm' ? 13 : 10)) / 10 : undefined,
+            cut: s.mode === 'devil' && s.turn === 'bot' ? Math.round(devilAt(s.level, s.stakes, globalRack(s)).cut * (s.curse === 'greased_palm' ? 13 : 10)) / 10 : undefined,
           });
           const chips = Math.max(0, s.chips + result.chips); // Hold My Beer can only take what you have
 
@@ -980,7 +1037,7 @@ export const useGameStore = create<GameStore>()(
             chips,
             rackChipsEarned: s.rackChipsEarned + chips - s.chips,
             rackRunStreak: result.nextStreak,
-            pottedNumbers: result.busted ? s.pottedNumbers : [...s.pottedNumbers, ...pots.map((p) => p.number)],
+            potted: result.busted ? s.potted : [...s.potted, ...pots.map(({ number, suit }) => ({ number, suit }))],
             glassPolishUsed: result.glassPolishUsed,
             bonusChalkNext: s.bonusChalkNext + result.bonusChalkNext,
             pendingLock: s.activeBoss === 'tax_collector' && result.lockNextCard,
@@ -1033,7 +1090,7 @@ export const useGameStore = create<GameStore>()(
           if (tableEmpty) {
             const ids = s.runBalls.filter((b) => !b.shatteredInVenue).map((b) => b.id);
             const { bench } = get();
-            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true, pottedNumbers: [], classic: { group: null, call: get().classic.call }, bench: bench && { ...bench, pottedNumbers: [] } });
+            set({ tableIds: ids, tableNonce: s.tableNonce + 1, tableLoadKind: 'respawn', isBreak: true, potted: [], classic: { group: null, call: get().classic.call }, bench: bench && { ...bench, potted: [] } });
           }
           return { clearBonus, won: false, respawn: tableEmpty };
         },
@@ -1065,13 +1122,80 @@ export const useGameStore = create<GameStore>()(
           return r;
         },
 
+        /** Settle one shot or table move of Wuxia. */
+        resolveWuxia(t, tableIds) {
+          const s = get();
+          const move = s.shot?.mods.wuxia?.move ?? null;
+          const byItself = isTableMove(move);
+          // with no shots left there is no next shot to wait for
+          const carried = move !== 'flash' ? (byItself ? s.wuxia!.carried : null) : s.wuxia!.game === 'duel' || s.shotsLeft > 0 ? move : null;
+          const w = s.wuxia!;
+          const potted = t.pots.length;
+          const common = { shot: null, tableIds, isBreak: s.isBreak && byItself, ballInHand: t.scratch || (byItself && s.ballInHand) };
+          if (w.game === 'trial') {
+            const r = settleTrial({ ...w, carried }, { potted, scratch: t.scratch, move, left: tableIds.length, shotsLeft: s.shotsLeft });
+            const call = r.over ? '' : t.scratch ? 'Cue ball potted, no Qi for that shot' : s.shotsLeft <= 0 ? 'No shots left, but you still have Qi for a move' : '';
+            set({ ...common, wuxia: r.w, classic: { group: null, call } });
+            if (r.over === 'win') {
+              const trialStars = s.trialStars.slice();
+              trialStars[w.table] = Math.max(trialStars[w.table] ?? 0, r.w.stars);
+              set({ trialStars });
+            }
+            if (r.over) finishRun(r.over === 'win' ? 'VICTORY' : 'GAME_OVER');
+            else set({ phase: 'AIMING' });
+            return { foul: t.scratch, newRack: false, over: r.over };
+          }
+          const you = s.turn === 'you';
+          const r = settleDuel(w, s.turn, { potted, scratch: t.scratch, move });
+          const other = you ? 'bot' : 'you';
+          if (r.round) {
+            const { rounds } = r.w;
+            const call = `${r.round === 'you' ? 'You take' : 'Your rival takes'} the round, ${rounds.you} to ${rounds.bot}`;
+            set({ ...common, wuxia: r.w, classic: { group: null, call }, ballInHand: false });
+            if (r.match) finishRun(r.match === 'you' ? 'VICTORY' : 'GAME_OVER');
+            else {
+              const next = nextRound(r.w);
+              set({ wuxia: next, turn: next.opener, isBreak: true, tableIds: s.runBalls.map((b) => b.id), tableNonce: s.tableNonce + 1, tableLoadKind: 'rack', phase: 'AIMING' });
+            }
+            return { foul: false, newRack: !r.match, over: r.match && (r.match === 'you' ? 'win' : 'loss') };
+          }
+          const balls = `${potted} ball${potted === 1 ? '' : 's'}`;
+          const call = t.scratch ? `${you ? 'You' : 'Your rival'} potted the cue ball${potted ? `, ${you ? 'your rival gets' : 'you get'} the ${balls}` : ''}` : byItself ? `${balls} potted by ${you ? 'your' : 'the'} move` : '';
+          set({ ...common, wuxia: { ...r.w, carried }, classic: { group: null, call, again: r.again }, turn: r.again ? s.turn : other, phase: 'AIMING' });
+          return { foul: t.scratch, newRack: false, over: null };
+        },
+
+        /** Choose a move, or put it back with null or by choosing it again. Free until it is used. */
+        armMove(id) {
+          const s = get();
+          if (!s.wuxia || s.phase !== 'AIMING') return false;
+          if (id && (s.ballInHand || !canArm(s.wuxia, s.turn, id))) return false; // the cue ball goes down first
+          set({ wuxia: { ...s.wuxia, armed: id === s.wuxia.armed ? null : id, pocket: null }, hover: null });
+          return true;
+        },
+
+        aimMove(pocket) {
+          const { wuxia } = get();
+          if (wuxia?.armed === 'scorpion') set({ wuxia: { ...wuxia, pocket } });
+        },
+
+        /** Shake the Head: keep how the table leaned so far, so a reload cannot lean it again. */
+        steerShot(tilt) {
+          const { shot } = get();
+          if (shot?.mods.wuxia) set({ shot: { ...shot, mods: { ...shot.mods, wuxia: { ...shot.mods.wuxia, tilt } } } });
+        },
+
+        setShow(show) {
+          set({ show });
+        },
+
         continueFromVenue() {
           set({ phase: 'SHOP', shop: makeShop(get()) });
         },
 
         /** Carry a won run on past the Grand Final. */
         goEndless() {
-          if (get().phase !== 'VICTORY' || get().mode === 'classic') return;
+          if (get().phase !== 'VICTORY' || get().mode === 'classic' || get().mode === 'wuxia') return;
           set({ hasRun: true });
           get().continueFromVenue();
         },
@@ -1123,7 +1247,7 @@ export const useGameStore = create<GameStore>()(
           if (!s.shop || s.shop.repaintUsed || s.chips < price) return;
           const ball = s.runBalls.find((b) => b.id === ballId);
           if (!ball) return;
-          const next = { ...ball, ...(op === 'flip' ? suitFlip(ball) : ident(shiftSkipEight(ball.number, op === 'up' ? 3 : -3))) };
+          const next = { ...ball, ...(op === 'flip' ? suitFlip(ball) : op === 'respray' ? respray(ball) : ident(shiftSkipEight(ball.number, op === 'up' ? 3 : -3))) };
           if (sameIdent(ball, next)) return;
           set({ chips: s.chips - price, runBalls: s.runBalls.map((b) => (b.id === ballId ? next : b)), shop: { ...s.shop, repaintUsed: true } });
         },
@@ -1211,7 +1335,7 @@ export const useGameStore = create<GameStore>()(
     },
     {
       name: SAVE_KEY,
-      version: 3,
+      version: 6,
       migrate: (old, from) => migrateSave(old as Data, from) as GameStore,
       storage: createJSONStorage(() => safeStorage),
       merge: (old, current) => {
@@ -1219,7 +1343,7 @@ export const useGameStore = create<GameStore>()(
         return adopting ? { ...s, phase: 'MENU', saved: s.hasRun ? (s.saved ?? s.phase) : null } : s;
       },
       partialize: (s) => {
-        const { targeting: _t, hover: _h, previewCardId: _p, breakdownShown: _bs, flashRelic: _f, coinInAir: _c, inspectorOpen: _i, intro: _in, ...rest } = s;
+        const { targeting: _t, hover: _h, previewCardId: _p, breakdownShown: _bs, flashRelic: _f, coinInAir: _c, inspectorOpen: _i, intro: _in, show: _sh, ...rest } = s;
         return Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v !== 'function')) as Partial<GameStore>;
       },
     },
@@ -1238,12 +1362,12 @@ export type TourStep = Exclude<(typeof TOUR)[number], ''> | (typeof SHOP_TOUR)[n
 export function tourStep(s: Data): TourStep | null {
   if (s.hasRun && s.phase === 'SHOP' && s.shop) return SHOP_TOUR[s.shopHint] ?? null;
   if (!s.hasRun || s.phase !== 'AIMING' || s.turn !== 'you' || s.intro || s.targeting || s.ballInHand) return null;
-  if (s.mode === 'classic') return s.hint === 0 ? 'shoot' : null;
+  if (s.mode === 'classic' || s.mode === 'wuxia') return s.hint === 0 && !s.wuxia?.armed ? 'shoot' : null;
   const step = TOUR[Math.max(1, s.hint)] as TourStep | undefined;
-  return !step || (step === 'combos' && !s.pottedNumbers.length) ? null : step;
+  return !step || (step === 'combos' && !s.potted.length) ? null : step;
 }
 /** The hint that comes after the one that is up. */
-export const afterStep = (s: Pick<Data, 'mode' | 'hint'>) => (s.mode === 'classic' ? 1 : Math.max(1, s.hint) + 1);
+export const afterStep = (s: Pick<Data, 'mode' | 'hint'>) => (s.mode === 'classic' || s.mode === 'wuxia' ? 1 : Math.max(1, s.hint) + 1);
 /** The ball the tour zooms in on: the highest solid, as it has both base and mult. */
 export const tourBall = (s: Pick<Data, 'runBalls' | 'tableIds'>) => {
   const up = s.runBalls.filter((b) => s.tableIds.includes(b.id));

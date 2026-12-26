@@ -2,19 +2,30 @@
  * Balance bot: plays whole runs on the real store and physics, with human-sized aiming error.
  *   npm run balance -- runs 400 0.6      win rate and score per rack, for an aim error in degrees (0.3 sharp, 0.6 decent, 1.2 casual)
  *   npm run balance -- items 40 0.6      what each card, relic and finish adds to a rack's score (slow; 400+ for steady numbers)
- *   npm run balance -- duel 200 0.6      the same runs against the Devil, on Easy, Normal and Hard
+ *   npm run balance -- duel 200 0.6      the same runs against the Devil, for all he can bring on Easy, Normal and Hard
+ *   CELL=1,2 npm run balance -- duel 200 0.6      only one of those: what he brings, then the level (0 to 2 each)
  *   npm run balance -- duel 200 0.6 1 classic   and by Classic rules (solids and stripes, go again)
  *   npm run balance -- deals 100 0.6     Hard again, signing the same deal before every rack, one deal at a time
  *   npm run balance -- classic 200 0.6   plain 8-ball against each bot
+ *   npm run balance -- trial 40 0.6      Wuxia: how often each trial table is cleared, and with how many stars (CELL=1,8 for only those tables)
+ *   npm run balance -- wuxia-duel 100 0.6     Wuxia: matches won against each rival
  *   TARGETS=300,700,... npm run balance  try 12 other target scores
+ *   START=underdog,respray npm run balance   every run starts with these relics and cards
+ *   ONLY=underdog,respray npm run balance -- items 400   test just these
  */
 import { createBot, infoFor, UNUSED } from '../src/game/bot';
 import { CLASSIC_AIM, devilAt, HEAD_SPOT, PRICES, RACKS_PER_VENUE, TARGET_SCORES } from '../src/game/config';
-import { BOSSES, CARDS, DEALS, FINISHES, LEVELS, RELICS, shopPrice } from '../src/game/content';
+import { BOSSES, CARD_BY_ID, CARDS, DEALS, FINISHES, LEVELS, RELIC_BY_ID, RELICS, shopPrice, STAKES } from '../src/game/content';
 import { legalBalls, otherGroup } from '../src/game/classic';
 import { aimedPocket, defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim } from '../src/game/physics';
-import type { CardInstance, Finish, Level, Mode, Rules } from '../src/game/types';
+import type { CardInstance, Finish, Level, Mode, MoveId, Rules, Stakes } from '../src/game/types';
+import { canArm, DUEL_MOVES, DUEL_POOL, isTableMove, layoutShape, TABLES } from '../src/game/wuxia';
 import { devils, globalRack, hasRelicRoom, shelfInUse, useGameStore } from '../src/store/gameStore';
+
+const env = (globalThis as any).process.env as Record<string, string | undefined>;
+const START = env.START?.split(',') ?? [];
+const ONLY = env.ONLY?.split(',') ?? [];
+const wanted = (id: string) => !ONLY.length || ONLY.includes(id);
 
 const st = () => useGameStore.getState();
 const world = new PhysicsWorld();
@@ -46,7 +57,7 @@ function syncTable() {
   s.setTableIds(balls.map((b) => b.id));
 }
 const aimError = () => {
-  if (st().turn === 'bot') return st().mode === 'classic' ? CLASSIC_AIM[st().level] : devilAt(st().level, globalRack(st())).aim;
+  if (st().turn === 'bot') return st().mode === 'classic' || st().mode === 'wuxia' ? CLASSIC_AIM[st().level] : devilAt(st().level, st().stakes, globalRack(st())).aim;
   if (st().curse === 'blind_faith') return sigma * 1.5; // a guess: you have to judge the cut yourself
   return st().relics.includes('laser_sight') ? sigma * 0.65 : sigma; // seeing the whole path helps
 };
@@ -59,7 +70,7 @@ function takeShot() {
     st().setBallInHand(false);
   }
   for (const c of st().hand.filter((h) => h.cardId === 'chalk_reserve')) st().playCard(c.uid);
-  const p = bot.choose();
+  const p = bot.choose(st().turn === 'bot' ? st().level : 2);
   for (const c of p.cards) bot.play(p, c);
   const { dx, dy, power } = bot.wobble(p.shot);
   const mods = st().fireShot(aimedPocket(world, predictAim(world, dx, dy, { bounces: 0, detailed: false, skipFirstBall: false })));
@@ -104,11 +115,112 @@ function classicShot() {
   return { you, foul: !!r.foul, pots: world.telemetry.pots.length };
 }
 
+// ── Wuxia ───────────────────────────────────────────────────────────
+const used: Partial<Record<MoveId, { n: number; pots: number }>> = {};
+
+function wuxiaTable() {
+  if (st().tableNonce === nonce) return;
+  if (st().wuxia!.game === 'duel') return syncTable();
+  nonce = st().tableNonce;
+  world.balls = [makeBall(0, HEAD_SPOT.x, HEAD_SPOT.y), ...layoutShape(st().wuxia!.table).map((b, i) => makeBall(i + 1, b.x, b.y))];
+  world.sealed = new Set();
+}
+
+function wuxiaStep(level: Level) {
+  const s = st();
+  const w = s.wuxia!;
+  const cue = world.cue()!;
+  const ids = world.objectBalls().map((b) => b.id);
+  if (s.ballInHand) {
+    Object.assign(cue, bot.spot((x, y) => bot.lookFrom(x, y, ids)), { onTable: true });
+    s.setBallInHand(false);
+  }
+  // a plain shot: in a trial the best of a few that a person would think of, tried out twice each
+  let shot: { dx: number; dy: number; power: number } = bot.choosePot(level, ids);
+  let plain: number | undefined;
+  if (w.game === 'trial') {
+    const ideas = [shot, { ...shot, power: Math.min(1, shot.power * 1.5) }, ...Array.from({ length: 6 }, () => { const b = pick(world.objectBalls()); return { dx: b.x - cue.x, dy: b.y - cue.y, power: 1 }; })];
+    const tried = ideas.map((i) => ({ i, v: (bot.tryOut(bot.wobble(i)) + bot.tryOut(bot.wobble(i))) / 2 })).reduce((a, b) => (b.v > a.v ? b : a));
+    shot = tried.i;
+    plain = tried.v * 0.7;
+  }
+  const can = s.isBreak ? [] : w.moves[s.turn].filter((id) => canArm(w, s.turn, id) && (s.shotsLeft > 0 || w.game === 'duel' || isTableMove(id)));
+  const thought = bot.considerMoves(level, can, s.shotsLeft > 0 || w.game === 'duel' ? plain : -1);
+  let r = thought.next();
+  while (!r.done) r = thought.next();
+  let plan = r.value;
+  if (!plan && w.game === 'trial' && s.shotsLeft <= 0) plan = { move: can[0], gain: 0, tilt: undefined };
+  if (plan) {
+    st().armMove(plan.move);
+    if (plan.pocket !== undefined) st().aimMove(plan.pocket);
+    shot = plan.shot ?? { dx: 1, dy: 0, power: 0 };
+  }
+  const go = shot.power ? bot.wobble(shot) : shot;
+  const mods = st().fireShot(0, { ...go, spin: { x: 0, y: 0 } }, plan ? { path: plan.path, tilt: plan.tilt, seed: Math.floor(Math.random() * 1e9) } : undefined);
+  world.beginShot(go.dx, go.dy, go.power, { x: 0, y: 0 }, mods, infoFor);
+  for (let i = 0; i < 60 * 40 && !world.isSettled(); i++) world.tick();
+  world.events = [];
+  const id = mods.wuxia?.move;
+  if (id) {
+    const u = (used[id] ??= { n: 0, pots: 0 });
+    u.n++;
+    u.pots += world.telemetry.pots.length;
+  } else {
+    const u = ((used as Record<string, { n: number; pots: number }>).plain ??= { n: 0, pots: 0 });
+    u.n++;
+    u.pots += world.telemetry.pots.length;
+  }
+  const out = st().resolveWuxia(world.telemetry, world.objectBalls().map((b) => b.id));
+  if (out.foul) cue.onTable = false;
+}
+
+const usage = () => {
+  log('  ' + Object.entries(used).map(([id, u]) => `${id} ${u!.n}× ${(u!.pots / u!.n).toFixed(1)}`).join(', '));
+  for (const k of Object.keys(used)) delete used[k as MoveId];
+};
+
+function trials(count: number, from: number) {
+  const only = env.CELL?.split(',').map((n) => Number(n) - 1);
+  TABLES.forEach((t, table) => {
+    if (only && !only.includes(table)) return;
+    const games = Array.from({ length: count }, (_, i) => {
+      seed(from + i);
+      st().newRun('wuxia', 0, 'chalked', 0, { game: 'trial', table });
+      for (let n = 0; n < 60 && st().phase === 'AIMING'; n++) {
+        wuxiaTable();
+        wuxiaStep(1);
+      }
+      return { won: st().phase === 'VICTORY', left: st().tableIds.length, stars: st().wuxia!.stars };
+    });
+    const lost = games.filter((g) => !g.won);
+    log(`${table + 1} ${t.name.padEnd(9)} ${layoutShape(table).length} balls, ${t.shots} shots: ${(100 * avg(games.map((g) => +g.won))).toFixed(0)}% cleared, stars ${[1, 2, 3].map((n) => games.filter((g) => g.stars === n).length).join('/')}, ${avg(lost.map((g) => g.left)).toFixed(1)} left when lost`);
+    usage();
+  });
+}
+
+function wuxiaDuels(count: number, from: number) {
+  for (const level of [0, 1, 2] as const) {
+    const games = Array.from({ length: count }, (_, i) => {
+      seed(from + i);
+      const three = () => DUEL_POOL.map((m) => ({ id: m.id, at: Math.random() })).sort((a, b) => a.at - b.at).slice(0, DUEL_MOVES).map((m) => m.id);
+      st().newRun('wuxia', level, 'chalked', 0, { game: 'duel', moves: three(), rival: three() });
+      let n = 0;
+      for (; n < 400 && st().phase === 'AIMING'; n++) {
+        wuxiaTable();
+        wuxiaStep(st().turn === 'you' ? 1 : level);
+      }
+      return { won: st().phase === 'VICTORY', stuck: st().phase === 'AIMING', n };
+    });
+    log(`${LEVELS[level]}: ${(100 * avg(games.map((g) => +g.won))).toFixed(0)}% won, ${games.filter((g) => g.stuck).length} stuck, ${avg(games.map((g) => g.n)).toFixed(0)} shots a match`);
+    usage();
+  }
+}
+
 // ── Shopping ────────────────────────────────────────────────────────
 /** How much the bot wants each thing, from the `items` report. Anything not listed is 1. */
 const WANT: Record<string, number> = {
   corner_lover: 3, laser_sight: 2.2, heavy_felt: 1.8, velvet_cue: 1.8, chameleon_chalk: 1.3, house_painter: 1.2,
-  stripe_fever: 2.5, solid_surge: 2, snowball: 1.4, solid_gold: 0.8, rail_tax: 2, clean_sweep: 2, dial_in: 1.8, magnetic_pocket: 1.4, suit_flip: 1.2, heavy_cue: 1.3, power_break: 1.3,
+  stripe_fever: 2.5, solid_surge: 2, snowball: 1.4, solid_gold: 0.8, rail_tax: 2, clean_sweep: 2, dial_in: 1.8, magnetic_pocket: 1.4, suit_flip: 1.2, respray: 1.2, racing_stripe: 1.2, heavy_cue: 1.3, power_break: 1.3,
   cloud_nine: 3.6, underdog: 2.8, elevator_shoes: 1.8, solid_ground: 1.2, double_or_nothing: 2, last_call: 1.3, small_fry: 1.1, lucky_seven: 0.8, lowballing: 1.2, hold_my_beer: 0.6,
   mulligan_chalk: 0.5, wild_eight: 0.5, bridge_shot: 0.7,
   trophy_shelf: 1.6, encore: 2.5, full_house: 3, high_stakes: 2.5,
@@ -126,6 +238,8 @@ function shop() {
       // Chalk limits how many cards a shot can use, so each further good one matters less
       ...sh.cards.map((o, i) => ({ v: want(o.cardId, o.finish) * (owned.length < 7 ? 1 : 0.5), price: shopPrice(o.price, s.relics), ok: !o.sold && !UNUSED.includes(o.cardId), buy: () => st().buyCard(i) })),
       { v: sh.modifier.modifier === 'gold' || sh.modifier.modifier === 'glass' ? 0.7 : 0, price: shopPrice(sh.modifier.price, s.relics), ok: !sh.modifier.sold && s.runBalls.some((b) => !b.modifier), buy: () => st().buyModifier(pick(st().runBalls.filter((b) => !b.modifier)).id) },
+      // the highest stripe turns solid: same base, one more mult
+      { v: 1, price: shopPrice(PRICES.repaint, s.relics), ok: !sh.repaintUsed && s.runBalls.some((b) => b.suit === 'stripe'), buy: () => st().repaint(s.runBalls.filter((b) => b.suit === 'stripe').reduce((a, b) => (b.number > a.number ? b : a)).id, 'respray') },
     ].filter((o) => o.ok && o.price <= s.chips && o.v >= 0.6).sort((a, b) => b.v - a.v);
     // full slots: trade the weakest relic for something clearly better
     const weakest = s.relics.map((id, i) => ({ i, v: want(id, s.relicFinishes[id]) * 1.6 })).filter(({ i }) => !shelfInUse(s, i)).sort((a, b) => a.v - b.v)[0];
@@ -151,9 +265,10 @@ interface RackLog {
 }
 
 /** `deal` puts the same offer on the table before every rack and signs it; null turns every offer down. */
-function playRun(n: number, mode: Mode = 'chalked', level: Level = 0, deal?: string | null): RackLog[] {
+function playRun(n: number, mode: Mode = 'chalked', level: Level = 0, deal?: string | null, stakes: Stakes = level): RackLog[] {
   seed(n);
-  st().newRun(mode, level, rules);
+  st().newRun(mode, level, rules, stakes);
+  if (START.length) useGameStore.setState({ relics: START.filter((id) => RELIC_BY_ID[id]), deck: [...st().deck, ...START.filter((id) => CARD_BY_ID[id]).map((cardId) => ({ uid: `s${cardId}`, cardId }))] });
   const out: RackLog[] = [];
   for (let guard = 0; guard < 800; guard++) {
     syncTable();
@@ -198,9 +313,10 @@ function runs(count: number, from: number) {
 
 function duels(count: number, from: number) {
   const mid = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
-  for (const level of [0, 1, 2] as const) {
-    const all = Array.from({ length: count }, (_, i) => playRun(from + i, 'devil', level));
-    log(`${LEVELS[level]}, ${rules} rules, aim error ${sigma}°: ${wins(all)}`);
+  for (const stakes of [0, 1, 2] as const) for (const level of [0, 1, 2] as const) {
+    if (env.CELL && env.CELL !== `${stakes},${level}`) continue;
+    const all = Array.from({ length: count }, (_, i) => playRun(from + i, 'devil', level, undefined, stakes));
+    log(`${STAKES[stakes]}, ${LEVELS[level]}, ${rules} rules, aim error ${sigma}°: ${wins(all)}`);
     for (let i = 0; i < 12; i++) {
       const r = all.flatMap((run) => run[i] ?? []);
       if (r.length) log(`  rack ${i + 1}: reached ${((100 * r.length) / count).toFixed(0)}%, won ${(100 * avg(r.map((x) => +x.won))).toFixed(0)}%, median ${mid(r.map((x) => x.score))} against ${mid(r.map((x) => x.devil))}, chips $${avg(r.map((x) => x.chips)).toFixed(0)}`);
@@ -252,6 +368,7 @@ function items(count: number, from: number) {
   const card = (cardId: string, finish?: Finish): CardInstance => ({ uid: `t${cardId}${finish ?? ''}`, cardId, finish });
   const contexts: Record<string, { cards: CardInstance[]; relics: string[] }> = {
     early: { cards: [], relics: [] },
+    solid: { cards: ['solid_surge', 'snowball', 'respray'].map((c) => card(c)), relics: ['velvet_cue', 'house_painter'] },
     mid: { cards: ['stripe_fever', 'clean_sweep', 'dial_in'].map((c) => card(c)), relics: ['velvet_cue', 'house_painter'] },
   };
   for (const [ctx, c] of Object.entries(contexts)) {
@@ -264,16 +381,15 @@ function items(count: number, from: number) {
       log(`${ctx} ${name.padEnd(18)} ${((100 * score) / plain.score - 100).toFixed(1).padStart(6)}% score, $${(chips - plain.chips).toFixed(1)}`);
     };
     test('nothing', [], []);
-    for (const r of RELICS) if (!c.relics.includes(r.id)) test(r.id, [], [r.id]);
-    for (const d of CARDS) if (!UNUSED.includes(d.id)) test(d.id, [card(d.id)], []);
-    for (const f of FINISHES) {
+    for (const r of RELICS) if (!c.relics.includes(r.id) && wanted(r.id)) test(r.id, [], [r.id]);
+    for (const d of CARDS) if (!UNUSED.includes(d.id) && wanted(d.id)) test(d.id, [card(d.id)], []);
+    if (!ONLY.length) for (const f of FINISHES) {
       test(`relic:${f.id}`, [], ['high_roller'], { high_roller: f.id });
       test(`card:${f.id}`, [card('mulligan_chalk', f.id)], []);
     }
   }
 }
 
-const env = (globalThis as any).process.env as Record<string, string | undefined>;
 // try other targets (12 numbers) without touching config
 env.TARGETS?.split(',').forEach((v, i) => (TARGET_SCORES[Math.floor(i / RACKS_PER_VENUE)][i % RACKS_PER_VENUE] = Number(v)));
 const [mode, count = mode === 'items' ? '40' : '200', err = '0.6', from = '1', rules = 'chalked'] = (globalThis as any).process.argv.slice(2) as [string, string, string, string, Rules];
@@ -282,4 +398,6 @@ if (mode === 'items') items(Number(count), Number(from));
 else if (mode === 'duel') duels(Number(count), Number(from));
 else if (mode === 'deals') deals(Number(count), Number(from));
 else if (mode === 'classic') classics(Number(count), Number(from));
+else if (mode === 'trial') trials(Number(count), Number(from));
+else if (mode === 'wuxia-duel') wuxiaDuels(Number(count), Number(from));
 else runs(Number(count), Number(from));

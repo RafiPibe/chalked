@@ -10,6 +10,7 @@ import { Help } from './Help';
 import { PauseMenu } from './Menu';
 import { BallSwatch } from './BallSwatch';
 import { BossIcon } from './RelicIcon';
+import { WuxiaScore } from './Wuxia';
 
 const counting = (s: { phase: Phase; breakdown: ScoringResult | null }) => (s.phase === 'SCORING' ? (s.breakdown?.total ?? 0) : 0);
 
@@ -50,6 +51,7 @@ export function TopHud() {
 
   const duel = s.mode === 'devil';
   const classic = s.mode === 'classic';
+  const wuxia = s.mode === 'wuxia';
   // against the Devil the bar is a tug of war
   const pct = duel ? (s.score + s.devil ? s.score / (s.score + s.devil) : 0.5) : Math.min(1, s.score / s.target);
   const curse = s.curse ? DEAL_BY_ID[s.curse] : null;
@@ -59,6 +61,7 @@ export function TopHud() {
     <header className="wood-rail relative z-40 flex h-[76px] shrink-0 items-center gap-4 px-4 max-[1100px]:gap-3 max-[1100px]:px-3 phone:h-full phone:w-[108px] phone:flex-col phone:items-stretch phone:gap-1.5 phone:p-1.5">
       {/* Scoreboard: a slate let into the wood */}
       <div className="score-slate flex shrink-0 items-center gap-6 max-[1100px]:gap-4 phone:flex-col phone:items-stretch phone:gap-1.5">
+      {wuxia ? <WuxiaScore /> : <>
       <div data-tour="shots" className="min-w-48 whitespace-nowrap max-[1100px]:min-w-40 phone:min-w-0">
         <div className="text-[12px] leading-4 text-[#c9cfc8] phone:whitespace-normal phone:text-[11px] phone:leading-[13px]">
           {classic ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : (
@@ -93,6 +96,7 @@ export function TopHud() {
       {!classic && <Stat label="Chips" value={`$${s.chips}`} />}
       <div className="contents phone:hidden">{!classic && <Stat label="Rack" value={s.venueIndex < VENUES.length ? `${globalRack(s)}/${VENUES.length * RACKS_PER_VENUE}` : globalRack(s)} />}</div>
       </div>
+      </>}
       </div>
 
       {/* takes the slack, so the boss rule wraps instead of squeezing its neighbours */}
@@ -117,7 +121,7 @@ export function TopHud() {
           </HouseNote>
         )}
       </div>
-      {!classic && <StreakTracker streak={s.streak} bridge={s.bridge} />}
+      {!classic && !wuxia && <StreakTracker streak={s.streak} bridge={s.bridge} />}
 
       <div className="flex items-center gap-2 phone:justify-between phone:gap-1">
         <button onClick={s.toggleMute} className="plaque w-11 px-0! phone:h-9! phone:w-9" aria-label={s.muted ? 'Unmute' : 'Mute'} title={s.muted ? 'Unmute' : 'Mute'}>

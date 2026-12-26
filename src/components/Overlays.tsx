@@ -5,6 +5,7 @@ import { TAP } from '../viewport';
 import { LaughingSkull } from './DoomIntro';
 import { Slate } from './RackSummary';
 import { BossIcon } from './RelicIcon';
+import { WuxiaResult } from './Wuxia';
 
 const LAUGH_MS = 4300; // as long as the recording
 
@@ -31,9 +32,10 @@ export function EndScreen() {
 
 function Result() {
   const s = useGameStore(
-    useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, mode: st.mode, level: st.level, rules: st.rules, call: st.classic.call, devil: devils(st)?.currentScore ?? 0, current: st.currentScore, target: st.targetScore, newRun: st.newRun, endless: st.goEndless, quit: st.quitToMenu })),
+    useShallow((st) => ({ phase: st.phase, score: st.runScore, best: st.bestRunScore, venue: st.venueIndex, rack: st.rackIndex, mode: st.mode, show: !!st.show, level: st.level, rules: st.rules, stakes: st.stakes, call: st.classic.call, devil: devils(st)?.currentScore ?? 0, current: st.currentScore, target: st.targetScore, newRun: st.newRun, endless: st.goEndless, quit: st.quitToMenu })),
   );
   if (s.phase !== 'GAME_OVER' && s.phase !== 'VICTORY') return null;
+  if (s.mode === 'wuxia') return s.show ? null : <WuxiaResult />; // the dragon first
   const won = s.phase === 'VICTORY';
   const classic = s.mode === 'classic';
   const duel = s.mode === 'devil';
@@ -57,7 +59,7 @@ function Result() {
         <button onClick={s.quit} className="btn btn-secondary btn-lg">
           Menu
         </button>
-        <button onClick={() => s.newRun(s.mode, s.level, s.rules)} className={`btn btn-lg ${won && !classic ? 'btn-secondary' : 'btn-primary'}`}>
+        <button onClick={() => s.newRun(s.mode, s.level, s.rules, s.stakes)} className={`btn btn-lg ${won && !classic ? 'btn-secondary' : 'btn-primary'}`}>
           {classic ? 'Play again' : 'New run'}
         </button>
         {won && !classic && (

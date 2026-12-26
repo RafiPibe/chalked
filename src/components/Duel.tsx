@@ -11,7 +11,7 @@ import { Heading, Ink, Item, Paper } from './Menu';
 import { BossIcon } from './RelicIcon';
 import { SpinControl } from './SpinControl';
 
-/** Hard only: before every rack the Devil puts a contract on the table. */
+/** Dirty deals only: before every rack the Devil puts a contract on the table. */
 export function DealScreen() {
   const s = useGameStore(useShallow((st) => ({ deal: st.phase === 'DEAL' ? st.deal : null, answer: st.answerDeal, start: loanStart(st) })));
   if (!s.deal) return null;
@@ -111,14 +111,14 @@ export function TurnSpiral() {
         if (s.phase === 'SIMULATING') shooter = s.turn;
         return;
       }
-      if (s.mode === 'chalked' || !s.hasRun || (prev.phase !== 'SCORING' && prev.phase !== 'SIMULATING')) return;
+      if (s.mode === 'chalked' || s.wuxia?.game === 'trial' || !s.hasRun || (prev.phase !== 'SCORING' && prev.phase !== 'SIMULATING')) return;
       const you = s.turn === 'you';
-      const him = s.mode === 'devil' ? 'The Devil' : 'The bot';
+      const him = s.mode === 'devil' ? 'The Devil' : s.mode === 'wuxia' ? 'Your rival' : 'The bot';
       const cleared = you && groupDuel(s) && !gone && ranOut(s, 'you');
       if (you) gone = ranOut(s, 'you'); // on his turn it waits: the note then is about him
       const stays = s.turn === shooter;
       const title = cleared ? `Your ${s.classic.group}s are gone!` : !stays ? (you ? 'Your turn' : `${him}'s turn`) : s.classic.again ? (you ? 'Go again' : `${him} goes again`) : you ? 'Your turn' : `${him}'s turn`;
-      const placed = s.mode === 'classic' && s.ballInHand ? `. ${you ? 'Place the cue ball anywhere' : 'The bot places the cue ball'}` : '';
+      const placed = s.mode !== 'devil' && s.ballInHand ? `. ${you ? 'Place the cue ball anywhere' : `${him} places the cue ball`}` : '';
       const sub = cleared ? 'Now you can pot any ball you like' : s.classic.call ? s.classic.call + placed : (stays && !s.classic.again ? (you ? 'He is out of shots' : 'You are out of shots') : '');
       sfx.chalkBrush();
       setNote({ id: performance.now(), you, title, sub, big: cleared });

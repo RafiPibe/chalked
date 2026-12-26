@@ -1,3 +1,5 @@
+import type { MoveId } from './types';
+
 /** Procedural Web Audio SFX. Every sound is synthesised except the samples in public/sounds. */
 
 let ctx: AudioContext | null = null;
@@ -9,7 +11,7 @@ let levels = { sound: 1, music: 0.5 };
 let lastClack = 0;
 // Each tune is followed by its own first second, so looping inside it skips the silence MP3 adds at the ends.
 const LOOP_START = 0.4;
-const TUNE_SECONDS = { shop: 88, table: 123.871 };
+const TUNE_SECONDS = { shop: 88, table: 123.871, 'wuxia-tune': 6.76 };
 type Tune = keyof typeof TUNE_SECONDS;
 let wantMusic: Tune | null = null;
 let music: { tune: Tune; src: AudioBufferSourceNode; gain: GainNode } | null = null;
@@ -20,6 +22,40 @@ export function setLevels(sound: number, music: number) {
   if (!ctx) return;
   master!.gain.setTargetAtTime(sound * 0.8, ctx.currentTime, 0.02);
   musicBus!.gain.setTargetAtTime(music * 0.4, ctx.currentTime, 0.02);
+}
+
+function load(name: string) {
+  const c = ctx!;
+  fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
+    .then((r) => r.arrayBuffer())
+    .then((b) => c.decodeAudioData(b))
+    .then((buf) => {
+      samples[name] = buf;
+      if (name === wantMusic) playMusic(wantMusic); // it was asked for before it finished loading
+    })
+    .catch(() => {}); // a missing sample only silences that one sound
+}
+
+/** The clips of each Wuxia move and when they start, in seconds. The table starts to move at 1.15; what depends on the balls is in the engine. */
+const MOVE_CLIPS: Record<MoveId | 'finish' | 'rival', [clip: string, at: number][]> = {
+  flash: [['gong', 0], ['name-flash', 0.12], ['chant-flash', 1], ['claw', 1.15]],
+  scorpion: [['gong', 0], ['whip', 0.12], ['chant-scorpion', 1.3]],
+  cow: [['gong', 0], ['chant-cow', 0.3]],
+  sway: [['gong', 0], ['name-sway', 0.12], ['chant-sway', 1.2], ['chant-sway', 4.2]],
+  monkey: [['gong', 0], ['monkey', 0.12], ['chant-monkey', 1.5]],
+  kick: [['gong', 0], ['name-kick', 0.12], ['chant-kick', 1.4], ['boom', 1.15]],
+  bear: [['gong', 0], ['name-bear', 0.12], ['chant-bear', 1.4]],
+  dragon: [['gong', 0], ['shout', 0.12], ['chant-rival', 1.4]],
+  finish: [['shout', 0], ['boom-tail', 0.5]],
+  rival: [['chant-rival', 0.3]],
+};
+const WUXIA = [...new Set(Object.values(MOVE_CLIPS).flatMap((clips) => clips.map(([clip]) => clip))), 'snap', 'moo', 'tune'].map((n) => `wuxia-${n}`);
+let wantWuxia = false;
+
+/** Wuxia's own sounds are only fetched once someone picks it. */
+export function loadWuxia() {
+  if (!wantWuxia && ctx) WUXIA.forEach(load);
+  wantWuxia = true;
 }
 
 /** Call from the first pointer interaction (browser autoplay policy). */
@@ -40,16 +76,8 @@ export function unlockAudio() {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const c = ctx;
-    for (const name of ['ka-ching', 'aww', 'phew', 'boom', 'gunshot', 'laugh', 'beep', 'chime', 'card', 'shop', 'table'])
-      fetch(`${import.meta.env.BASE_URL}sounds/${name}.mp3`)
-        .then((r) => r.arrayBuffer())
-        .then((b) => c.decodeAudioData(b))
-        .then((buf) => {
-          samples[name] = buf;
-          if (name === wantMusic) playMusic(wantMusic); // it was asked for before it finished loading
-        })
-        .catch(() => {}); // a missing sample only silences that one sound
+    ['ka-ching', 'aww', 'phew', 'boom', 'gunshot', 'laugh', 'beep', 'chime', 'card', 'shop', 'table'].forEach(load);
+    if (wantWuxia) WUXIA.forEach(load);
   }
   if (ctx.state !== 'running') void ctx.resume();
 }
@@ -135,6 +163,27 @@ function playSample(name: string, gain: number, fadeAt: number, end: number, off
   return { src, out: g };
 }
 
+/** Everything a move says, in order. Returns what fades it out again. */
+export function playMove(id: keyof typeof MOVE_CLIPS): () => void {
+  const c = ready();
+  if (!c) return () => {};
+  const out = c.createGain();
+  out.gain.value = 0.85;
+  out.connect(master!);
+  for (const [clip, at] of MOVE_CLIPS[id]) {
+    const buf = samples[`wuxia-${clip}`];
+    if (!buf) continue;
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.connect(out);
+    src.start(c.currentTime + at);
+  }
+  return () => {
+    out.gain.setTargetAtTime(0, c.currentTime, 0.08);
+    setTimeout(() => out.disconnect(), 600);
+  };
+}
+
 export const sfx = {
   cueCrack(power: number) {
     const c = ready();
@@ -208,6 +257,43 @@ export const sfx = {
   /** A card sliding over the table: dealt into the hand, or slower when thrown away. */
   card(rate = 0.95 + Math.random() * 0.15) {
     playSample('card', 0.6, 0.25, 0.4, 0.03, rate);
+  },
+  /** Bear: the table jumps, and on the third shake it breaks. */
+  quake(n: number) {
+    if (n < 2) return sfx.volatileBoom();
+    playSample('wuxia-snap', 0.9, 0.5, 0.6, 0);
+    playSample('wuxia-boom', 0.9, 1.2, 1.5, 0);
+  },
+  /** Flash Step: jump number `n`, each one higher. */
+  dash(n: number) {
+    playSample('wuxia-whip', 0.55, 0.2, 0.35, 0, 0.9 + n * 0.13);
+  },
+  /** Flash Step: the hole bursts. */
+  burst() {
+    playSample('wuxia-boom', 1, 1.2, 1.5, 0);
+    playSample('wuxia-gong', 0.6, 0.8, 1.6, 0, 1.35);
+  },
+  /** Shake the Head: the lion drum, `hard` on the first beat of four. */
+  drum(hard: boolean) {
+    playSample('wuxia-boom', hard ? 0.5 : 0.28, 0.12, 0.26, 0, hard ? 1.5 : 2.1);
+  },
+  /** Shake the Head: lightning, and more lions. */
+  thunder() {
+    playSample('wuxia-boom', 0.9, 1.2, 1.5, 0, 0.8);
+    playSample('wuxia-gong', 0.4, 0.8, 1.4, 0, 1.2);
+  },
+  /** Shake the Head: a lion in the pocket shuts its mouth on a ball. */
+  bite() {
+    playSample('wuxia-snap', 0.5, 0.2, 0.35, 0, 1.3);
+  },
+  /** One of Wuxia's clips on its own, `rate` times as fast and as high. */
+  wuxia(clip: 'monkey' | 'moo' | 'claw' | 'whip' | 'snap' | 'boom' | 'gong' | 'shout', gain: number, rate: number, secs = 0.5) {
+    playSample(`wuxia-${clip}`, gain, secs * 0.6, secs, 0, rate);
+  },
+  /** Hit the Cow: the blow comes out on the other side. */
+  moo() {
+    playSample('wuxia-boom', 0.8, 1.2, 1.5, 0);
+    playSample('wuxia-moo', 0.9, 1.3, 1.6, 0);
   },
   /** Cash register for purchases. */
   kaching() {

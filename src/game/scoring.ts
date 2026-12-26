@@ -1,7 +1,7 @@
-import { SCORE, suitForNumber } from './config';
+import { SCORE } from './config';
 import { RELIC_BY_ID } from './content';
 import { identLabel, scoredValue, suitFlip } from './transforms';
-import type { LineItem, PottedBall, RunStreakState, ScoringInput, ScoringResult, StreakStep, Suit } from './types';
+import type { Ident, LineItem, PottedBall, RunStreakState, ScoringInput, ScoringResult, StreakStep, Suit } from './types';
 
 export const EMPTY_STREAK: RunStreakState = { rackRunSequence: [], lastPottedNumber: null };
 
@@ -25,11 +25,11 @@ export function runStepBonus(length: number): number {
   return SCORE.runStep * (length - 1);
 }
 
-/** How many solids or stripes in a row a ball of this suit makes, after the numbers already potted this rack. An 8 is neither. */
-export function flushWith(potted: number[], suit: Suit): number {
+/** How many solids or stripes in a row a ball of this suit makes, after the balls already potted this rack. An 8 is neither. */
+export function flushWith(potted: Ident[], suit: Suit): number {
   if (suit === 'eight') return 0;
   let n = 1;
-  for (let i = potted.length - 1; i >= 0 && suitForNumber(potted[i]) === suit; i--) n++;
+  for (let i = potted.length - 1; i >= 0 && potted[i].suit === suit; i--) n++;
   return n;
 }
 
@@ -126,7 +126,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     addMult({ label: `RUN ×${s.length}`, value: s.bonus, source: 'trick', ballId: p.id, x: p.x, y: p.y });
   }
 
-  const potted = input.pottedNumbers.slice();
+  const potted = input.potted.slice();
   const flushMult = new Map<number, number>();
   for (const p of pots) {
     const flush = flushWith(potted, p.suit);
@@ -135,8 +135,8 @@ export function scoreShot(input: ScoringInput): ScoringResult {
       bumpTrick(p.id, flushBonus(flush));
       addMult({ label: `Flush ×${flush}`, value: flushBonus(flush), source: 'trick', ballId: p.id, x: p.x, y: p.y });
     }
-    const same = potted.filter((n) => n === p.number).length;
-    potted.push(p.number);
+    const same = potted.filter((q) => q.number === p.number).length;
+    potted.push({ number: p.number, suit: p.suit });
     if (!same) continue;
     const v = SCORE.pair * same;
     bumpTrick(p.id, v);
@@ -151,14 +151,19 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     if (id === 'stripe_fever') {
       for (const p of pots.filter((q) => q.suit === 'stripe')) {
         addBase({ label: 'Stripe Fever: scores twice', value: ballVals.get(p.id)!, source: 'card', ballId: p.id, x: p.x, y: p.y });
+        addMult({ label: 'Stripe Fever', value: 0.5, source: 'card', ballId: p.id, x: p.x, y: p.y });
       }
+    } else if (id === 'racing_stripe') {
+      for (const p of pots.filter((q) => q.suit === 'stripe' && input.racedIds.includes(q.id))) addMult({ label: 'Racing Stripe', value: 3, source: 'card', ballId: p.id, x: p.x, y: p.y });
+    } else if (id === 'power_break') {
+      if (pots.length && input.totalCollisions) addBase({ label: `Power Break ×${input.totalCollisions}`, value: 5 * input.totalCollisions, source: 'card' });
     } else if (id === 'solid_surge') {
       for (const p of pots.filter((q) => q.suit === 'solid')) {
         addBase({ label: 'Solid Surge', value: 60, source: 'card', ballId: p.id, x: p.x, y: p.y });
         addMult({ label: 'Solid Surge', value: 0.8, source: 'card', ballId: p.id, x: p.x, y: p.y });
       }
     } else if (id === 'snowball') {
-      let solids = input.pottedNumbers.filter((n) => suitForNumber(n) === 'solid').length;
+      let solids = input.potted.filter((q) => q.suit === 'solid').length;
       for (const p of pots.filter((q) => q.suit === 'solid')) addMult({ label: `Snowball ×${++solids}`, value: 0.5 * solids, source: 'card', ballId: p.id, x: p.x, y: p.y });
     } else if (id === 'solid_gold') {
       for (const p of pots.filter((q) => q.suit === 'solid')) addChips({ label: 'Solid Gold', value: 3, source: 'card', ballId: p.id, x: p.x, y: p.y });
@@ -238,14 +243,17 @@ export function scoreShot(input: ScoringInput): ScoringResult {
         for (const p of pots) if (p.number <= 3) addBase({ label: name, value: 100, ...r, ballId: p.id, x: p.x, y: p.y });
         break;
       case 'elevator_shoes':
-        for (const p of pots) if (p.suit === 'solid') addBase({ label: name, value: scoredValue(suitFlip(p), p.modifier) - ballVals.get(p.id)!, ...r, ballId: p.id, x: p.x, y: p.y });
+        for (const p of pots) {
+          const more = scoredValue(suitFlip(p), p.modifier) - ballVals.get(p.id)!;
+          if (p.suit === 'solid' && more > 0) addBase({ label: name, value: more, ...r, ballId: p.id, x: p.x, y: p.y }); // a resprayed 9 to 15 has a lower twin
+        }
         break;
       case 'solid_ground':
         for (const p of pots) if (p.suit === 'solid' && flushMult.has(p.id) && !trickless(p)) addMult({ label: `${name}: flush`, value: 2 * flushMult.get(p.id)!, ...r, ballId: p.id, x: p.x, y: p.y });
         break;
       case 'house_painter': {
         const m = pots.filter((p) => p.isMutated).length;
-        if (m) addBase({ label: `${name} ×${m}`, value: 35 * m, ...r });
+        if (m) addBase({ label: `${name} ×${m}`, value: 70 * m, ...r });
         break;
       }
       case 'straight_flush': {
@@ -292,7 +300,7 @@ export function scoreShot(input: ScoringInput): ScoringResult {
     }
     const high = pots.find((p) => p.number > 9);
     if (high && relic('cloud_nine')) times({ label: RELIC_BY_ID.cloud_nine.name, value: 2, source: 'relic', relicSlot: relics.indexOf('cloud_nine'), ballId: high.id, x: high.x, y: high.y });
-    if (relic('underdog') && pots.length && pots.every((p) => p.suit === 'solid')) times({ label: RELIC_BY_ID.underdog.name, value: 2, source: 'relic', relicSlot: relics.indexOf('underdog') });
+    if (relic('underdog') && pots.length && pots.every((p) => p.number <= 7)) times({ label: RELIC_BY_ID.underdog.name, value: 2, source: 'relic', relicSlot: relics.indexOf('underdog') });
     if (input.cut) times({ label: input.cut < 1 ? 'Going easy on you' : "Devil's cut", value: input.cut, source: 'rule' });
     for (const f of input.finishes) if (f.finish === 'shiny') times({ label: `Shiny ${f.name}`, value: 2, source: f.relicSlot === undefined ? 'card' : 'relic', relicSlot: f.relicSlot });
   }

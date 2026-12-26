@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-Open the address it prints, usually http://localhost:5173. There is no server or account: your run is saved in the browser's `localStorage`. **Save and quit** in the menu goes back to the title screen, where **Continue** picks the run up again. There is one save, shared by all three modes.
+Open the address it prints, usually http://localhost:5173. There is no server or account: your run is saved in the browser's `localStorage`. **Save and quit** in the menu goes back to the title screen, where **Continue** picks the run up again. There is one save, shared by all four modes.
 
 Other commands:
 
@@ -36,11 +36,14 @@ It deploys to Vercel as a static Vite site with no extra config.
 
 ## How the game works
 
-### Three modes
+### Four modes
 
 - **Chalked**: the main game. Reach the target score on every rack.
-- **Devil's Dealing**: the same run against the Devil. You each get 5 shots a rack and the higher score takes it. Choose Chalked rules (one shot each, every ball pays) or Classic rules (solids or stripes, pot your own to shoot again), then Easy, Normal or Hard. On Hard he offers you a deal with a catch before every rack.
+- **Devil's Dealing**: the same run against the Devil. You each get 5 shots a rack and the higher score takes it. Choose Chalked rules (one shot each, every ball pays) or Classic rules (solids or stripes, pot your own to shoot again). Then choose what he brings: just a cue, a loaded deck of his own cards, or cards and a dirty deal for you before every rack. Last, Easy, Normal or Hard sets how well he aims and thinks.
 - **Classic**: plain 8-ball against a bot, with no cards. Easy, Normal or Hard.
+- **Wuxia**: pool with eight kung fu moves, paid for with Qi. No cards, relics or shop.
+  - **Solo trial**: eight tables, each laid out in its own shape. Clear every ball before your shots run out. Every 2 balls give 1 Qi, unless a move potted them, and each table teaches a new move.
+  - **Master duel**: you and a rival bring three moves each. First to pot 8 balls takes the round, best of 3. Every ball gives 1 Qi, unless a move potted it.
 
 ### A Chalked run
 
@@ -98,14 +101,16 @@ Hover over a ball, or hold it on touch, to see what it does. **Combos** shows th
 | Path | What |
 | --- | --- |
 | `src/game/config.ts` | Table size, physics constants, target score curve, prices, ball colours |
-| `src/game/content.ts` | 28 cards, 24 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
+| `src/game/content.ts` | 29 cards, 24 relics, 3 card and relic finishes, 4 ball modifiers, 4 boss twists |
 | `src/game/physics.ts` | Fixed-step (60 Hz × 10) circle physics, telemetry, aim raycast, rack layout |
 | `src/game/scoring.ts` | Pure shot scoring + Run Streak progression |
 | `src/game/transforms.ts` | Pure ball transform helpers (skip-8 math, twins, previews) |
 | `src/game/engine.ts` | rAF loop, input, canvas rendering, scoring playback |
 | `src/game/render.ts` | Canvas drawing for table, balls, cue |
 | `src/game/classic.ts` | Rules of 8-ball: fouls, groups, who shoots next |
-| `src/game/bot.ts` | Picks shots for the Devil and the Classic bot |
+| `src/game/wuxia.ts` | Wuxia's moves, Qi, table shapes and rules |
+| `src/game/wuxiaShow.ts` | Canvas drawing for the moves |
+| `src/game/bot.ts` | Picks shots for the Devil, the Classic bot and the Wuxia rival |
 | `src/game/audio.ts` | Sound effects and music |
 | `src/store/gameStore.ts` | Zustand run state, card plays + undo snapshot, shop, persistence |
 | `src/components/` | React UI (HUD, dock, tooltip, shop, inspector, overlays) |
@@ -120,3 +125,5 @@ Shop music is "Buy something!" by CleytonKauffman, from [OpenGameArt](https://op
 Table music is "Icy Cold Blues" by Julie Damsgaard (Spring Spring), from [OpenGameArt](https://opengameart.org/content/icy-cold-blues) (CC0). The organ and piano versions are joined into one loop.
 
 Card sounds are from [Casino Audio](https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips) by Kenney (CC0). The ka-ching, aww, boom, gunshot, beep, chime and demon laugh are from [Myinstants](https://www.myinstants.com).
+
+Wuxia's chants, gong and tune are cut from Chinese pool game adverts and a dodge steps video on YouTube. Its monkey, whip, cow and bone snap are from [Myinstants](https://www.myinstants.com). These belong to their makers and have no open licence. The brush letters are a small cut of [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng) (SIL Open Font License).

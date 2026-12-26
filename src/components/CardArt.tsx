@@ -25,7 +25,8 @@ const INKS: Record<string, Inks> = {
   early_eight: inks('#ab2a31', '#ffeccb', '#1c0a0a', '#ffeccb', '#f0b63a', '#7a171d'),
   chalk_reserve: inks('#d6cfbc', '#2a2622', '#2a2622', '#f8f4e8', '#c22a22', '#3f86bd'),
   suit_flip: inks('#f0b5a4', '#3b1420', '#3b1420', '#fff3e6', '#c8311f', '#2457b8'),
-  fresh_coat: inks('#e9dcc0', '#2a1a12', '#2a1a12', '#fffaf0', '#6c3a9e', '#e8843a'),
+  respray: inks('#cbbbe2', '#24123a', '#24123a', '#fbf6ff', '#a3242f', '#2f8c80'),
+  racing_stripe: inks('#1d3f8f', '#f6ecd0', '#0a1838', '#fbf6e6', '#e2402c', '#f2c230'),
   bump_up: inks('#0d615a', '#f3ead2', '#04302c', '#f3ead2', '#f0b63a', '#2c8f83'),
   drop_and_cash: inks('#f3cf8a', '#3a240c', '#3a240c', '#fff6dc', '#3f8f5a', '#6c3a9e'),
   mirror_ball: inks('#5b1f55', '#fbe3f0', '#2a0c28', '#fbe9f6', '#f58fbf', '#b8a5e8'),
@@ -106,6 +107,8 @@ const FRAME: Record<string, [x: number, y: number, scale: number]> = {
   early_eight: [72, 38, 1.35],
   chalk_reserve: [76, 33, 1.45],
   suit_flip: [73, 35, 1.5],
+  respray: [74, 36, 1.35],
+  racing_stripe: [66, 38, 1.3],
   bump_up: [78, 32, 1.25],
   drop_and_cash: [74, 32, 1.4],
   mirror_ball: [74, 34, 1.6],
@@ -339,18 +342,40 @@ const ART: Record<string, ReactNode> = {
       </text>
     </>
   ),
-  fresh_coat: (
+  respray: (
     <>
-      <Ball x={62} y={66} r={31} n={12} c={A} stripe />
-      <path d="M31 66a31 31 0 0 1 62 0q-2 5-5 0t-7 2-7 9-7-9-8 0-8 8-7-8-7-2-6 0z" fill={A} />
-      <circle cx="62" cy="66" r="14.300" fill={W} />
-      <text x="62" y="74.500" textAnchor="middle" fontSize="24" fill={K} fontFamily="var(--font-display)">
-        4
+      <Ball x={56} y={38} r={24} n={15} c={A} stripe />
+      <path d="M61.500 14.700A24 24 0 0 1 61.500 61.300q-5-4-2-9t-2-9 3-9-3-9 1-10.300z" fill={A} />
+      <circle cx="56" cy="38" r="11" fill={W} />
+      <text x="56" y="44.500" textAnchor="middle" fontSize="18.700" fill={K} fontFamily="var(--font-display)">
+        15
       </text>
-      <path d="M26 12h62v20H26z" fill={B} stroke={K} strokeWidth="2.400" strokeLinejoin="round" />
-      <path d="M30 17h54" stroke={W} strokeWidth="2.600" strokeLinecap="round" opacity="0.7" />
-      <path d="M88 22h14v24H92v12" fill="none" stroke={K} strokeWidth="4" strokeLinejoin="round" />
-      <path d="M87 56h10v30q-5 5-10 0z" fill={K} />
+      <path d="M94 34h22v36H94z" fill={B} stroke={K} strokeWidth="2" strokeLinejoin="round" />
+      <path d="M94 34q2-9 11-9t11 9z" fill={W} stroke={K} strokeWidth="2" strokeLinejoin="round" />
+      <path d="M100 16h10v9h-10z" fill={K} />
+      <path d="M94 46h22v9H94z" fill={A} />
+      <g fill={A}>
+        <circle cx="95" cy="20" r="1.800" />
+        <circle cx="89" cy="16" r="2.200" />
+        <circle cx="89" cy="24" r="2.200" />
+        <circle cx="82" cy="11" r="2.600" />
+        <circle cx="82" cy="20" r="2.600" />
+        <circle cx="83" cy="29" r="2.600" />
+      </g>
+    </>
+  ),
+  racing_stripe: (
+    <>
+      <path d="M0 14h46M-8 30h42M-4 46h40M4 62h48" stroke={B} strokeWidth="4" strokeLinecap="round" />
+      <g transform="rotate(-14 78 38)">
+        <circle cx="78" cy="38" r="27" fill={A} />
+        <path d="M52.100 30.400a27 27 0 0 1 3.200-7.100h45.400a27 27 0 0 1 3.200 7.100zM52.100 45.600h51.800a27 27 0 0 1-3.200 7.100H55.300a27 27 0 0 1-3.200-7.100z" fill={W} />
+        <circle cx="78" cy="38" r="12.500" fill={W} stroke={K} strokeWidth="1.600" />
+        <text x="78" y="45.500" textAnchor="middle" fontSize="21" fill={K} fontFamily="var(--font-display)">
+          5
+        </text>
+        <path d="M58.500 32a20.500 20.500 0 0 1 14-13.700" fill="none" stroke={W} strokeWidth="3" strokeLinecap="round" />
+      </g>
     </>
   ),
   bump_up: (

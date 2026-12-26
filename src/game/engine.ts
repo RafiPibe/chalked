@@ -1,13 +1,17 @@
-import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack, safeStorage, tourBall, tourStep, washed } from '../store/gameStore';
-import { sfx, unlockAudio } from './audio';
+import { useGameStore, effectiveOf, bridgeActive, canTarget, deriveShotMods, globalRack, onlyMoves, safeStorage, tourBall, tourStep, washed } from '../store/gameStore';
+import { loadWuxia, playMove, sfx, unlockAudio } from './audio';
 import { BallReturn, RETURN_MARGIN } from './ballReturn';
-import { createBot, type Plan, type Shot } from './bot';
+import { createBot, type MovePlan, type Plan, type Shot } from './bot';
 import { legalBalls, otherGroup } from './classic';
 import { BALL_R, CLASSIC_AIM, devilAt, FOOT_SPOT, HEAD_SPOT, POCKETS, RAIL, TABLE_H, TABLE_W } from './config';
-import { aimedPocket, defaultMods, hitTestBall, layoutRack, makeBall, PhysicsWorld, predictAim, rackPositions, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
+import { aimedPocket, BEAR, defaultMods, DRAGON, FLASH, flashAt, hitTestBall, KICK, layoutRack, makeBall, onTheWay, PhysicsWorld, predictAim, rackPositions, SWAY, type AimPrediction, type PhysicsEvent, type Seg, type SimBall } from './physics';
 import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawRack, drawShadow, paintStaticTable, paintVignette, roundRect, type View } from './render';
 import { formatChips, nextTargetNumbers } from './scoring';
-import type { LineItem, Phase, Spin } from './types';
+import type { LineItem, MoveId, MoveShot, Phase, Pt, ShotMods, Spin } from './types';
+import { canArm, isTableMove, layoutShape, smoothPath, TABLES } from './wuxia';
+import { drawFinish, drawSerpent, FINISH, finishAt, spine } from './wuxiaDragon';
+import { COW, drawBear, drawBite, drawBlast, drawBlink, drawBolts, drawCow, drawDodger, drawFoot, drawHole, drawLane, drawLean, drawLions, drawPack, drawRider, drawRift, drawScorpion, drawSea, drawSplit, drawStorm, drawSweep, drawThread, drawTrails, drawVortex, drawWave, flashZoom, flood, loadArt, OPEN, rift, riftShift, SEA } from './wuxiaShow';
+import { type Act, COW_SHOW, dragonLength, drawPearl, FIN, isWild, wildCam, wildOver, wildUnder } from './wuxiaWild';
 import { pointIn, touch } from '../viewport';
 
 interface Particle {
@@ -57,9 +61,30 @@ interface Rival {
   step: 'think' | 'cards' | 'aim' | 'pull';
   t: number;
   plan: Plan & { shot: Shot };
+  moves?: ReturnType<ReturnType<typeof createBot>['considerMoves']> | null; // Wuxia: still weighing up its ultimates
+  move?: MovePlan | null;
   shot: { dx: number; dy: number; power: number };
   from: number;
 }
+
+/** An ultimate on the table. It holds still until OPEN, while the name is up, and then the balls go. */
+interface Show {
+  move: MoveId | 'finish';
+  t: number;
+  fast: boolean; // tapped past
+  from: Pt; // where the cue ball was
+  go?: () => void; // at OPEN
+  hush: () => void; // fades its sounds
+  heard?: number; // Flash Step and Shake the Head: how far their bangs and shakes have got
+  wave?: Pt; // Shake the Head: which way the great wave goes
+  // the moves in wuxiaWild.ts
+  fin: number; // seconds since the finale began, below 0 before
+  hits: (Pt & { s: number })[]; // where balls were struck, and how long ago
+  track: Pt[]; // where the cue ball has been
+  eaten: number; // balls potted
+  gulp: number; // seconds since the last
+}
+const unseen = () => ({ fin: -1, hits: [], track: [], eaten: 0, gulp: 9 });
 
 /** Coin flip, in seconds: up and down, a last hop, then lying still to be read. */
 const COIN = { air: 1.15, hop: 1.45, read: 2.05, gone: 2.3, r: 10 };
@@ -80,6 +105,7 @@ const LAUGH_FOR = 4.3;
 const LEAVE_FOR = 0.7; // skull flies up to the top bar, see DoomIntro
 
 const store = () => useGameStore.getState();
+const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Shake the whole page (HUD, table and dock), strength in px. */
 export function shakeScreen(power: number) {
@@ -119,7 +145,7 @@ export class GameEngine {
   private hitstop = 0;
   private aim = { dirX: 1, dirY: 0, dragging: false, pressX: 0, pressY: 0, baseAngle: Math.PI, power: 0 };
   /** A finger on the table: pulling the power bar, turning the aim, carrying the cue ball, sliding it along the line for the break (the mouse does this too), or picking for a card. */
-  private finger: { id: number; at: number; does: 'pull' | 'turn' | 'place' | 'slide' | 'pick'; x: number; y: number; angle: number; moved: boolean; grip?: number } | null = null;
+  private finger: { id: number; at: number; does: 'pull' | 'turn' | 'place' | 'slide' | 'pick' | 'draw' | 'steer'; x: number; y: number; angle: number; moved: boolean; grip?: number } | null = null;
   private mouse: { x: number; y: number } | null = null; // on the canvas, in px
   private look = { uid: '', x: 0, y: 0 }; // how far a finger has dragged the close-up, in table units
   private pointer = { x: HEAD_SPOT.x, y: HEAD_SPOT.y, inside: false };
@@ -134,9 +160,18 @@ export class GameEngine {
   private ballReturn = new BallReturn();
   private bot = createBot(this.world, () => {
     const s = store();
-    return s.mode === 'devil' ? devilAt(s.level, globalRack(s)).aim : CLASSIC_AIM[s.level];
+    return s.mode === 'devil' ? devilAt(s.level, s.stakes, globalRack(s)).aim : CLASSIC_AIM[s.level];
   });
   private rival: Rival | null = null;
+  private show: Show | null = null;
+  private line: Pt[] | null = null; // Monkey: what is being drawn
+  private lean: Pt = { x: 0, y: 0 }; // Shake the Head: how the table lies on screen
+  private flow: Pt = { x: 0, y: 0 }; // Shake the Head: how far the sea has run
+  private bites = new Map<number, number>(); // Shake the Head: seconds since a lion bit at this pocket
+  private trails = new Map<number, Pt[]>();
+  private pearl: Pt | null = null; // what the dragon chases, once you have it
+  private gulped = new Map<number, Pt & { t: number }>(); // Flash Step: on their way down the hole
+  private cow: { from: Pt; dir: Pt; t: number } | null = null;
   private appearance = new Map<number, string>();
   private demoWait = 0;
   private demoShots = 0;
@@ -205,10 +240,15 @@ export class GameEngine {
   /** Put a saved run's balls back where they lay, after a reload or from the title screen. */
   private reopenTable() {
     const s = store();
+    if (s.mode === 'wuxia') this.prepareWuxia();
     if (!this.restoreTable(s.tableNonce)) this.loadTable('rack');
     this.world.sealed = new Set(s.sealedPockets);
     // left while the balls rolled: the same shot from the same table ends the same way
-    if (s.phase === 'SIMULATING' && s.shot) this.world.beginShot(s.shot.dx, s.shot.dy, s.shot.power, s.shot.spin, { ...s.shot.mods }, this.infoFor);
+    if (s.phase === 'SIMULATING' && s.shot) {
+      this.world.beginShot(s.shot.dx, s.shot.dy, s.shot.power, s.shot.spin, { ...s.shot.mods }, this.infoFor);
+      const move = s.shot.mods.wuxia?.move;
+      if (move) this.show = { move, t: OPEN, fast: false, from: { ...this.world.cue()! }, hush: () => {}, ...unseen() };
+    }
   }
 
   private resize() {
@@ -272,7 +312,9 @@ export class GameEngine {
     const s = store();
     this.tidy = null;
     const balls = s.runBalls.filter((b) => !b.shatteredInVenue);
-    const layout = layoutRack(balls.map((b) => ({ id: b.id, suit: b.suit })));
+    const shape = s.wuxia?.game === 'trial' && layoutShape(s.wuxia.table);
+    const layout = shape ? new Map(shape.map((p, i) => [i + 1, p])) : layoutRack(balls.map((b) => ({ id: b.id, suit: b.suit })));
+    if (s.mode === 'wuxia') this.prepareWuxia();
     const oldCue = this.world.cue();
     const objs = balls.map((b) => {
       const p = layout.get(b.id)!;
@@ -287,11 +329,17 @@ export class GameEngine {
     this.world.events = [];
     this.snapshotAppearance();
     store().setTableIds(objs.map((b) => b.id));
+    if (s.wuxia?.game === 'duel' && !s.wuxia.rounds.you && !s.wuxia.rounds.bot) playMove('rival'); // he walks on
     if (kind === 'respawn') {
       this.popup(TABLE_W * 0.75, TABLE_H * 0.5 - 18, 'FRESH RACK', CHALK_BLUE, 26);
       for (const o of objs) this.dust(o.x, o.y, 3, 'rgba(200,225,245,0.5)');
     }
     this.saveTable();
+  }
+
+  private prepareWuxia() {
+    loadArt();
+    loadWuxia();
   }
 
   /** Rack the balls back up while shopping: the triangle lands, the balls roll into it (potted ones out of the tray), a shake to settle them, and it lifts off. */
@@ -399,6 +447,7 @@ export class GameEngine {
       // a run abandoned while its points were counted must not come back when the count ends
       this.seq = null;
       this.coin = null;
+      this.endShow();
     }
     if (prev === 'MENU' && phase === 'AIMING' && !store().hasRun) this.demoRack();
     this.finger = null;
@@ -543,14 +592,22 @@ export class GameEngine {
   private update(dt: number) {
     this.time += dt;
     const phase = store().phase;
+    if (this.show) this.stepShow(dt);
+    const finish = this.show?.move === 'finish';
     if (this.hitstop > 0) {
       this.hitstop--;
-    } else if (phase === 'SIMULATING' || phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') {
-      this.world.tick();
-      this.handleEvents(phase === 'SIMULATING');
-      if (phase === 'SIMULATING' && this.world.isSettled()) this.onSettled();
+    } else if (!finish && !(this.show && this.show.t < OPEN) && (phase === 'SIMULATING' || phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY')) {
+      for (let n = this.show?.fast ? 8 : 1; n > 0; n--) {
+        this.leadDragon();
+        this.world.tick();
+        if (phase === 'SIMULATING') this.keepTilt();
+        this.handleEvents(phase === 'SIMULATING');
+        if (phase !== 'SIMULATING' || !this.world.isSettled() || this.performing()) continue;
+        this.onSettled();
+        break;
+      }
     }
-    if (phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY') this.updateDemo(dt);
+    if (!finish && (phase === 'MENU' || phase === 'GAME_OVER' || phase === 'VICTORY')) this.updateDemo(dt);
     if (this.seq) this.updateScoring(dt);
     this.stepRival(dt);
     if (this.coin) {
@@ -596,7 +653,8 @@ export class GameEngine {
   private returnIds(): number[] {
     const s = store();
     if (!s.hasRun || s.phase === 'MENU') return [];
-    return this.world.cue()?.onTable === false ? [...s.pottedIds, 0] : s.pottedIds;
+    const ids = this.world.cue()?.onTable === false ? [...s.pottedIds, 0] : s.pottedIds;
+    return ids.slice(-16); // all that the tray holds, and a trial table has more
   }
 
   private updateDemo(dt: number) {
@@ -628,6 +686,7 @@ export class GameEngine {
     switch (e.type) {
       case 'clack':
         if (audible) sfx.clack(e.speed);
+        if (audible && e.speed > 400) this.sentFlying(e);
         if (e.speed > 220) this.dust(e.x, e.y, 2, 'rgba(225,235,245,0.4)');
         break;
       case 'cushion':
@@ -644,7 +703,49 @@ export class GameEngine {
           if (e.id !== 0) store().addPotted(e.id);
         }
         this.dust(e.x, e.y, 6, 'rgba(160,200,230,0.45)');
+        if (audible && this.show && !still()) {
+          const p = POCKETS[e.pocketId];
+          this.particles.push({ kind: 'ring', x: p.x, y: p.y, vx: 0, vy: 0, life: 0.6, max: 0.6, size: 16, color: '#ffd34d' });
+          this.sparks(p.x, p.y, 10, '#ffd34d');
+          if (this.show.move === 'scorpion' && this.show.gulp > 0.08) sfx.wuxia('snap', 0.5, 0.75, 0.35);
+          this.show.eaten++;
+          this.show.gulp = 0;
+          if (this.show.move === 'sway' && this.world.moveTime !== null && (this.bites.get(p.id) ?? 1) > 0.15) {
+            this.bites.set(p.id, 0);
+            sfx.bite();
+          }
+        }
         break;
+      case 'gulp':
+        if (!audible) break;
+        store().addPotted(e.id);
+        if (this.show?.move === 'dragon') {
+          sfx.comboChime(this.show.eaten++);
+          sfx.bite();
+          this.show.gulp = 0;
+          this.show.hits.push({ x: e.x, y: e.y, s: 0 });
+          if (!still()) this.sparks(e.x, e.y, 10, '#ffd34d');
+          break;
+        }
+        sfx.pocket();
+        this.gulped.set(e.id, { x: e.x, y: e.y, t: 0 });
+        if (!still()) this.sparks(e.x, e.y, 6, '#7fd8e8');
+        break;
+      case 'quake':
+        sfx.quake(e.n);
+        if (still()) break;
+        this.shake = e.n === 2 ? 16 : 10;
+        shakeScreen(e.n === 2 ? 16 : 9);
+        for (const b of this.world.objectBalls()) this.dust(b.x, b.y, 2, 'rgba(255,217,138,0.5)');
+        break;
+      case 'through': {
+        const far = this.world.balls.find((b) => b.id === e.id)!;
+        const d = Math.hypot(far.x - e.x, far.y - e.y) || 1;
+        this.cow = { from: { x: far.x, y: far.y }, dir: { x: (far.x - e.x) / d, y: (far.y - e.y) / d }, t: 0 };
+        sfx.moo();
+        this.jolt(16);
+        break;
+      }
       case 'volatile':
         if (audible) sfx.volatileBoom();
         this.shake = Math.max(this.shake, 9);
@@ -655,29 +756,385 @@ export class GameEngine {
     }
   }
 
+  // ── Wuxia ─────────────────────────────────────────────────────────
+  private startShow(move: Show['move'], from: Pt, go?: () => void) {
+    this.show = { move, t: 0, fast: false, from: { x: from.x, y: from.y }, go, hush: playMove(move), ...unseen() };
+    this.trails.clear();
+    this.gulped.clear();
+    this.cow = null;
+    this.bites.clear();
+    this.pearl = null;
+    this.lean = { x: 0, y: 0 };
+    this.flow = { x: 0, y: 0 };
+    store().setShow({ move, by: store().turn });
+  }
+
+  private stepShow(dt: number) {
+    const q = this.show!;
+    const before = q.t;
+    q.t += dt;
+    if (q.move === 'finish') {
+      // it swallows what the loser left: what it passes, and in the end the rest comes to it
+      const h = finishAt(q.t);
+      for (const g of q.hits) g.s += dt;
+      for (const b of this.world.objectBalls()) {
+        const d = Math.hypot(h.x - b.x, h.y - b.y);
+        if (d < 16) {
+          b.onTable = false;
+          q.hits.push({ x: b.x, y: b.y, s: 0 });
+          sfx.comboChime(q.eaten++);
+          this.sparks(b.x, b.y, 12, '#ffd34d');
+        } else if (d < 34 || q.t > 2.2) {
+          const k = Math.min(1, ((q.t > 2.2 ? 480 : 200) * dt) / d);
+          Object.assign(b, { x: b.x + (h.x - b.x) * k, y: b.y + (h.y - b.y) * k });
+        }
+      }
+      // fireworks
+      if (Math.floor(q.t / 0.3) !== Math.floor(before / 0.3)) for (const c of ['#ffd34d', '#ff5a3c']) this.sparks(Math.random() * TABLE_W, Math.random() * TABLE_H, 14, c);
+      if (q.t >= FINISH) this.endShow();
+      return;
+    }
+    if (before < OPEN && q.t >= OPEN) {
+      store().setShow(null);
+      q.go?.();
+    }
+    if (this.cow) this.cow.t += dt * (q.fast ? 8 : 1);
+    if (q.move === 'flash') this.stepFlash(q);
+    if (q.move === 'sway') this.stepSway(q, dt);
+    if (isWild(q.move) && q.t >= OPEN && !still()) this.stepWild(q, dt * (q.fast ? 8 : 1));
+    for (const g of this.gulped.values()) g.t += dt * (q.fast ? 8 : 1);
+    const tilt = this.leanNow();
+    const k = 1 - Math.exp(-dt * 7);
+    this.lean.x += ((tilt ? tilt.x : 0) - this.lean.x) * k;
+    this.lean.y += ((tilt ? tilt.y : 0) - this.lean.y) * k;
+    if (q.t < OPEN || still()) return;
+    for (const b of this.world.balls) {
+      const tail = this.trails.get(b.id) ?? [];
+      if (b.onTable && Math.hypot(b.vx, b.vy) > 45) tail.push({ x: b.x, y: b.y });
+      else tail.shift();
+      if (tail.length > 11) tail.shift();
+      this.trails.set(b.id, tail);
+    }
+  }
+
+  /** The bangs and shakes of Flash Step, each as its moment goes by. */
+  private stepFlash(q: Show) {
+    const m = this.world.moveTime;
+    if (m === null || q.t < OPEN) return;
+    const was = q.heard ?? 0;
+    q.heard = m;
+    const passed = (at: number) => was < at && m >= at;
+    const to = this.world.mods.wuxia!.path![1];
+    for (let n = 0; n < FLASH.steps; n++)
+      if (passed(FLASH.start + ((FLASH.secs - FLASH.start) * n) / FLASH.steps)) {
+        if (!q.fast) sfx.dash(n);
+        this.jolt(5 + n);
+      }
+    if (passed(FLASH.burst)) {
+      sfx.burst();
+      this.jolt(18);
+      if (!still()) for (const c of ['#ffd34d', '#7fe3f2', '#f0506e', '#fff3da']) this.sparks(to.x, to.y, 22, c);
+    }
+    if (passed(FLASH.land)) {
+      sfx.volatileBoom();
+      this.jolt(12);
+      this.dust(to.x, to.y, 14, 'rgba(225,235,245,0.6)');
+    }
+  }
+
+  /** The balls are done, but the show is not. */
+  private performing() {
+    if (this.cow && this.cow.t < (still() ? COW.secs : COW_SHOW.secs)) return true; // still in the air
+    return !!this.show && !still() && isWild(this.show.move) && this.show.move !== 'cow' && this.show.fin < FIN;
+  }
+
+  /** A move has sent a ball flying. */
+  private sentFlying(p: Pt) {
+    const q = this.show;
+    if (!q || still() || (q.move !== 'monkey' && q.move !== 'kick')) return;
+    if (!q.fast && !q.hits.some((h) => h.s < 0.07)) {
+      if (q.move === 'monkey') sfx.wuxia('monkey', 0.4, 1.3 + Math.random() * 0.6, 0.45);
+      else sfx.wuxia('boom', 0.6, 1.5, 0.4);
+    }
+    if (!q.hits.some((h) => h.s < 0.25 && Math.hypot(h.x - p.x, h.y - p.y) < 22)) q.hits.push({ x: p.x, y: p.y, s: 0 }); // room to read them
+    if (q.move === 'kick') this.shake = Math.max(this.shake, 9);
+  }
+
+  /** The clock, the sounds and the shakes of the moves in wuxiaWild.ts. */
+  private stepWild(q: Show, step: number) {
+    const m = this.world.time;
+    const was = q.heard ?? 0;
+    q.heard = m;
+    const passed = (at: number) => was < at && m >= at;
+    /** Every `secs` from `from` on, until `to`. */
+    const beat = (from: number, to: number, secs: number, does: (n: number) => void) => {
+      const n = Math.floor((m - from) / secs);
+      if (!q.fast && m >= from && m < to && n !== Math.floor((was - from) / secs)) does(n);
+    };
+    q.gulp += step;
+    q.hits = q.hits.filter((h) => (h.s += step) < (q.move === 'dragon' ? 4 : 0.6)); // that long, as they slide down the dragon
+    const cue = this.world.cue()!;
+    if (q.move === 'kick' && this.world.moveTime !== null) q.track.push({ x: cue.x, y: cue.y });
+
+    if (q.move === 'monkey' && q.fin < 0) beat(0, 9, 0.3, (n) => sfx.drum(n % 4 === 0));
+    if (q.move === 'dragon' && q.fin < 0)
+      beat(0, DRAGON.secs, 0.2, (n) => {
+        sfx.drum(n % 3 === 0);
+        this.sparks((n * 61) % TABLE_W, n % 2 ? -7 : TABLE_H + 7, 9, n % 4 < 2 ? '#ff5a3c' : '#ffd34d'); // firecrackers on the rails
+      });
+    if (q.move === 'scorpion' && q.fin < 0) beat(0, 9, 0.45, (n) => sfx.wuxia('claw', 0.35, 0.7 + (n % 3) * 0.2, 0.4));
+    if (q.move === 'kick') {
+      if (passed(1 / 60)) this.jolt(18);
+      if (q.fin < 0) beat(0.55, KICK.until, Math.PI / 9, () => {
+        sfx.drum(true);
+        this.shake = Math.max(this.shake, 6);
+      });
+    }
+    if (q.move === 'bear') {
+      beat(0.05, BEAR.at[2] + 0.3, 0.28, (n) => sfx.wuxia('whip', 0.3, 1.9 + (n % 2) * 0.4, 0.25));
+      BEAR.at.forEach((at) => passed(at - 0.25) && !q.fast && sfx.wuxia('claw', 0.5, 0.8, 0.4));
+    }
+    if (this.cow) {
+      const [now, then] = [this.cow.t, this.cow.t - step];
+      if (!q.fast && now > COW_SHOW.stampede && now < 1.9 && Math.floor(now / 0.13) !== Math.floor(then / 0.13)) {
+        sfx.drum(Math.random() < 0.4);
+        this.shake = Math.max(this.shake, 4);
+      }
+      if (then < COW_SHOW.land && now >= COW_SHOW.land) {
+        sfx.burst();
+        sfx.wuxia('moo', 1, 0.75, 1.5);
+        this.jolt(20);
+      }
+    }
+
+    if (q.move === 'cow') return; // it has its own end
+    if (q.fin >= 0) q.fin += step;
+    else if (q.move === 'scorpion' ? this.world.isSettled() : this.world.moveTime === null) {
+      q.fin = 0;
+      this.jolt(18);
+      sfx.burst();
+      if (q.move === 'monkey') sfx.wuxia('monkey', 1, 0.65, 1.4);
+      if (q.move === 'scorpion' || q.move === 'dragon') sfx.wuxia('moo', 1, q.move === 'dragon' ? 0.35 : 0.45, 1.3); // a burp
+      if (q.move === 'kick' || q.move === 'bear') sfx.wuxia('shout', 0.9, q.move === 'bear' ? 0.7 : 1.1, 1.4);
+      for (const c of ['#ffd34d', '#ff5c9e', '#58c7e8', '#fff3da']) this.sparks(TABLE_W / 2, TABLE_H / 2, 20, c);
+    }
+  }
+
+  /** What wuxiaWild.ts needs to know to draw this moment. */
+  private act(at: number): Act {
+    const q = this.show!;
+    const { mods, balls } = this.world;
+    return {
+      at, t: this.time, fin: q.fin, cue: this.world.cue()!, from: q.from, dir: { x: this.aim.dirX, y: this.aim.dirY }, path: mods.wuxia?.path ?? [],
+      pocket: mods.magneticPocketId === null ? null : POCKETS[mods.magneticPocketId], cow: this.cow, taken: balls.filter((b) => b.onTable && b.to !== null),
+      hits: q.hits, track: q.track, eaten: q.eaten, gulp: q.gulp, head: this.world.head, flight: this.world.flight, pearl: this.pearlAt(),
+    };
+  }
+
+  private jolt(power: number) {
+    if (still()) return;
+    this.shake = Math.max(this.shake, power);
+    shakeScreen(power);
+  }
+
+  /** The drums, thunder and waves of Shake the Head, each as its moment goes by. */
+  private stepSway(q: Show, dt: number) {
+    const step = dt * (q.fast ? 8 : 1);
+    this.flow.x += this.lean.x * 110 * step;
+    this.flow.y += this.lean.y * 110 * step;
+    for (const [id, s] of this.bites) this.bites.set(id, s + step);
+    const m = this.world.moveTime;
+    if (m === null || q.t < OPEN) return;
+    const was = q.heard ?? 0;
+    q.heard = m;
+    const passed = (at: number) => was < at && m >= at;
+    const beat = Math.floor(m / SEA.beat);
+    if (!q.fast && beat !== Math.floor(was / SEA.beat)) {
+      sfx.drum(beat % 4 === 0);
+      if (beat % 4 === 0 && !still()) this.shake = Math.max(this.shake, 5); // the table only: shaking the whole page this often drops frames
+      // firecrackers along the rails
+      if (!still()) for (const y of [-6, TABLE_H + 6]) this.sparks(Math.random() * TABLE_W, y, 9, beat % 2 ? '#ff5a3c' : '#ffd34d');
+    }
+    if (SEA.acts.some(passed)) {
+      sfx.thunder();
+      this.jolt(14);
+    }
+    if (passed(SEA.wave)) {
+      const l = Math.hypot(this.lean.x, this.lean.y);
+      q.wave = l > 0.1 ? { x: this.lean.x / l, y: this.lean.y / l } : { x: 1, y: 0 };
+    }
+    if (passed(SEA.crash)) {
+      sfx.burst();
+      this.jolt(18);
+      if (!still()) for (const c of ['#fff3da', '#8fd0dc', '#58b7c9']) for (let i = 0; i < 6; i++) this.sparks(Math.random() * TABLE_W, Math.random() * TABLE_H, 6, c);
+    }
+  }
+
+  /** Which way the table leans at this moment. The rival's leans are all known from the start. */
+  private leanNow(): Pt | undefined {
+    const { moveTime, mods } = this.world;
+    const tilt = mods.wuxia?.tilt;
+    if (!tilt || mods.wuxia!.move !== 'sway' || moveTime === null || !this.show || this.show.t < OPEN) return;
+    return tilt[Math.min(tilt.length - 1, Math.floor(moveTime / SWAY.every))];
+  }
+
+  private endShow() {
+    this.line = null;
+    this.trails.clear();
+    this.gulped.clear();
+    this.cow = null;
+    if (!this.show) return;
+    this.show.hush();
+    this.show = null;
+    store().setShow(null);
+  }
+
+  /** A press while a move is on: past the name, then past the rolling. The balls end where they would have. */
+  private skipShow() {
+    const q = this.show!;
+    q.hush();
+    if (q.move === 'finish') this.endShow();
+    else if (q.t < OPEN) q.t = OPEN - 1e-6;
+    else q.fast = true;
+  }
+
+  /** You are the one leaning the table or leading the dragon, or are about to. */
+  private steering() {
+    return (this.show?.move === 'sway' || this.show?.move === 'dragon') && store().turn === 'you' && this.world.moveTime !== null;
+  }
+
+  private steerTo(p: Pt | null) {
+    if (this.show?.move === 'dragon') {
+      if (p) this.pearl = { x: p.x, y: p.y }; // let go of, it stays where it is
+      return;
+    }
+    const x = p ? (p.x - TABLE_W / 2) / 45 : 0;
+    const y = p ? (p.y - TABLE_H / 2) / 45 : 0;
+    const l = Math.max(1, Math.hypot(x, y));
+    this.world.steer = { x: x / l, y: y / l };
+  }
+
+  /** The dragon flies at the pearl, and straight on for a moment once it is there. */
+  private leadDragon() {
+    const { head } = this.world;
+    if (!head || !this.pearl) return;
+    const [x, y] = [this.pearl.x - head.x, this.pearl.y - head.y];
+    const l = Math.hypot(x, y);
+    this.world.steer = l > 6 ? { x: x / l, y: y / l } : { x: 0, y: 0 };
+  }
+
+  /** Nobody holds it right after a reload: then it is just ahead. */
+  private pearlAt(): Pt {
+    const { head } = this.world;
+    return this.pearl ?? (head ? { x: head.x + Math.cos(head.a) * 40, y: head.y + Math.sin(head.a) * 40 } : { x: 0, y: 0 });
+  }
+
+  /** Every lean is saved as it is made, so a reload plays the same ones again. */
+  private keepTilt() {
+    const m = this.world.mods.wuxia;
+    if (!m?.tilt) return;
+    const unsaved = m.tilt.length - (store().shot?.mods.wuxia?.tilt?.length ?? 0);
+    if (unsaved >= (m.move === 'dragon' && this.world.moveTime !== null ? 5 : 1)) store().steerShot([...m.tilt]); // twice a second will do for the dragon: every save redraws the page
+  }
+
+  /** Is there a shot to line up, or does the chosen move want something else first? */
+  private lined() {
+    const s = store();
+    const w = s.wuxia;
+    if (!w) return true;
+    if (this.show || onlyMoves(s)) return false;
+    return !w.armed || w.armed === 'cow' || w.armed === 'kick' || (w.armed === 'scorpion' && w.pocket !== null);
+  }
+
+  /** The table was pressed with a move waiting that is not a plain shot. */
+  private pressMove(e: PointerEvent, p: Pt) {
+    const s = store();
+    const armed = s.wuxia?.armed;
+    const hold = (does: 'place' | 'draw') => {
+      const at = pointIn(this.canvas, e);
+      this.finger = { id: e.pointerId, at: e.timeStamp, does, x: at.x, y: at.y, angle: 0, moved: false };
+      this.pointer = { x: p.x, y: p.y, inside: true };
+      this.canvas.setPointerCapture?.(e.pointerId);
+    };
+    if (armed === 'flash') {
+      if (e.pointerType === 'touch') hold('place');
+      else this.placeCue(p);
+    } else if (armed === 'scorpion') {
+      s.aimMove(this.nearestPocket(p));
+      sfx.chalkBrush();
+    } else if (armed === 'monkey') {
+      const cue = this.world.cue()!;
+      hold('draw');
+      this.line = [{ x: cue.x, y: cue.y }, { x: p.x, y: p.y }];
+    } else if (isTableMove(armed)) {
+      this.playMove({});
+      this.pearl = { x: p.x, y: p.y };
+    }
+  }
+
+  /** A move that needs no aim. */
+  private playMove(extra: Omit<MoveShot, 'move'>) {
+    if (extra.path) {
+      const [a, b] = extra.path;
+      this.updateAimDir({ x: b.x - a.x + this.world.cue()!.x, y: b.y - a.y + this.world.cue()!.y });
+    }
+    this.steerTo(null);
+    this.shoot(0, { x: 0, y: 0 }, { seed: Math.floor(Math.random() * 1e9), ...extra });
+  }
+
+  private settleWuxia() {
+    const r = store().resolveWuxia(this.world.telemetry, this.world.objectBalls().map((b) => b.id));
+    this.show = null;
+    this.trails.clear();
+    this.gulped.clear();
+    this.cow = null;
+    this.line = null;
+    const s = store();
+    if (r.newRack) sfx.comboChime(6); // the balls are up again already
+    else {
+      if (r.foul && !r.over) this.world.cue()!.onTable = false;
+      s.setTableIds(this.world.objectBalls().map((b) => b.id));
+      this.saveTable();
+    }
+    if (r.over === 'win' && !still() && (s.wuxia!.game === 'duel' || s.wuxia!.table === TABLES.length - 1)) this.startShow('finish', this.world.cue()!);
+    else if (r.over === 'win') sfx.win();
+    else if (r.over || r.foul) sfx.bust();
+  }
+
   /** Play the Devil's or the bot's turn, slowly enough to follow. */
   private stepRival(dt: number) {
     const s = store();
     const cue = this.world.cue();
+    if (this.show) return;
     if (s.turn !== 'bot' || s.phase !== 'AIMING' || this.seq || this.intro || !cue) {
       if (this.rival) this.aim.dragging = false;
       this.rival = null;
       return;
     }
-    const legal = () => legalBalls(otherGroup(s.classic.group), s.tableIds);
+    const duel = s.mode === 'wuxia';
+    const legal = () => (duel ? s.tableIds : legalBalls(otherGroup(s.classic.group), s.tableIds));
     const q = (this.rival ??= { step: 'think', t: 0 } as Rival);
     q.t += dt * 1.4;
     if (q.step === 'think') {
       if (q.t < 0.9) return;
       if (s.ballInHand) {
-        Object.assign(cue, this.bot.spot(s.mode === 'classic' ? (x, y) => this.bot.lookFrom(x, y, legal()) : undefined), { onTable: true });
+        Object.assign(cue, this.bot.spot(s.mode === 'classic' || duel ? (x, y) => this.bot.lookFrom(x, y, legal()) : undefined), { onTable: true });
         s.setBallInHand(false);
         this.saveTable();
         sfx.feltThud();
         q.t = 0.2;
         return;
       }
-      q.plan = s.mode === 'classic' ? { value: 0, cards: [], shot: this.bot.choosePot(s.level, legal()) } : this.bot.choose();
+      if (duel && q.moves === undefined) q.moves = this.bot.considerMoves(s.level, s.wuxia!.moves.bot.filter((id) => canArm(s.wuxia!, 'bot', id)));
+      const weighed = q.moves?.next();
+      if (weighed && !weighed.done) return; // one idea a frame
+      q.moves = null;
+      q.move = weighed?.value || null;
+      if (q.move && s.armMove(q.move.move)) {
+        sfx.card();
+        if (q.move.pocket !== undefined) s.aimMove(q.move.pocket);
+      } else q.move = null;
+      q.plan = q.move ? { value: 0, cards: [], shot: q.move.shot as Shot } : s.mode === 'classic' || duel ? { value: 0, cards: [], shot: this.bot.choosePot(s.level, legal()) } : this.bot.choose(s.level);
       q.step = 'cards';
       q.t = 1;
     }
@@ -690,6 +1147,11 @@ export class GameEngine {
         this.cardPuff();
         q.t = 0;
         return;
+      }
+      if (q.move && !q.move.shot) {
+        const { path, tilt } = q.move;
+        this.rival = null;
+        return this.playMove({ path, tilt });
       }
       q.shot = this.bot.wobble(q.plan.shot);
       q.from = Math.atan2(this.aim.dirY, this.aim.dirX);
@@ -716,16 +1178,23 @@ export class GameEngine {
   }
 
   // ── Shot lifecycle ────────────────────────────────────────────────
-  private shoot(power: number, spin: Spin = store().spin) {
+  private shoot(power: number, spin: Spin = store().spin, extra?: Omit<MoveShot, 'move'>) {
     const s = store();
     const cue = this.world.cue();
     if (!cue || s.phase !== 'AIMING') return;
     const pred = this.prediction();
     const { dirX: dx, dirY: dy } = this.aim;
-    const mods = s.fireShot(aimedPocket(this.world, pred), { dx, dy, power, spin });
+    const mods = s.fireShot(aimedPocket(this.world, pred), { dx, dy, power, spin }, extra);
     this.world.sealed = new Set(s.sealedPockets);
     this.world.beginShot(this.aim.dirX, this.aim.dirY, power, spin, mods, this.infoFor);
     this.snapshotAppearance();
+    const move = mods.wuxia?.move;
+    if (move) this.startShow(move, cue, move === 'cow' || move === 'scorpion' ? () => this.struck(cue, power, mods) : undefined);
+    else this.struck(cue, power, mods);
+  }
+
+  /** What a shot looks and sounds like as the cue meets the ball. */
+  private struck(cue: SimBall, power: number, mods: ShotMods) {
     sfx.cueCrack(power);
     sfx.chalkBrush();
     this.strike = 1;
@@ -758,6 +1227,7 @@ export class GameEngine {
 
   private onSettled() {
     if (store().mode === 'classic') return this.settleClassic();
+    if (store().mode === 'wuxia') return this.settleWuxia();
     const tele = this.world.telemetry;
     const tableIds = this.world.objectBalls().map((b) => b.id);
     const res = store().resolveShot(tele, tableIds);
@@ -955,7 +1425,7 @@ export class GameEngine {
   // ── Input ─────────────────────────────────────────────────────────
   private canAim() {
     const s = store();
-    return s.phase === 'AIMING' && s.turn === 'you' && !s.targeting && !s.ballInHand && !this.seq && !this.intro && (tourStep(s) ?? 'shoot') === 'shoot';
+    return s.phase === 'AIMING' && s.turn === 'you' && !s.targeting && !s.ballInHand && !this.seq && !this.intro && this.lined() && (tourStep(s) ?? 'shoot') === 'shoot';
   }
 
   /** On the break the cue ball can be dragged along the line: is `p` on it? */
@@ -973,6 +1443,16 @@ export class GameEngine {
     unlockAudio();
     const s = store();
     const finger = e.pointerType === 'touch';
+    if (this.show) {
+      if (this.steering()) {
+        if (this.show.t < OPEN) this.skipShow();
+        this.finger = { id: e.pointerId, at: e.timeStamp, does: 'steer', x: 0, y: 0, angle: 0, moved: false };
+        this.steerTo(this.toTable(e));
+        this.canvas.setPointerCapture?.(e.pointerId);
+      } else this.skipShow();
+      this.calm = e.timeStamp + 400;
+      return;
+    }
     if (finger && this.finger) {
       // a thumb resting on the glass may not block the hand that plays: the bar and the table can take over from each other until there is some pull
       const bar = pointIn(this.canvas, e).x < GAUGE_W;
@@ -1008,6 +1488,7 @@ export class GameEngine {
       } else this.placeCue(p);
       return;
     }
+    if (!this.lined()) return this.pressMove(e, p);
     if (!this.canAim()) return;
     const slide = this.onBreakBall(p, finger ? 3 : undefined);
     if (finger || slide) {
@@ -1047,11 +1528,16 @@ export class GameEngine {
   }
 
   private placeCue(p: { x: number; y: number }) {
-    if (!this.world.isClear(p.x, p.y, 0)) return;
     const cue = this.world.cue();
+    if (store().wuxia?.armed === 'flash') {
+      // whatever lies on the spot is swallowed too
+      if (cue && this.world.onCloth(p.x, p.y)) this.playMove({ path: [{ x: cue.x, y: cue.y }, { x: p.x, y: p.y }] });
+      return;
+    }
+    if (!this.world.isClear(p.x, p.y, 0)) return;
     if (cue) Object.assign(cue, { x: p.x, y: p.y, onTable: true });
-    store().setBallInHand(false);
     this.saveTable();
+    store().setBallInHand(false);
     sfx.feltThud();
   }
 
@@ -1061,6 +1547,11 @@ export class GameEngine {
     if (f?.id !== e.pointerId) return;
     if (f.does === 'place') {
       this.pointer = { x: p.x, y: p.y, inside: true };
+      return;
+    }
+    if (f.does === 'steer') return this.steerTo(p);
+    if (f.does === 'draw') {
+      this.line?.push({ x: p.x, y: p.y });
       return;
     }
     const at = pointIn(this.canvas, e);
@@ -1109,7 +1600,8 @@ export class GameEngine {
     if (e.pointerType === 'touch') return this.onFinger(e, p);
     this.mouse = pointIn(this.canvas, e);
     this.pointer = { x: p.x, y: p.y, inside: true };
-    if (this.finger?.does === 'slide') return this.onFinger(e, p);
+    if (this.finger && this.finger.does !== 'pull') return this.onFinger(e, p); // held with the mouse
+    if (this.show?.move === 'dragon' && this.steering()) return this.steerTo(p); // a mouse need not hold the pearl
     const s = store();
     if (this.aim.dragging && !this.rival) {
       const ux = Math.cos(this.aim.baseAngle);
@@ -1133,6 +1625,8 @@ export class GameEngine {
   private onLost = (e: PointerEvent) => {
     if (this.finger && this.finger.id !== e.pointerId) return;
     if (this.finger?.does === 'slide') this.saveTable();
+    if (this.finger?.does === 'steer') this.steerTo(null);
+    this.line = null;
     this.finger = null;
     if (this.rival) return;
     this.aim.dragging = false;
@@ -1146,6 +1640,14 @@ export class GameEngine {
       this.finger = null;
       const p = this.toTable(e);
       if (f.does === 'place') this.placeCue(p);
+      if (f.does === 'steer') return this.steerTo(null);
+      if (f.does === 'draw') {
+        const path = this.line && smoothPath(this.line);
+        this.line = null;
+        if (path) this.playMove({ path });
+        else this.popup(p.x, p.y - 8, 'DRAW A LONGER LINE', '#ffd34d', 18);
+        return;
+      }
       if (f.does === 'slide' && f.moved) {
         this.saveTable();
         sfx.feltThud();
@@ -1185,6 +1687,9 @@ export class GameEngine {
       return;
     }
     if (s.targeting) s.cancelTargeting();
+    this.line = null;
+    if (this.finger?.does === 'draw' || this.finger?.does === 'place') this.finger = null;
+    if (s.wuxia?.armed && s.turn === 'you' && !this.show) s.armMove(null);
   }
 
   private updateAimDir(p: { x: number; y: number }) {
@@ -1201,7 +1706,7 @@ export class GameEngine {
   private updateHover(p: { x: number; y: number }, phase: Phase) {
     const s = store();
     const shop = phase === 'SHOP';
-    if (s.mode === 'classic' || (!shop && (phase !== 'AIMING' || this.aim.dragging || s.ballInHand))) {
+    if (s.mode === 'classic' || s.mode === 'wuxia' || (!shop && (phase !== 'AIMING' || this.aim.dragging || s.ballInHand))) {
       s.setHover(null);
       return;
     }
@@ -1220,6 +1725,7 @@ export class GameEngine {
     const s = store();
     const laser = s.relics.includes('laser_sight');
     const mods = deriveShotMods([...s.played.map((p) => p.cardId), s.previewCardId ?? ''], s.relics, s.activeBoss, null);
+    if (s.wuxia?.armed) mods.wuxia = { move: s.wuxia.armed };
     const spin = s.turn === 'you' ? s.spin : { x: 0, y: 0 }; // the bot shoots without
     this.pred = predictAim(this.world, this.aim.dirX, this.aim.dirY, { bounces: laser ? 2 : 0, detailed: laser, skipFirstBall: mods.ghostCollisionRemaining > 0, spin, mods });
     return this.pred;
@@ -1242,7 +1748,44 @@ export class GameEngine {
       ctx.scale(l.z, l.z);
       ctx.translate(-l.x, -l.y);
     }
-    ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
+    // Wuxia is drawn in cm on the table
+    const cm = (draw: () => void) => {
+      ctx.save();
+      ctx.translate(v.ox, v.oy);
+      ctx.scale(S, S);
+      draw();
+      ctx.restore();
+    };
+    const { show } = this;
+    const at = show ? (show.t < OPEN ? show.t - OPEN : this.world.time) : 0; // seconds since the balls went, below 0 before
+    const split = show?.move === 'bear' && !still() ? rift(at) : 0;
+    if (show?.move === 'sway' && !still()) {
+      ctx.fillStyle = '#120e0b'; // the floor, where the picture tips away from the edge
+      ctx.fillRect(-v.w, -v.h, v.w * 3, v.h * 3);
+      // it rolls like a ship: the far side goes away from you
+      const rough = this.world.moveTime === null || show.t < OPEN ? 0 : flood(at);
+      ctx.translate(v.w / 2 + this.lean.x * 9 * S, v.h / 2 + (this.lean.y * 9 + Math.sin(t * 2.6) * 2.5 * rough) * S);
+      ctx.rotate(this.lean.x * 0.12 + Math.sin(t * 1.9) * 0.03 * rough);
+      ctx.scale(1 - 0.07 * Math.abs(this.lean.x) - 0.03 * rough, 1 - 0.09 * Math.abs(this.lean.y) - 0.03 * rough);
+      ctx.translate(-v.w / 2, -v.h / 2);
+    }
+    if (show?.move === 'flash' && show.t >= OPEN && !still()) {
+      const z = flashZoom(at);
+      ctx.translate(v.w / 2, v.h / 2);
+      ctx.scale(z, z);
+      ctx.rotate(Math.sin(t * 31) * 0.006 * (z - 1) * 10);
+      ctx.translate(-v.w / 2, -v.h / 2);
+    }
+    const wild = show && isWild(show.move) && !still() ? { move: show.move, act: this.act(at) } : null;
+    if (wild) {
+      const { zoom, turn } = wildCam(wild.move, wild.act);
+      ctx.translate(v.w / 2, v.h / 2);
+      ctx.scale(zoom, zoom);
+      ctx.rotate(turn);
+      ctx.translate(-v.w / 2, -v.h / 2);
+    }
+    if (split) cm(() => drawSplit(ctx, split, () => ctx.drawImage(this.staticLayer, -v.ox / S, -v.oy / S, v.w / S, v.h / S)));
+    else ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
     const r = BALL_R * S;
 
     // ball return
@@ -1375,22 +1918,50 @@ export class GameEngine {
       }
     }
 
+    const cueBall = this.world.cue();
+    const mine = aiming && !show && s.turn === 'you' && !s.ballInHand ? s.wuxia?.armed : null;
+    if (show || s.wuxia?.armed || this.line) cm(() => this.drawUnder(at, mine));
+
     // Balls
-    for (const b of this.world.balls) if (b.onTable) drawShadow(ctx, X(b.x), Y(b.y), r);
+    const hopping = show?.move === 'flash'; // the cue ball is between two holes
+    const DY = (b: SimBall) => Y(b.y + riftShift(b, split));
+    for (const b of this.world.balls) if (b.onTable && !(hopping && !b.id)) drawShadow(ctx, X(b.x), DY(b), b.r * S);
     const menu = s.phase === 'MENU' || !s.hasRun;
     for (const b of this.world.balls) {
       if (!b.onTable) continue;
       if (b.id === 0) {
-        drawBall(ctx, X(b.x), Y(b.y), r, 0, null, null, false, b.roll, t);
+        if (!hopping) drawBall(ctx, X(b.x), DY(b), b.r * S, 0, null, null, false, b.roll, t);
+        else {
+          const sunk = show.t < OPEN;
+          const p = sunk ? show.from : this.world.mods.wuxia!.path![1];
+          const hop = Math.min(1, ((this.world.moveTime ?? FLASH.out) - FLASH.burst) / (FLASH.land - FLASH.burst));
+          const high = still() ? 0.5 : 4.5; // thrown up at the lamp
+          const k = sunk ? 1 - Math.min(1, show.t / 0.5) : hop < 0 ? 0 : 1 + high * Math.sin(hop * Math.PI);
+          if (r * k > 1) drawBall(ctx, X(p.x), Y(p.y) - (sunk ? 0 : (k - 1) * r * 1.2), r * k, 0, null, null, false, sunk ? b.roll : hop * 14, t);
+        }
         continue;
       }
-      if (menu) {
+      if (menu || (s.mode === 'wuxia' && !s.runBalls.some((q) => q.id === b.id))) {
         drawBall(ctx, X(b.x), Y(b.y), r, b.id, { number: b.id, suit: b.id === 8 ? 'eight' : b.id < 8 ? 'solid' : 'stripe' }, null, false, b.roll, t);
         continue;
       }
       const info = effectiveOf(s, b.id);
-      drawBall(ctx, X(b.x), Y(b.y), r, b.id, info?.eff ?? null, info?.ball.modifier ?? null, info?.mutated ?? false, b.roll, t);
+      drawBall(ctx, X(b.x), DY(b), r, b.id, info?.eff ?? null, info?.ball.modifier ?? null, info?.mutated ?? false, b.roll, t);
     }
+    if (hopping)
+      for (const [id, g] of this.gulped) {
+        // round and down the hole
+        const to = this.sweepAt();
+        const info = effectiveOf(s, id);
+        for (let tail = still() ? 0 : 6; tail >= 0; tail--) {
+          // it is pulled out into a string of itself
+          const k = 1 - (g.t - tail * 0.028) / 0.5;
+          if (k <= 0 || k > 1) continue;
+          const a = Math.atan2(g.y - to.y, g.x - to.x) + (1 - k) * 8;
+          const d = Math.hypot(g.x - to.x, g.y - to.y) * k + 12 * Math.sin(k * Math.PI);
+          drawBall(ctx, X(to.x + Math.cos(a) * d), Y(to.y + Math.sin(a) * d), Math.max(1.5, r * (0.25 + 0.75 * k) * (1 - tail * 0.1)), id, info?.eff ?? null, null, false, t * 9, t);
+        }
+      }
     if (this.tidy) {
       const { t: at } = this.tidy;
       const rack = rackPositions();
@@ -1400,8 +1971,8 @@ export class GameEngine {
     }
 
     // Aim overlay + cue stick
-    const cue = this.world.cue();
-    const lining = aiming && cue?.onTable && !s.targeting && !s.ballInHand && s.hasRun;
+    const cue = cueBall;
+    const lining = aiming && cue?.onTable && !s.targeting && !s.ballInHand && s.hasRun && this.lined();
     if (lining) this.drawAim(cue.x, cue.y, playedIds);
     if (this.strike > 0) {
       // the stick stays in the player's hands: it follows through a little, stops, and fades while the ball rolls on
@@ -1411,8 +1982,8 @@ export class GameEngine {
     }
 
     // Ball in hand
-    if (aiming && s.turn === 'you' && s.ballInHand && !s.targeting && this.pointer.inside) {
-      const ok = this.world.isClear(this.pointer.x, this.pointer.y, 0);
+    if (aiming && s.turn === 'you' && (s.ballInHand || mine === 'flash') && !s.targeting && this.pointer.inside) {
+      const ok = mine === 'flash' ? this.world.onCloth(this.pointer.x, this.pointer.y) : this.world.isClear(this.pointer.x, this.pointer.y, 0);
       ctx.globalAlpha = 0.65;
       drawBall(ctx, X(this.pointer.x), Y(this.pointer.y), r, 0, null, null, false, 0, t);
       ctx.globalAlpha = 1;
@@ -1424,6 +1995,8 @@ export class GameEngine {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+
+    if (show) cm(() => this.drawOver(at));
 
     // Particles
     for (const p of this.particles) {
@@ -1499,6 +2072,15 @@ export class GameEngine {
     ctx.globalAlpha = 1;
     ctx.restore();
 
+    if (show?.move === 'sway' && this.world.moveTime !== null && show.t >= OPEN && !still()) {
+      // seeing double
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 0.26 * flood(at);
+      ctx.drawImage(this.canvas, Math.sin(t * 2.3) * 4 * S * this.dpr, Math.cos(t * 1.7) * 2 * S * this.dpr);
+      ctx.restore();
+    }
+
     // Lamp vignette and chalk motes (unshaken)
     paintVignette(ctx, v);
     for (const m of this.motes) {
@@ -1509,6 +2091,97 @@ export class GameEngine {
     }
     // on the glass, not on the table: the camera does not move it
     if (lining && !this.rival && (this.aim.dragging || (touch && s.turn === 'you'))) this.drawPowerGauge(playedIds.includes('heavy_cue') || s.previewCardId === 'heavy_cue');
+  }
+
+  /** Flash Step: where the travelling hole is. */
+  private sweepAt(): Pt {
+    const [a, b] = this.world.mods.wuxia!.path!;
+    const k = flashAt(this.world.moveTime ?? 0);
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  }
+
+  /** Wuxia, between the cloth and the balls. `mine` is the move you have chosen and not used. */
+  private drawUnder(at: number, mine: MoveId | null | undefined) {
+    const { ctx, show, time: t } = this;
+    const s = store();
+    const cue = this.world.cue();
+    const mods = this.world.mods;
+    if (show?.move === 'flash') {
+      const m = this.world.moveTime ?? 0;
+      const to = this.world.mods.wuxia!.path![1];
+      if (show.t >= OPEN && !still()) {
+        drawRift(ctx, show.from, this.sweepAt(), m, t);
+        drawBlast(ctx, to, m, t);
+        return drawVortex(ctx, this.sweepAt(), m, t);
+      }
+      if (show.t >= OPEN) drawSweep(ctx, show.from, this.sweepAt(), []);
+      drawHole(ctx, this.sweepAt(), Math.min(1, show.t / 0.15, (FLASH.out - m) / 0.15) * (m > 0 && m < FLASH.secs ? 1.6 : 1), t);
+      if (m < FLASH.secs) drawHole(ctx, to, Math.min(1, Math.max(0, (show.t - 0.5) / 0.15)), t);
+    }
+    if (show?.move === 'sway' && this.world.moveTime !== null && show.t >= OPEN && !still()) drawSea(ctx, this.lean, this.flow, at, t);
+    if (show && isWild(show.move) && !still()) wildUnder(ctx, show.move, this.act(at));
+    else if (show?.move === 'bear') drawBear(ctx, at, true);
+    else if (show?.move === 'monkey') drawThread(ctx, mods.wuxia!.path!, t, true);
+    else if (show?.move === 'scorpion') drawScorpion(ctx, mods.magneticPocketId!, t, false);
+    if (show) drawTrails(ctx, this.trails.values());
+
+    if (mine === 'flash' && cue) {
+      const there = this.pointer.inside && this.world.onCloth(this.pointer.x, this.pointer.y);
+      if (there) drawSweep(ctx, cue, this.pointer, onTheWay(this.world.balls, cue, this.pointer));
+      drawHole(ctx, cue, 1, t);
+      if (there) drawHole(ctx, this.pointer, 1, t);
+    }
+    if (mine === 'kick' && cue) drawLane(ctx, cue, { x: this.aim.dirX, y: this.aim.dirY }, BALL_R * KICK.big);
+    if (this.line) drawThread(ctx, smoothPath(this.line) ?? this.line, t, false); // as it will be rolled
+    if (s.wuxia?.armed !== 'scorpion' || show) return;
+    if (s.wuxia.pocket !== null) return drawScorpion(ctx, s.wuxia.pocket, t, false);
+    if (!mine) return;
+    const near = this.pointer.inside ? this.nearestPocket(this.pointer) : null;
+    if (near !== null) drawScorpion(ctx, near, t, false, 0.75);
+    ctx.strokeStyle = `rgba(255,170,90,${0.65 + Math.sin(t * 4) * 0.25})`;
+    ctx.lineWidth = 0.7;
+    ctx.setLineDash([2, 1.5]);
+    for (const p of POCKETS) {
+      if (p.id === near) continue;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 13, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  /** Wuxia, over the balls. */
+  private drawOver(at: number) {
+    const { ctx, show, time: t } = this;
+    const cue = this.world.cue();
+    if (!show || !cue) return;
+    if (isWild(show.move) && !still()) return wildOver(ctx, show.move, this.act(at));
+    if (show.move === 'kick') drawFoot(ctx, show.from, { x: this.aim.dirX, y: this.aim.dirY }, at);
+    if (show.move === 'sway') {
+      const on = this.world.moveTime !== null && show.t >= OPEN;
+      if (still()) drawLions(ctx, this.lean, t, show.t);
+      else {
+        if (on) drawRider(ctx, cue, this.lean, at, t);
+        for (const [id, s] of this.bites) drawBite(ctx, POCKETS[id], s);
+        drawPack(ctx, this.lean, at, t);
+        if (on) drawStorm(ctx, this.lean, at, t);
+        if (on && show.wave) drawWave(ctx, show.wave, at, t);
+      }
+      if (this.world.moveTime !== null) drawLean(ctx, this.leanNow() ?? { x: 0, y: 0 }, SWAY.secs - Math.max(0, at));
+    }
+    if (show.move === 'flash' && show.t >= OPEN && !still()) {
+      const m = this.world.moveTime ?? 0;
+      drawBolts(ctx, this.sweepAt(), m, t);
+      drawDodger(ctx, show.from, this.world.mods.wuxia!.path![1], m, t);
+      drawBlink(ctx, m);
+    }
+    if (this.cow) drawCow(ctx, this.cow.from, this.cow.dir, this.cow.t);
+    if (show.move === 'finish') drawFinish(ctx, show.t, show.hits.map((h) => h.s));
+    const { head } = this.world;
+    if (show.move === 'dragon' && head) {
+      drawSerpent(ctx, spine(this.world.flight, head, dragonLength(show.eaten)), head, t);
+      drawPearl(ctx, this.pearlAt(), t, 1 - Math.max(0, at) / DRAGON.secs);
+    }
   }
 
   private drawAim(cx: number, cy: number, playedIds: string[]) {
@@ -1562,6 +2235,20 @@ export class GameEngine {
         ctx.lineTo(X(last.x2) - Math.cos(ang + 0.45) * 8, Y(last.y2) - Math.sin(ang + 0.45) * 8);
         ctx.closePath();
         ctx.fill();
+      }
+      if (s.wuxia?.armed === 'cow') {
+        ctx.strokeStyle = ctx.fillStyle = AMBER;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (const b of this.world.balls) {
+          if (!pred.through.includes(b.id)) continue;
+          ctx.moveTo(X(b.x) + r + 3, Y(b.y));
+          ctx.arc(X(b.x), Y(b.y), r + 3, 0, Math.PI * 2);
+        }
+        ctx.stroke();
+        ctx.font = '600 14px "Instrument Sans", sans-serif';
+        ctx.textAlign = 'center';
+        if (!pred.through.length) ctx.fillText('Nothing behind it', X(pred.ghost.x), Y(pred.ghost.y) - r - 10);
       }
       line(pred.cueAfter, laser ? 'rgba(120,190,240,0.45)' : 'rgba(240,236,225,0.25)', 1, [3, 4]);
     }

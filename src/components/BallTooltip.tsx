@@ -16,7 +16,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
       runBalls: st.runBalls,
       temp: st.tempOverrides,
       streak: st.rackRunStreak,
-      potted: st.pottedNumbers,
+      potted: st.potted,
       played: st.played,
       tableIds: st.tableIds,
       targeting: st.targeting,
@@ -67,7 +67,7 @@ export function BallTooltip({ width, height }: { width: number; height: number }
     });
     const nexts = nextTargetNumbers(s.streak, bridgeActive(s));
     const inRun = !inShop && nexts.includes(eff.number);
-    const same = inShop ? 0 : s.potted.filter((n) => n === eff.number).length;
+    const same = inShop ? 0 : s.potted.filter((p) => p.number === eff.number).length;
     const flush = inShop ? 0 : flushWith(s.potted, eff.suit);
     const runLen = s.streak.rackRunSequence.length + 1;
 

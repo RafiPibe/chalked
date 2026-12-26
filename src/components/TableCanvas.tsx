@@ -10,6 +10,7 @@ import { BallTooltip } from './BallTooltip';
 import { DevilCards, TurnSpiral } from './Duel';
 import { ScoreToast } from './ScoreToast';
 import { Tour } from './Tour';
+import { MoveShow, WuxiaBar } from './Wuxia';
 
 export function TableCanvas() {
   const wrap = useRef<HTMLDivElement>(null);
@@ -35,6 +36,7 @@ export function TableCanvas() {
       <DevilCards />
       <TurnSpiral />
       <TargetingBar />
+      <MoveShow />
       <Tour />
     </div>
   );
@@ -66,6 +68,7 @@ function TargetingBar() {
       told: tourStep(st) === 'shoot',
     })),
   );
+  if (s.mode === 'wuxia' && s.hasRun) return <WuxiaBar />;
   if (s.phase !== 'AIMING' || !s.hasRun || s.intro) return null;
   // on the other side's turn the note says whose shot it is; in Classic it opens with what the referee called
   const call = s.call && `${s.call}. `;

@@ -3,11 +3,13 @@ import { useShallow } from 'zustand/shallow';
 import { playMusic, sfx, unlockAudio } from '../game/audio';
 import { shakeScreen } from '../game/engine';
 import { LEVELS } from '../game/content';
-import type { Level, Mode, Rules } from '../game/types';
+import type { Level, Mode, Rules, Stakes } from '../game/types';
+import type { WuxiaSetup } from '../game/wuxia';
 import { inShot, useGameStore, venueName } from '../store/gameStore';
 import { Help } from './Help';
 import { Index } from './Index';
 import { ModeWall } from './ModeWall';
+import { wuxiaName } from './Wuxia';
 
 type View = 'main' | 'settings' | 'credits' | 'abandon' | 'modes' | 'replace';
 
@@ -76,17 +78,17 @@ export function TitleScreen() {
       best: s.bestRunScore,
       newRun: s.newRun,
       resume: s.resumeRun,
-      saved: s.saved && (s.mode === 'classic' ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${s.mode === 'devil' ? "Devil's Dealing, " : ''}${venueName(s.venueIndex)}, rack ${s.rackIndex + 1} of 3`),
+      saved: s.saved && (s.wuxia ? wuxiaName(s.wuxia, s.level) : s.mode === 'classic' ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${s.mode === 'devil' ? "Devil's Dealing, " : ''}${venueName(s.venueIndex)}, rack ${s.rackIndex + 1} of 3`),
     })),
   );
   const [view, setView] = useState<View>('main');
   const [open, setOpen] = useState<'index' | 'help' | null>(null);
   if (phase !== 'MENU') return null;
-  const start = (mode: Mode, level?: Level, rules?: Rules) => {
+  const start = (mode: Mode, level?: Level, rules?: Rules, stakes?: Stakes, wuxia?: WuxiaSetup) => {
     unlockAudio();
     sfx.cueCrack(0.7);
     setView('main'); // for the next time the title comes up
-    newRun(mode, level, rules);
+    newRun(mode, level, rules, stakes, wuxia);
   };
   return (
     <div className="absolute inset-0 z-40 flex overflow-auto bg-[radial-gradient(ellipse_at_center,rgba(18,17,15,0.2),rgba(18,17,15,0.8))] p-6 phone:p-2">
@@ -175,7 +177,8 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
   const busy = useGameStore((s) => inShot(s.phase));
   const over = useGameStore((s) => !s.hasRun);
   const [help, setHelp] = useState(false);
-  const classic = useGameStore((s) => s.mode === 'classic');
+  const classic = useGameStore((s) => s.mode === 'classic' || s.mode === 'wuxia');
+  const trial = useGameStore((s) => s.wuxia?.game === 'trial');
   const abandon = classic ? 'Quit game' : 'Abandon run';
   const [view, setView] = useState<View>('main');
   const ref = useRef<HTMLDialogElement>(null);
@@ -235,7 +238,7 @@ export function PauseMenu({ onClose }: { onClose: () => void }) {
           <div key="abandon" className="text-center">
             <Heading>{abandon}?</Heading>
             <Ink order={1}>
-              <p className="mt-3 text-[15px] leading-6">{classic ? 'The game ends here, with no winner.' : 'Your deck, relics and chips are lost. Your best score is kept.'}</p>
+              <p className="mt-3 text-[15px] leading-6">{trial ? 'This table starts over next time. Your stars are kept.' : classic ? 'The game ends here, with no winner.' : 'Your deck, relics and chips are lost. Your best score is kept.'}</p>
             </Ink>
             <Ink order={2} className="mt-6">
               <Item primary autoFocus onClick={() => setView('main')}>
@@ -352,6 +355,12 @@ function Credits() {
         <dt>Ka-ching, aww, boom, gunshot, beep, chime and demon laugh</dt>
         <dd>
           From <Link href="https://www.myinstants.com">Myinstants</Link>
+        </dd>
+      </div>
+      <div>
+        <dt>Wuxia</dt>
+        <dd>
+          Names in <Link href="https://fonts.google.com/specimen/Ma+Shan+Zheng">Ma Shan Zheng</Link>, SIL Open Font License. Voices, chants and tune from Chinese pool game adverts. Monkey, whip, moo and bone snap from <Link href="https://www.myinstants.com">Myinstants</Link>
         </dd>
       </div>
       <div>

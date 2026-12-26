@@ -18,8 +18,13 @@ export function twinNumber(n: number): number {
   return n < 8 ? n + 8 : n - 8;
 }
 
+/** Solid to stripe or back, same number. An 8 stays as it is. */
+export function respray(b: Ident): Ident {
+  return { number: b.number, suit: b.suit === 'eight' ? 'eight' : b.suit === 'solid' ? 'stripe' : 'solid' };
+}
+
 export function suitFlip(b: Ident): Ident {
-  return ident(twinNumber(b.number));
+  return { number: twinNumber(b.number), suit: respray(b).suit };
 }
 
 export function bumpUp(b: Ident): Ident {
@@ -107,9 +112,13 @@ export function applyBallTransform(cardId: string, ball: RunBall, streak: RunStr
       if (cur.suit === 'eight') return null;
       next = suitFlip(cur);
       break;
-    case 'fresh_coat':
-      if (cur.suit !== 'stripe') return null;
-      next = suitFlip(cur);
+    case 'respray':
+      if (cur.suit === 'eight') return null;
+      next = respray(cur);
+      break;
+    case 'racing_stripe':
+      if (cur.suit !== 'solid') return null;
+      next = respray(cur);
       break;
     case 'bump_up':
       if (cur.suit === 'eight') return null;

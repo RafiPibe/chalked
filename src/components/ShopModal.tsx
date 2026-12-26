@@ -4,7 +4,7 @@ import { sfx } from '../game/audio';
 import { PRICES } from '../game/config';
 import { BOSS_BY_ID, CARD_BY_ID, FINISH_BY_ID, finishName, MODIFIER_BY_ID, RELIC_BY_ID, shopPrice } from '../game/content';
 import { engine } from '../game/engine';
-import { ident, identLabel, sameIdent, shiftSkipEight, suitFlip } from '../game/transforms';
+import { ident, identLabel, respray, sameIdent, shiftSkipEight, suitFlip } from '../game/transforms';
 import type { CardInstance, Ident, RunBall } from '../game/types';
 import { hasRelicRoom, nextRackOf, tourStep, useGameStore, venueName } from '../store/gameStore';
 import { BallSwatch } from './BallSwatch';
@@ -395,7 +395,7 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
             tour="repaint"
             icon={<BallSwatch ident={ident(11)} size={36} />}
             title="Repaint a ball"
-            text="Flip suit, or shift number by 3"
+            text="Change suit, or shift number by 3"
             price={price.repaint}
             was={PRICES.repaint}
             used={shop.repaintUsed}
@@ -469,8 +469,9 @@ function Workbench({ buy, onPreview }: { buy: (fn: () => void, thanks?: string) 
           <p className="mb-2 text-[13px] text-fg-2">
             Turn {identLabel(ball)} into, for ${price.repaint}
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             <PaintJob from={ball} to={{ ...ball, ...suitFlip(ball) }} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'flip'), label)} />
+            <PaintJob from={ball} to={{ ...ball, ...respray(ball) }} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'respray'), label)} />
             <PaintJob from={ball} to={{ ...ball, ...ident(shiftSkipEight(ball.number, 3)) }} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'up'), label)} />
             <PaintJob from={ball} to={{ ...ball, ...ident(shiftSkipEight(ball.number, -3)) }} broke={chips < price.repaint} onClick={(label) => work(() => s.repaint(ball.id, 'down'), label)} />
           </div>

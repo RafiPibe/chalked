@@ -4,7 +4,7 @@ import { BASE_CHALK, SCORE } from '../game/config';
 import { FINISH_BY_ID, MODIFIER_BY_ID, MODIFIERS, RELIC_BY_ID, RELICS } from '../game/content';
 import { engine } from '../game/engine';
 import { formatNumber } from '../game/scoring';
-import { ident, identLabel, scoredValue, shiftSkipEight, suitFlip } from '../game/transforms';
+import { ident, identLabel, respray, scoredValue, shiftSkipEight, suitFlip } from '../game/transforms';
 import type { Finish, Ident, Modifier } from '../game/types';
 import { afterStep, effectiveOf, relicSellPrice, relicSlots, SHOP_TOUR, TOUR, tourBall, tourStep, useGameStore, type TourStep } from '../store/gameStore';
 import { rectIn, TAP } from '../viewport';
@@ -238,11 +238,12 @@ function Note({ step }: { step: Spotlit }) {
     case 'repaint':
       return say(
         'Change a ball',
-        'A repaint turns a solid into its stripe twin or back, or moves the number by 3. It lasts the whole run, and you get one per shop.',
+        'A repaint turns a solid into its stripe twin or back, changes the suit and keeps the number, or moves the number by 3. It lasts the whole run, and you get one per shop.',
         <Balls
           of={[
             { ball: ident(12), label: 'Before' },
             { ball: suitFlip(ident(12)), label: 'Flip' },
+            { ball: respray(ident(12)), label: 'Respray' },
             { ball: ident(shiftSkipEight(12, 3)), label: 'Up 3' },
             { ball: ident(shiftSkipEight(12, -3)), label: 'Down 3' },
           ]}

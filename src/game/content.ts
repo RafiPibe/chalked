@@ -18,8 +18,8 @@ export const CARDS: CardDef[] = [
   { id: 'magnetic_pocket', name: 'Magnetic Pocket', cost: 2, archetype: 'physics', text: 'Pick a pocket. It pulls nearby balls in this shot.', targeting: { kind: 'pocket', min: 0, max: 1 } },
   { id: 'heavy_cue', name: 'Heavy Cue', cost: 1, archetype: 'chaos', text: 'Cue ball weighs double. Plows through clusters.' },
   { id: 'ghost_ball', name: 'Ghost Ball', cost: 2, archetype: 'chaos', text: 'Cue ball passes through the first ball it touches.' },
-  { id: 'power_break', name: 'Power Break', cost: 1, archetype: 'chaos', text: '+35% shot power. First hit knocks harder.' },
-  { id: 'stripe_fever', name: 'Stripe Fever', cost: 1, archetype: 'scoring', text: 'Stripes potted score their value twice.' },
+  { id: 'power_break', name: 'Power Break', cost: 1, archetype: 'chaos', text: '+35% shot power. +5 base every time two balls hit.' },
+  { id: 'stripe_fever', name: 'Stripe Fever', cost: 1, archetype: 'scoring', text: 'Stripes potted score their value twice and add +0.5× mult.' },
   { id: 'solid_surge', name: 'Solid Surge', cost: 1, archetype: 'scoring', text: 'Solids potted gain +60 base and +0.8× mult.' },
   { id: 'snowball', name: 'Snowball', cost: 1, archetype: 'scoring', text: 'Solids potted add +0.5× mult for each solid potted this rack.' },
   { id: 'solid_gold', name: 'Solid Gold', cost: 1, archetype: 'scoring', text: 'Every solid potted pays $3.' },
@@ -29,7 +29,8 @@ export const CARDS: CardDef[] = [
   { id: 'early_eight', name: 'Early Eight', cost: 2, archetype: 'rule', text: '8-balls score normally and add +3.0× mult. No bust.' },
   { id: 'chalk_reserve', name: 'Chalk Reserve', cost: 0, archetype: 'rule', text: '+1 Chalk this shot. Draw 1 card.' },
   { id: 'suit_flip', name: 'Suit Flip', cost: 1, archetype: 'transform', permanent: true, text: 'Flip 1 ball to its color twin (3↔11).', targeting: { kind: 'balls', min: 1, max: 1, eligible: nonEight } },
-  { id: 'fresh_coat', name: 'Fresh Coat', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 stripes become their solid twins (11→3).', targeting: { kind: 'balls', min: 1, max: 2, eligible: (b) => b.suit === 'stripe' } },
+  { id: 'respray', name: 'Respray', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 solids turn into stripes, or back. They keep their numbers.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
+  { id: 'racing_stripe', name: 'Racing Stripe', cost: 1, archetype: 'transform', permanent: true, text: 'Turn 1 solid into a stripe, same number. +3× mult if potted this shot.', targeting: { kind: 'balls', min: 1, max: 1, eligible: (b) => b.suit === 'solid' } },
   { id: 'bump_up', name: 'Bump Up', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go up by 2 (skips 8). After 15 comes 1.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
   { id: 'drop_and_cash', name: 'Drop & Cash', cost: 1, archetype: 'transform', permanent: true, text: 'Up to 2 non-8 balls go down by 2 (skips 8). +$2 each.', targeting: { kind: 'balls', min: 1, max: 2, eligible: nonEight } },
   { id: 'mirror_ball', name: 'Mirror Ball', cost: 2, archetype: 'transform', permanent: true, text: 'The first ball you pick becomes a copy of the second.', targeting: { kind: 'balls', min: 2, max: 2, eligible: anyBall } },
@@ -69,7 +70,7 @@ export const RELICS: RelicDef[] = [
   { id: 'velvet_cue', name: 'Velvet Cue', text: 'Clean Pocket bonuses +40.', price: 9 },
   { id: 'pocket_change', name: 'Pocket Change', text: 'Every object ball potted grants +$1.', price: 8 },
   { id: 'chameleon_chalk', name: 'Chameleon Chalk', text: 'Transform cards grant +$2. Balls transformed this shot add +0.5× when potted.', price: 10 },
-  { id: 'house_painter', name: 'House Painter', text: 'Balls you changed the number or suit of add +35 base when potted.', price: 9 },
+  { id: 'house_painter', name: 'House Painter', text: 'Balls you changed the number or suit of add +70 base when potted.', price: 9 },
   { id: 'scorekeepers_tab', name: "Scorekeeper's Tab", text: 'Shots that pot nothing keep your Run Streak. A scratch still ends it.', price: 9 },
   { id: 'straight_flush', name: 'Straight Flush', text: 'Every Run step grants +$2, and its mult doubles if the whole run shares a suit.', price: 10 },
   { id: 'laser_sight', name: 'Laser Sight', text: 'Aim preview shows 2 rail bounces and object-ball paths.', price: 12 },
@@ -79,7 +80,7 @@ export const RELICS: RelicDef[] = [
   { id: 'small_fry', name: 'Small Fry', text: 'Balls 1 to 3 add +100 base when potted.', price: 9 },
   { id: 'elevator_shoes', name: 'Elevator Shoes', text: 'Solids score the value of their stripe twin (3 pays as 11).', price: 10 },
   { id: 'solid_ground', name: 'Solid Ground', text: 'A Flush of solids pays triple.', price: 9 },
-  { id: 'underdog', name: 'Underdog', text: '×2 mult if every ball you pot is a solid.', price: 16, rare: true },
+  { id: 'underdog', name: 'Underdog', text: '×2 mult if every ball you pot is 7 or lower.', price: 16, rare: true },
   { id: 'trophy_shelf', name: 'Trophy Shelf', text: 'Brings its own relic slot and one more.', price: 14, late: true },
   { id: 'encore', name: 'Encore', text: '+1 shot every rack.', price: 16, late: true },
   { id: 'full_house', name: 'Full House', text: '+0.3× mult for every relic you own.', price: 15, late: true },
@@ -163,6 +164,8 @@ export const DEALS: DealDef[] = [
 ];
 export const DEAL_BY_ID: Record<string, DealDef> = Object.fromEntries(DEALS.map((d) => [d.id, d]));
 
+/** What the Devil brings, by Stakes. */
+export const STAKES = ['Just a cue', 'Loaded deck', 'Dirty deals'] as const;
 export const LEVELS = ['Easy', 'Normal', 'Hard'] as const;
 
 export const ARCHETYPE_STYLE: Record<Archetype, { label: string; color: string; strip: string }> = {

@@ -2,16 +2,18 @@ import { effectiveOf, groupDuel, groupOf, ranOut, useGameStore } from '../store/
 import { pays } from './classic';
 import { BALL_R, MAX_SHOT_SPEED, POCKETS, SCORE, SIDE_MOUTH, TABLE_H, TABLE_W } from './config';
 import { cardCost } from './content';
-import { defaultMods, PhysicsWorld } from './physics';
+import { defaultMods, DRAGON, fly, onTheWay, PhysicsWorld, SWAY, type Head } from './physics';
 import { scoreShot } from './scoring';
 import { applyBallTransform, isMutated, suitFlip } from './transforms';
-import type { CardInstance, Ident, Level, PottedBall, ScoringInput, Suit } from './types';
+import type { CardInstance, Ident, Level, MoveId, MoveShot, PottedBall, Pt, ScoringInput, Suit } from './types';
+import { MOVE_BY_ID, smoothPath, trialMods, trialPower } from './wuxia';
 
 /**
  * Reads the table and picks a shot and cards for whoever's turn it is in the store.
  * The Devil, the Classic bot and the balance script all play with it.
  */
 const st = () => useGameStore.getState();
+const inTrial = () => st().wuxia?.game === 'trial';
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 /** Chance that a normal error stays within `t` standard deviations. */
 const within = (t: number) => Math.tanh((t * 2) / Math.sqrt(2 * Math.PI) * 1.05);
@@ -33,7 +35,19 @@ export interface Plan {
   wash?: 'solid' | 'stripe';
 }
 
-const ON_BALL = ['suit_flip', 'fresh_coat', 'bump_up', 'drop_and_cash', 'dial_in', 'wild_eight'];
+/** An ultimate and how to play it: which pocket, which shot, what line or lean. */
+export interface MovePlan extends Omit<MoveShot, 'seed'> {
+  gain: number; // balls it should pot
+  pocket?: number;
+  shot?: Pick<Shot, 'dx' | 'dy' | 'power'>;
+}
+
+/** Ways of playing each move the bot tries out, by level. */
+const TRIES = [3, 8, 16];
+/** Balls a move has to be worth on top of a plain shot, for each Qi it costs. */
+const QI_WORTH = 0.35;
+
+const ON_BALL = ['suit_flip', 'respray', 'racing_stripe', 'bump_up', 'drop_and_cash', 'dial_in', 'wild_eight'];
 /** Cards the bot has no plan for. */
 export const UNUSED = ['mirror_ball', 'ghost_ball'];
 
@@ -53,6 +67,8 @@ export const infoFor = (id: number) => {
 const mayPot = (suit: Suit) => !groupDuel(st()) || pays(suit, groupOf(st(), st().turn), ranOut(st(), st().turn));
 /** What another shot is worth, on top of the points of the one that earns it. */
 const AGAIN = 120;
+/** How many of its best shots the bot picks between, by level. Thinking a shot ahead, as in Classic, won the Devil nothing: too much is left to chance. */
+const PICKS = [4, 2, 1];
 
 /** `aimError` is how far off it shoots, in degrees (one standard deviation). It also prefers shots it is likely to make. */
 export function createBot(world: PhysicsWorld, aimError: () => number) {
@@ -93,7 +109,7 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
         if (need > MAX_SHOT_SPEED) continue;
         const spread = Math.hypot((D * err) / (BALL_R * 2 * cos), 0.01);
         const open = Math.atan(gap / d);
-        out.push({ ballId: b.id, pocket: p.id, dx, dy, power: Math.max(0.3, need / MAX_SHOT_SPEED), p: within(open / spread), pMagnet: within((open * 1.6) / spread) });
+        out.push({ ballId: b.id, pocket: p.id, dx, dy, power: inTrial() ? trialPower(Math.max(0.3, need / MAX_SHOT_SPEED)) : Math.max(0.3, need / MAX_SHOT_SPEED), p: within(open / spread), pMagnet: within((open * 1.6) / spread) });
       }
     }
     return out;
@@ -114,12 +130,14 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
     const run = s.runBalls.find((b) => b.id === shot.ballId)!;
     let ball = { ...run, ...infoFor(shot.ballId) };
     const changed: number[] = [];
+    const raced: number[] = [];
     for (const id of ids) {
       if (!ON_BALL.includes(id)) continue;
       const r = applyBallTransform(id, ball, s.rackRunStreak);
       if (!r) return -1;
       ball = { ...ball, ...r.next };
       changed.push(ball.id);
+      if (id === 'racing_stripe') raced.push(ball.id);
     }
     if (wash && ball.suit !== 'eight') {
       if (ball.suit !== wash) {
@@ -135,10 +153,10 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
     if (early && !ids.includes('early_eight')) return -1;
     const input: ScoringInput = {
       pots: [{ ...fakePot(ball.id, { number: ball.number, suit: ball.suit }, shot.pocket, isMutated(run, ball)), earlyEight: early }],
-      totalCushionHits: 3, totalCollisions: 3, scratch: false, earlyEightPotted: early,
+      totalCushionHits: 3, totalCollisions: s.isBreak ? 30 : 3, scratch: false, earlyEightPotted: early,
       played: ids, relics: s.relics,
       finishes: [...cards.map((c) => ({ finish: c.finish, name: '' })), ...s.relics.map((id) => ({ finish: s.relicFinishes[id], name: '' }))].flatMap((f) => (f.finish ? [{ finish: f.finish, name: '' }] : [])),
-      streak: s.rackRunStreak, pottedNumbers: s.pottedNumbers, glassPolishUsed: s.glassPolishUsed, transformedIds: changed,
+      streak: s.rackRunStreak, potted: s.potted, glassPolishUsed: s.glassPolishUsed, transformedIds: changed, racedIds: raced,
       lastShot: !s.isBreak && s.shotsLeft === 1, chipsHeld: s.chips, coinHeads: false,
     };
     const r = scoreShot(input);
@@ -151,18 +169,20 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
     return p * (r.total * coin + later + again + r.chips * 12) * (ids.includes('mulligan_chalk') ? 1.04 : 1);
   }
 
-  function plan(cx: number, cy: number, withCards = true): Plan {
+  function plan(cx: number, cy: number, withCards = true, level: Level = 2): Plan {
     const s = st();
     const shots = findShots(cx, cy).map((shot) => ({ shot, v: worth(shot, []) })).sort((a, b) => b.v - a.v).slice(0, 10);
-    let best: Plan = { value: 0, shot: null, cards: [] };
+    const best = new Map<Shot, Plan>();
     for (const cards of withCards ? subsets(s.hand, s.chalk) : [[]]) {
       const washes = cards.some((c) => c.cardId === 'table_wash') ? (['solid', 'stripe'] as const) : [undefined];
       for (const wash of washes) for (const { shot } of shots) {
         const value = worth(shot, cards, wash) - cards.length * 0.01;
-        if (value > best.value) best = { value, shot, cards, wash };
+        if (value > (best.get(shot)?.value ?? 0)) best.set(shot, { value, shot, cards, wash });
       }
     }
-    return best;
+    const plans = [...best.values()].sort((a, b) => b.value - a.value);
+    if (!plans.length) return { value: 0, shot: null, cards: [] };
+    return plans[Math.floor(Math.random() * Math.min(PICKS[level], plans.length))];
   }
 
   /** On a break or with nothing on: whatever adds points if something happens to drop. */
@@ -205,10 +225,10 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
   }
 
   /** The shot to play and the cards to play first. */
-  function choose(): Plan & { shot: Shot } {
+  function choose(level: Level = 2): Plan & { shot: Shot } {
     const cue = world.cue()!;
     const racked = st().isBreak;
-    let p: Plan = racked ? { value: 0, shot: null, cards: luckyCards() } : plan(cue.x, cue.y);
+    let p: Plan = racked ? { value: 0, shot: null, cards: luckyCards() } : plan(cue.x, cue.y, true, level);
     let aim = p.shot;
     if (!aim) {
       p = { ...p, cards: luckyCards() };
@@ -262,5 +282,94 @@ export function createBot(world: PhysicsWorld, aimError: () => number) {
     return { dx: Math.cos(a), dy: Math.sin(a), power: Math.min(1, shot.power * (1 + gauss() * 0.08)) };
   }
 
-  return { spot, choose, play, wobble, lookFrom, choosePot };
+  /** Play a shot on a copy of the table and count what drops. Potting the cue ball gives them all away. */
+  function tryOut(shot: Pick<Shot, 'dx' | 'dy' | 'power'>, wuxia?: MoveShot, pocket: number | null = null): number {
+    const copy = new PhysicsWorld();
+    copy.balls = world.balls.filter((b) => b.onTable).map((b) => ({ ...b }));
+    copy.beginShot(shot.dx, shot.dy, shot.power, { x: 0, y: 0 }, { ...defaultMods(), ...(inTrial() && trialMods(shot.power)), magneticPocketId: pocket, wuxia }, infoFor);
+    for (let i = 0; i < 60 * 12 && !copy.isSettled(); i++) copy.tick();
+    return copy.telemetry.pots.length * (copy.telemetry.scratch ? -1 : 1);
+  }
+
+  const still = { dx: 1, dy: 0, power: 0 };
+  const any = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+
+  /** One way of playing a move, worth trying out. Null when it has no use here. */
+  function idea(move: MoveId, n: number, shots: Shot[]): Omit<MovePlan, 'gain'> | null {
+    const cue = world.cue()!;
+    const objs = world.objectBalls();
+    const at = (b: Pt, power: number) => ({ dx: b.x - cue.x, dy: b.y - cue.y, power });
+    if (move === 'sway') {
+      const a = (n / 8) * Math.PI * 2;
+      const b = a + (n < 8 ? 0 : (Math.random() - 0.5) * Math.PI * 1.5);
+      return { move, tilt: Array.from({ length: Math.round(SWAY.secs / SWAY.every) }, (_, i, half = SWAY.secs / SWAY.every / 2) => ({ x: Math.cos(i < half ? a : b), y: Math.sin(i < half ? a : b) })) };
+    }
+    if (move === 'dragon') {
+      // always at the ball it gets to soonest, a turn counting for more or less each time
+      let h: Head = { x: cue.x, y: cue.y, a: 0 };
+      let left = objs;
+      const turn = 5 + Math.random() * 40;
+      const tilt = Array.from({ length: Math.round(DRAGON.secs / DRAGON.every) }, () => {
+        const far = (b: Pt) => Math.hypot(b.x - h.x, b.y - h.y) + turn * (1 - Math.cos(Math.atan2(b.y - h.y, b.x - h.x) - h.a));
+        const b = left.length ? left.reduce((p, q) => (far(q) < far(p) ? q : p)) : h;
+        const l = Math.hypot(b.x - h.x, b.y - h.y) || 1;
+        const lean = { x: (b.x - h.x) / l, y: (b.y - h.y) / l };
+        for (let i = 0; i < 6; i++) {
+          h = fly(h, lean, DRAGON.every / 6);
+          left = left.filter((o) => Math.hypot(o.x - h.x, o.y - h.y) >= DRAGON.reach);
+        }
+        return lean;
+      });
+      return { move, tilt };
+    }
+    if (move === 'bear') return n < 3 ? { move } : null;
+    if (move === 'kick') return { move, shot: at(any(objs), 1) };
+    if (move === 'scorpion') {
+      const shot = shots[n] ?? at(any(objs), 0.9);
+      return { move, shot, pocket: shots[n]?.pocket ?? Math.floor(Math.random() * POCKETS.length) };
+    }
+    if (move === 'monkey') {
+      const path = smoothPath([cue, any(objs), any(objs), any(objs)].map(({ x, y }) => ({ x, y })));
+      return path && { move, path };
+    }
+    if (move === 'cow') return { move, shot: at(any(objs), 0.8) };
+    return null;
+  }
+
+  /** Wuxia: the move worth its Qi right now, or null for a plain shot. Tries one idea a step, so it can be spread over frames. `plain` is what a plain shot should pot. */
+  function* considerMoves(level: Level, moves: MoveId[], plain?: number): Generator<void, MovePlan | null> {
+    const cue = world.cue()!;
+    const shots = findShots(cue.x, cue.y).sort((a, b) => b.p - a.p);
+    const now = plain ?? shots[0]?.p ?? 0.1;
+    let best: { plan: MovePlan; over: number } | null = null;
+    const offer = (plan: MovePlan) => {
+      const over = plan.gain - now - MOVE_BY_ID[plan.move].cost * QI_WORTH;
+      if (over > (best?.over ?? 0)) best = { plan, over };
+    };
+    for (const move of moves) {
+      if (move === 'flash') {
+        // what it swallows on the way, and the shot it leaves
+        const from = { x: cue.x, y: cue.y };
+        const worthOf = (x: number, y: number) => onTheWay(world.balls, from, { x, y }).length + findShots(x, y).reduce((a, s) => Math.max(a, s.p), 0);
+        const to = spot(worthOf);
+        offer({ move, path: [from, to], gain: worthOf(to.x, to.y) });
+        yield;
+        continue;
+      }
+      let sum = 0;
+      for (let n = 0; n < TRIES[level]; n++) {
+        const i = idea(move, n, shots);
+        if (!i) break;
+        const pots = tryOut(i.shot ? wobble(i.shot) : still, { move, path: i.path, tilt: i.tilt, seed: Math.floor(Math.random() * 1e9) }, i.pocket);
+        sum += pots;
+        // the bear cannot be aimed, so it is judged on its average; the rest on their best try, which was partly luck
+        if (move === 'bear') offer({ ...i, gain: sum / (n + 1) - (n < 2 ? 9 : 0) });
+        else offer({ ...i, gain: pots * (move === 'sway' || move === 'monkey' || move === 'dragon' ? 0.95 : 0.7) });
+        yield;
+      }
+    }
+    return (best as { plan: MovePlan } | null)?.plan ?? null;
+  }
+
+  return { spot, choose, play, wobble, lookFrom, choosePot, tryOut, considerMoves };
 }

@@ -7,7 +7,7 @@ import { RelicIcon } from './RelicIcon';
 
 /** The rail beside the table. Its slot hides on the title screen. */
 export function RelicRail() {
-  const menu = useGameStore((s) => s.phase === 'MENU' || s.mode === 'classic');
+  const menu = useGameStore((s) => s.phase === 'MENU' || s.mode === 'classic' || s.mode === 'wuxia');
   if (menu) return null;
   return (
     <aside className="relative z-20 flex w-[84px] shrink-0 flex-col items-center gap-2 pt-3 phone:w-auto phone:flex-row phone:justify-center phone:pt-1" aria-label="Your relics">

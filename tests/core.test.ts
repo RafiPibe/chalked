@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BallReturn, traySlot } from '../src/game/ballReturn';
+import { createBot } from '../src/game/bot';
 import { judge, judgeDuel, legalBalls, pays } from '../src/game/classic';
-import { BALL_R, devilAt, DUEL_CHIPS, DUEL_SHOTS, ENDLESS_GROWTH, HEAD_SPOT, LATE_RACK, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
+import { BALL_R, BREAK_POWER, devilAt, DUEL_CHIPS, DUEL_SHOTS, ENDLESS_GROWTH, HEAD_SPOT, LATE_RACK, MAX_SHOT_SPEED, POCKETS, TABLE_H, TABLE_W, TARGET_SCORES, targetFor } from '../src/game/config';
 import { defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim, type BallInfo, type Seg, type SimBall } from '../src/game/physics';
 import { advanceStreak, EMPTY_STREAK, flushWith, scoreHeat, scoreShot } from '../src/game/scoring';
-import { applyBallTransform, bumpUp, dialIn, dropAndCash, mirrorBall, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
-import type { CardInstance, PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
+import { applyBallTransform, bumpUp, dialIn, dropAndCash, ident, mirrorBall, respray, shiftSkipEight, suitFlip, tableWash, wildEight } from '../src/game/transforms';
+import type { CardInstance, Ident, PottedBall, RunStreakState, ScoringInput, ShotMods, Spin, Suit } from '../src/game/types';
 import { FINISHES, RELIC_BY_ID } from '../src/game/content';
 import { adoptSave, devils, freshRunBalls, hasRelicRoom, laserCardToRelic, migrateSave, mine, relicSlots, SAVE_KEY, shelfInUse, TOUR, tourStep, useGameStore } from '../src/store/gameStore';
 
@@ -44,9 +45,10 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
     relics: [],
     finishes: [],
     streak: EMPTY_STREAK,
-    pottedNumbers: [],
+    potted: [],
     glassPolishUsed: false,
     transformedIds: [],
+    racedIds: [],
     lastShot: false,
     coinHeads: false,
     chipsHeld: 0,
@@ -57,11 +59,11 @@ function input(pots: PottedBall[], over: Partial<ScoringInput> = {}): ScoringInp
 describe('scoring formula', () => {
   it('potting a number again makes a pair, then three of a kind', () => {
     const first = scoreShot(input([pot(5, 0)]));
-    const pair = scoreShot(input([pot(5, 0)], { pottedNumbers: [5, 9] }));
+    const pair = scoreShot(input([pot(5, 0)], { potted: [5, 9].map(ident) }));
     expect(pair.mult).toBeCloseTo(first.mult + 1.5);
     expect(pair.items.map((i) => i.label)).toContain('Pair of 5s');
     // the third 5 is also the third solid in a row
-    expect(scoreShot(input([pot(5, 0)], { pottedNumbers: [5, 5] })).mult).toBeCloseTo(first.mult + 3 + 1);
+    expect(scoreShot(input([pot(5, 0)], { potted: [5, 5].map(ident) })).mult).toBeCloseTo(first.mult + 3 + 1);
     // both in one shot
     const both = scoreShot(input([{ ...pot(5, 0), id: 1 }, { ...pot(5, 1), id: 2 }]));
     expect(both.items.filter((i) => i.label === 'Pair of 5s')).toHaveLength(1);
@@ -111,40 +113,68 @@ describe('solids and stripes', () => {
   });
 
   it('a flush grows with each ball of the same suit in a row, across shots, and an 8 or the other suit ends it', () => {
-    expect([flushWith([], 'solid'), flushWith([12, 3, 5], 'solid'), flushWith([3, 5, 12], 'solid'), flushWith([3, 8], 'solid'), flushWith([8], 'eight')]).toEqual([1, 3, 1, 1, 0]);
-    expect(score([pot(14, 0)], { pottedNumbers: [9, 12] }).mult).toBeCloseTo(1 + 1);
+    expect([flushWith([], 'solid'), flushWith([12, 3, 5].map(ident), 'solid'), flushWith([3, 5, 12].map(ident), 'solid'), flushWith([3, 8].map(ident), 'solid'), flushWith([8].map(ident), 'eight')]).toEqual([1, 3, 1, 1, 0]);
+    expect(score([pot(14, 0)], { potted: [9, 12].map(ident) }).mult).toBeCloseTo(1 + 1);
     expect(score([pot(14, 0), pot(9, 1)]).items.filter((i) => i.label.startsWith('Flush')).map((i) => i.value)).toEqual([0.5]);
     expect(score([pot(14, 0), pot(3, 1)]).items.some((i) => i.label.startsWith('Flush'))).toBe(false);
   });
 
   it('Snowball counts every solid this rack and Solid Gold pays for each', () => {
-    const over = { pottedNumbers: [1, 12, 5, 13] };
+    const over = { potted: [1, 12, 5, 13].map(ident) };
     expect(score([pot(3, 0)], { ...over, played: ['snowball'] }).mult - score([pot(3, 0)], over).mult).toBeCloseTo(1.5);
     expect(score([pot(11, 0)], { ...over, played: ['snowball'] }).mult).toBeCloseTo(score([pot(11, 0)], over).mult);
     expect(score([pot(3, 0), pot(5, 1), pot(11, 2)], { played: ['solid_gold'] }).chips).toBe(6);
   });
 
-  it('Fresh Coat turns stripes solid and nothing else', () => {
+  it('Racing Stripe turns solids to stripes and nothing else, and pays for that ball only', () => {
     const balls = freshRunBalls();
-    expect(applyBallTransform('fresh_coat', balls[10], EMPTY_STREAK)?.next).toMatchObject({ id: 11, number: 3, suit: 'solid' });
-    expect(applyBallTransform('fresh_coat', balls[2], EMPTY_STREAK)).toBeNull();
-    expect(applyBallTransform('fresh_coat', balls[7], EMPTY_STREAK)).toBeNull();
+    expect(applyBallTransform('racing_stripe', balls[2], EMPTY_STREAK)?.next).toMatchObject({ id: 3, number: 3, suit: 'stripe' });
+    expect(applyBallTransform('racing_stripe', balls[10], EMPTY_STREAK)).toBeNull();
+    expect(applyBallTransform('racing_stripe', balls[7], EMPTY_STREAK)).toBeNull();
+    const pots = [pot(3, 0, { suit: 'stripe' }), pot(12, 1)];
+    const over = { transformedIds: [3, 12], racedIds: [3] };
+    expect(score(pots, { ...over, played: ['racing_stripe'] }).mult - score(pots, over).mult).toBeCloseTo(3);
+    const back = [pot(3, 0)]; // resprayed solid again before the shot
+    expect(score(back, { ...over, played: ['racing_stripe'] }).mult).toBeCloseTo(score(back, over).mult);
   });
 
-  it('Elevator Shoes, Solid Ground and Underdog lift solids only', () => {
+  it('Stripe Fever adds mult for each stripe too, and Power Break pays for every knock', () => {
+    const pots = [pot(12, 0), pot(3, 1)];
+    const [on, off] = [score(pots, { played: ['stripe_fever'] }), score(pots)];
+    expect([on.base - off.base, on.mult - off.mult]).toEqual([170, 0.5]);
+    expect(score([pot(3, 0)], { played: ['power_break'], totalCollisions: 30 }).base - score([pot(3, 0)]).base).toBe(150);
+    expect(score([], { played: ['power_break'], totalCollisions: 30 }).total).toBe(0);
+  });
+
+  it('a resprayed ball counts as the suit it shows', () => {
+    const solid15 = { number: 15, suit: 'solid' as const };
+    const up = pot(15, 0, { suit: 'solid' });
+    expect([score([up]).base - score([pot(15, 0)]).base, score([up]).mult]).toEqual([0, 2]);
+    expect([flushWith([solid15], 'solid'), flushWith([solid15], 'stripe')]).toEqual([2, 1]);
+    const snowball = (potted: Ident[]) => score([pot(3, 0)], { potted, played: ['snowball'] }).mult - score([pot(3, 0)], { potted }).mult;
+    expect(snowball([solid15])).toBeCloseTo(1);
+    expect(score([up], { relics: ['elevator_shoes'] }).base).toBe(score([up]).base); // its twin is a 7, which must not cost points
+  });
+
+  it('Elevator Shoes and Solid Ground lift solids only', () => {
     const lift = (pots: PottedBall[], relic: string, over: Partial<ScoringInput> = {}) => [score(pots, { ...over, relics: [relic] }), score(pots, over)] as const;
     let [on, off] = lift([pot(3, 0), pot(12, 1)], 'elevator_shoes');
     expect(on.base - off.base).toBe(80);
     [on, off] = lift([pot(3, 0, { modifier: 'glass' })], 'elevator_shoes');
     expect(on.base - off.base).toBe(200);
-    [on, off] = lift([pot(3, 0)], 'solid_ground', { pottedNumbers: [1, 5] });
+    [on, off] = lift([pot(3, 0)], 'solid_ground', { potted: [1, 5].map(ident) });
     expect(on.mult - off.mult).toBeCloseTo(2);
-    [on, off] = lift([pot(11, 0)], 'solid_ground', { pottedNumbers: [9, 12] });
+    [on, off] = lift([pot(11, 0)], 'solid_ground', { potted: [9, 12].map(ident) });
     expect(on.mult).toBeCloseTo(off.mult);
-    [on, off] = lift([pot(3, 0), pot(5, 1)], 'underdog');
-    expect(on.total).toBe(2 * off.total);
-    [on, off] = lift([pot(3, 0), pot(12, 1)], 'underdog');
-    expect(on.total).toBe(off.total);
+  });
+
+  it('Underdog goes by the number, so it never doubles up with Cloud 9 on a resprayed ball', () => {
+    const times = (pots: PottedBall[]) => score(pots, { relics: ['underdog', 'cloud_nine'] }).total / score(pots).total;
+    expect(times([pot(3, 0), pot(5, 1)])).toBe(2);
+    expect(times([pot(3, 0, { suit: 'stripe' })])).toBe(2);
+    expect(times([pot(3, 0), pot(9, 1)])).toBe(1);
+    expect(times([pot(7, 0), pot(8, 1)])).toBe(1);
+    expect(times([pot(15, 0, { suit: 'solid' })])).toBe(2); // Cloud 9 alone
     expect(score([], { relics: ['underdog'] }).items).toEqual([]);
   });
 });
@@ -244,7 +274,8 @@ describe('Cloud 9 and friends', () => {
     expect(paid(() => g.getState().buyRelic(1))).toBe(6);
     expect(paid(() => g.getState().buyCard(0))).toBe(5);
     expect(paid(() => g.getState().buyModifier(1))).toBe(4);
-    expect(paid(() => g.getState().repaint(2, 'flip'))).toBe(3);
+    expect(paid(() => g.getState().repaint(2, 'respray'))).toBe(3);
+    expect(g.getState().runBalls[1]).toMatchObject({ number: 2, suit: 'stripe' });
     expect(paid(() => g.getState().reroll())).toBe(2);
     g.setState({ chips: 1 });
     expect(paid(() => g.getState().reroll())).toBe(0);
@@ -275,6 +306,21 @@ describe('transforms', () => {
     expect(shiftSkipEight(15, 1)).toBe(1);
     expect(shiftSkipEight(15, 3)).toBe(3);
     expect(bumpUp({ number: 15, suit: 'stripe' })).toEqual({ number: 2, suit: 'solid' });
+  });
+
+  it('respray swaps the suit and keeps the number', () => {
+    const solid15 = { number: 15, suit: 'solid' as const };
+    expect(respray({ number: 15, suit: 'stripe' })).toEqual(solid15);
+    expect(respray(solid15)).toEqual({ number: 15, suit: 'stripe' });
+    expect(respray({ number: 8, suit: 'eight' })).toEqual({ number: 8, suit: 'eight' });
+    // the other suit cards still swap the suit of a resprayed ball, and a new number brings its usual suit
+    expect(suitFlip(solid15)).toEqual({ number: 7, suit: 'stripe' });
+    expect(tableWash([{ id: 15, ...solid15 }], 'stripe')).toEqual({ 15: { number: 7, suit: 'stripe' } });
+    expect(bumpUp(solid15)).toEqual({ number: 2, suit: 'solid' });
+    expect(dropAndCash(solid15).next).toEqual({ number: 13, suit: 'stripe' });
+    const balls = freshRunBalls();
+    expect(applyBallTransform('respray', balls[14], EMPTY_STREAK)?.next).toMatchObject({ id: 15, ...solid15 });
+    expect(applyBallTransform('respray', balls[7], EMPTY_STREAK)).toBeNull();
   });
 
   it('wild eight, mirror ball, dial in, table wash', () => {
@@ -568,15 +614,14 @@ describe('undo rollback before shooting', () => {
 
   it('a card with nothing to pick plays blank, and comes back to hand if a target returns', () => {
     const g = useGameStore;
-    // 11 is the only stripe left
-    const runBalls = freshRunBalls().map((b) => (b.number > 8 && b.id !== 11 ? { ...b, number: b.number - 8, suit: 'solid' as const } : b));
-    const hand = [{ uid: 'x', cardId: 'fresh_coat' }, { uid: 'y', cardId: 'fresh_coat', finish: 'foil' as const }];
+    // 3 is the only solid left
+    const runBalls = freshRunBalls().map((b) => (b.number < 8 && b.id !== 3 ? { ...b, suit: 'stripe' as const } : b));
+    const hand = [{ uid: 'x', cardId: 'racing_stripe' }, { uid: 'y', cardId: 'racing_stripe', finish: 'foil' as const }];
     g.setState({ runBalls, hand, turnSnapshot: { ...g.getState().turnSnapshot!, runBalls, hand } });
 
     g.getState().playCard('x');
-    expect(g.getState().targeting?.cardId).toBe('fresh_coat'); // a stripe is up, so it has to be picked
-    g.getState().pickTarget(11);
-    g.getState().confirmTargeting();
+    expect(g.getState().targeting?.cardId).toBe('racing_stripe'); // a solid is up, so it has to be picked
+    g.getState().pickTarget(3);
     const before = g.getState().runBalls;
 
     expect(g.getState().playCard('y')).toBe(true);
@@ -585,7 +630,7 @@ describe('undo rollback before shooting', () => {
     expect(g.getState().chalk).toBe(1);
     expect(g.getState().runBalls).toEqual(before);
 
-    g.getState().unplayCard('x'); // the 11 is a stripe again
+    g.getState().unplayCard('x'); // the 3 is a solid again
     expect(g.getState().played).toEqual([]);
     expect(g.getState().hand.map((c) => c.uid).sort()).toEqual(['x', 'y']);
     expect(g.getState().chalk).toBe(3);
@@ -612,6 +657,22 @@ describe('undo rollback before shooting', () => {
     expect(st.played).toHaveLength(0);
   });
 
+  it('Respray plays on a ball for the run, and remembers its suit once potted', () => {
+    const g = useGameStore;
+    g.setState({ hand: [{ uid: 'r', cardId: 'respray' }], chalk: 3 });
+    g.getState().playCard('r');
+    expect(g.getState().pickTarget(8)).toBe(false);
+    g.getState().pickTarget(15);
+    g.getState().pickTarget(3); // up to 2, and each goes its own way
+    expect(g.getState().chalk).toBe(2);
+    expect(g.getState().runBalls[14]).toMatchObject({ number: 15, suit: 'solid' });
+    expect(g.getState().runBalls[2]).toMatchObject({ number: 3, suit: 'stripe' });
+    g.getState().fireShot(0);
+    const ids = g.getState().tableIds.filter((id) => id !== 15);
+    g.getState().resolveShot({ pots: [pot(15, 0, { suit: 'solid' })], cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: 15 }, ids);
+    expect(g.getState().potted).toEqual([{ number: 15, suit: 'solid' }]);
+  });
+
   it('cancelling targeting spends no Chalk', () => {
     const s = useGameStore.getState();
     s.playCard('a');
@@ -629,12 +690,12 @@ describe('break shot', () => {
     const ids = Array.from({ length: 15 }, (_, i) => i + 1);
     const none = { pots: [], cushionHitsByBall: {}, totalCushionHits: 0, totalCollisions: 0, scratch: false, earlyEightPotted: false, struckCount: {}, firstContactId: null };
     expect(st().isBreak).toBe(true);
-    st().fireShot(0);
+    expect(st().fireShot(0).powerMultiplier).toBe(BREAK_POWER);
     expect(st().shotsLeft).toBe(7);
     st().resolveShot(none, ids);
     st().endScoring(ids);
     expect(st().isBreak).toBe(false);
-    st().fireShot(0);
+    expect(st().fireShot(0).powerMultiplier).toBe(1);
     expect(st().shotsLeft).toBe(6);
   });
 });
@@ -774,6 +835,35 @@ describe('old saves', () => {
     expect([0, 1, 2, 3].map((h) => hintOf(h))).toEqual([0, 1, 1, TOUR.length]);
     expect(hintOf(3, 3)).toBe(3);
   });
+
+  it('a duel from before the two choices were split keeps its cards and deals', () => {
+    for (const level of [0, 1, 2] as const) {
+      const { stakes: _, ...old } = { ...useGameStore.getState(), mode: 'devil' as const, level };
+      expect(migrateSave(old as never, 5)).toMatchObject({ level, stakes: level });
+    }
+  });
+
+  it('Fresh Coat in an old save becomes Respray, wherever it is', () => {
+    useGameStore.getState().newRun('devil');
+    const s = useGameStore.getState();
+    const coat = { uid: 'old', cardId: 'fresh_coat', finish: 'foil' as const };
+    const shop = { cards: [{ cardId: 'fresh_coat', price: 5, sold: false }], relics: [], modifier: { modifier: 'gold' as const, price: 5, sold: false }, repaintUsed: false, removalUsed: false, rerolls: 0 };
+    const old = { ...s, deck: [coat], hand: [coat], discard: [coat], played: [coat], shop, turnSnapshot: { ...s.turnSnapshot!, hand: [coat] }, bench: { ...s.bench!, deck: [coat] } };
+    const now = migrateSave(old, 4);
+    expect(JSON.stringify(now)).not.toContain('fresh_coat');
+    expect([now.hand[0], now.bench!.deck[0], now.turnSnapshot!.hand[0]]).toEqual(Array(3).fill({ ...coat, cardId: 'respray' }));
+    expect(now.shop!.cards[0].cardId).toBe('respray');
+    expect(migrateSave({ ...old, bench: null, turnSnapshot: null, shop: null }, 4).hand[0].cardId).toBe('respray');
+  });
+
+  it('a save from before Respray keeps the balls potted so far, on both sides of a duel', () => {
+    useGameStore.getState().newRun('devil');
+    const { potted: _, bench, ...s } = useGameStore.getState();
+    const { potted: _b, ...theirs } = bench!;
+    const old = { ...s, pottedNumbers: [3, 12], bench: { ...theirs, pottedNumbers: [8] } };
+    const now = migrateSave(old as never, 3);
+    expect([now.potted, now.bench!.potted]).toEqual([[3, 12].map(ident), [ident(8)]]);
+  });
 });
 
 describe('the Bouncer', () => {
@@ -908,7 +998,7 @@ describe('what a shot pays', () => {
   });
 
   it('a card played over a Table Wash works on the ball you see', () => {
-    hold(['table_wash', 'bump_up', 'fresh_coat', 'suit_flip']);
+    hold(['table_wash', 'bump_up', 'respray', 'suit_flip']);
     st().playCard('h0');
     st().chooseWash('stripe');
     st().playCard('h1');
@@ -916,8 +1006,8 @@ describe('what a shot pays', () => {
     st().confirmTargeting();
     const ball = st().runBalls[2];
     expect([ball.number, st().tempOverrides[3]]).toEqual([13, undefined]);
-    expect(st().playCard('h2')).toBe(true); // everything is a stripe now, so there is plenty to coat
-    expect(st().targeting?.cardId).toBe('fresh_coat');
+    expect(st().playCard('h2')).toBe(true);
+    expect(st().targeting?.cardId).toBe('respray');
     expect(st().played.map((p) => p.changed?.includes(3))).toEqual([true, true]);
   });
 
@@ -1007,7 +1097,7 @@ describe('what a shot pays', () => {
     const streak: RunStreakState = { rackRunSequence: [{ number: 4, suit: 'solid' }], lastPottedNumber: 4 };
     expect(scoreShot(input([], { scratch: true, played: ['mulligan_chalk'], streak })).nextStreak).toEqual(streak);
     const side = pot(5, 0, { pocketType: 'side' });
-    const r = scoreShot(input([side], { relics: ['corner_lover', 'solid_ground', 'straight_flush'], streak, pottedNumbers: [4] }));
+    const r = scoreShot(input([side], { relics: ['corner_lover', 'solid_ground', 'straight_flush'], streak, potted: [4].map(ident) }));
     expect(r.mult).toBeCloseTo(2);
   });
 });
@@ -1190,7 +1280,7 @@ describe("Devil's Dealing", () => {
   };
 
   it('swaps seats every shot and settles when whoever is behind runs out', () => {
-    st().newRun('devil', 1);
+    st().newRun('devil', 1, 'chalked', 1);
     expect([st().phase, st().turn, st().shotsLeft]).toEqual(['AIMING', 'you', DUEL_SHOTS]);
     const hand = st().hand;
     const chips = st().chips;
@@ -1211,8 +1301,8 @@ describe("Devil's Dealing", () => {
     expect([st().phase, st().hasRun, st().turn]).toEqual(['GAME_OVER', false, 'you']);
   });
   it('the Devil starts soft, gets worse every rack, and keeps up with endless targets', () => {
-    for (const level of [0, 1, 2] as const) {
-      const cuts = Array.from({ length: 15 }, (_, i) => devilAt(level, i + 1).cut);
+    for (const stakes of [0, 1, 2] as const) {
+      const cuts = Array.from({ length: 15 }, (_, i) => devilAt(1, stakes, i + 1).cut);
       expect(cuts[0]).toBeLessThan(1);
       expect(cuts.every((c, i) => !i || c >= cuts[i - 1])).toBe(true);
       expect(cuts[14] / cuts[11]).toBeCloseTo(targetFor(4, 2) / targetFor(3, 2), 0);
@@ -1253,12 +1343,37 @@ describe("Devil's Dealing", () => {
   });
   it('never offers Gold teeth to a deck that cannot feel it', () => {
     for (let i = 0; i < 80; i++) {
-      st().newRun('devil', 2); // three cards in the deck
+      st().newRun('devil', 0, 'chalked', 2); // three cards in the deck
       expect(st().deal).not.toBe('gold_teeth');
     }
   });
-  it('offers a deal on Hard, and the curse only lasts the rack', () => {
+  it('what he brings and how good he is are separate choices', () => {
+    for (const level of [0, 1, 2] as const) {
+      const brings = ([0, 1, 2] as const).map((stakes) => {
+        st().newRun('devil', level, 'chalked', stakes);
+        return [st().level, devils(st())!.deck.length > 0, st().phase];
+      });
+      expect(brings).toEqual([[level, false, 'AIMING'], [level, true, 'AIMING'], [level, true, 'DEAL']]);
+    }
+    for (let n = 1; n <= 12; n++) {
+      const [easy, normal, hard] = ([0, 1, 2] as const).map((l) => devilAt(l, 0, n).aim);
+      expect(easy > normal && normal > hard).toBe(true);
+    }
+  });
+  it('Hard always takes his best shot, Easy any of his best four', () => {
     st().newRun('devil', 2);
+    const w = new PhysicsWorld();
+    const at = [[0, 60, 60], [3, 180, 40], [12, 200, 90], [5, 100, 30], [9, 150, 80]];
+    w.balls = at.map(([id, x, y]) => makeBall(id, x, y));
+    useGameStore.setState({ isBreak: false, tableIds: [3, 12, 5, 9] });
+    const picks = ([0, 1, 2] as const).map((level) => {
+      const shots = Array.from({ length: 60 }, () => createBot(w, () => 1).choose(level).shot);
+      return new Set(shots.map((s) => `${s.ballId} ${s.pocket}`)).size;
+    });
+    expect(picks).toEqual([4, 2, 1]);
+  });
+  it('offers a deal when the stakes say so, and the curse only lasts the rack', () => {
+    st().newRun('devil', 0, 'chalked', 2);
     expect(st().phase).toBe('DEAL');
     useGameStore.setState({ deal: 'blood_money' });
     st().answerDeal(true);
@@ -1315,7 +1430,7 @@ describe('first-game tour', () => {
     expect(TOUR[st().hint]).toBe('combos');
     useGameStore.setState({ phase: 'AIMING' });
     expect(tourStep(st())).toBeNull();
-    useGameStore.setState({ pottedNumbers: [4] });
+    useGameStore.setState({ potted: [4].map(ident) });
     expect(tourStep(st())).toBe('combos');
     next();
     expect(tourStep(st())).toBe('recap');

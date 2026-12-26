@@ -9,6 +9,7 @@ import { CardView } from './CardView';
 import { ComboBoard } from './ComboBoard';
 import { ClassicDock } from './Duel';
 import { SpinControl } from './SpinControl';
+import { WuxiaDock } from './Wuxia';
 
 const DEAL_MS = 110; // between two cards
 const SHOOT = touch ? 'Drag on the table to aim, then pull the bar to shoot' : 'Pull back to shoot';
@@ -105,6 +106,7 @@ export function HandDock() {
 
   if (s.phase === 'MENU') return null;
   if (s.mode === 'classic') return <ClassicDock />;
+  if (s.mode === 'wuxia') return <WuxiaDock />;
   const play = (uid: string) => {
     const from = slots.current.get(uid)!.getBoundingClientRect();
     if (!s.play(uid)) return;

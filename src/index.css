@@ -1785,6 +1785,9 @@ body:has(#combos:popover-open) .tour .ball-tag {
   rotate: -1deg;
   background-color: #fbeac4;
 }
+.ticket-big {
+  zoom: 1.16;
+}
 .ticket-mark {
   width: 92px;
   min-height: 92px;
@@ -2021,4 +2024,274 @@ body:has(#combos:popover-open) .tour .ball-tag {
   inset: 0 auto auto 100vw;
   translate: none;
   transform: translate(calc(var(--app-w) - 100% - 116px), calc(var(--app-h) - 100% - 8px));
+}
+
+/* Wuxia. The brush font holds only the characters the game shows, see docs/superpowers/specs/wuxia-assets. */
+@font-face {
+  font-family: Brush;
+  src: url('./assets/brush.woff2') format('woff2');
+}
+.brush {
+  font-family: Brush, serif;
+}
+/* four bills in a row have to fit without scrolling */
+@media (max-width: 1160px) {
+  html:not([data-phone]) .bills {
+    zoom: 0.86;
+  }
+}
+@media (max-width: 960px) {
+  html:not([data-phone]) .bills {
+    zoom: 0.68;
+  }
+}
+.qi {
+  width: 28px;
+  height: 28px;
+  border: 1.5px dashed rgb(127 216 232 / 0.45);
+  border-radius: 50%;
+}
+.qi-full {
+  border: 0;
+  background: radial-gradient(circle at 35% 30%, #f2feff, #7fd8e8 35%, #1d7f9c 75%, #0c4a63);
+  box-shadow: 0 0 10px 1px rgb(90 200 225 / 0.45);
+}
+.qi-small {
+  width: 11px;
+  height: 11px;
+  border-width: 1px;
+}
+.qi-small.qi-full {
+  box-shadow: none;
+}
+.move-art {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 8 / 5;
+}
+.move-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.move-tile {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 112px;
+  flex-direction: column;
+  overflow: hidden;
+  color: #ffeed2;
+  text-align: left;
+  background: #10102a;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 2px #3a3868,
+    0 5px 12px rgb(0 0 0 / 0.5);
+  transition: translate 150ms var(--ease-out);
+}
+.move-tile .move-art {
+  min-height: 0;
+  width: 100%;
+  flex: 1;
+  aspect-ratio: auto;
+}
+.move-tile:hover:not(:disabled) {
+  translate: 0 -5px;
+}
+.move-tile-on {
+  translate: 0 -5px;
+  box-shadow:
+    0 0 0 3px #ffd34d,
+    0 0 18px 2px rgb(255 211 77 / 0.5);
+}
+.move-tile-poor {
+  filter: grayscale(0.85) brightness(0.6);
+}
+.move-cost {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  padding: 3px 4px;
+  background: rgb(16 16 42 / 0.85);
+  border-radius: 8px;
+}
+.move-name {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 3px 8px 1px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 15px;
+}
+.move-tip {
+  position: absolute;
+  z-index: 50;
+  bottom: 100%;
+  left: 50%;
+  width: 232px;
+  margin-bottom: 12px;
+  padding: 12px 14px 10px;
+  translate: -50% 0;
+  color: #2a1a0e;
+  background: linear-gradient(160deg, #f3ead6, #dfcfae);
+  border-radius: 3px;
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.55);
+  pointer-events: none;
+  visibility: hidden;
+}
+.move-slot:hover .move-tip,
+.move-slot:has(:focus-visible) .move-tip {
+  visibility: visible;
+}
+.move-slot:has(.move-tile-on) .move-tip {
+  visibility: hidden; /* the table is needed now */
+}
+.scroll-tile {
+  display: flex;
+  width: 176px;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 12px 8px;
+  color: #2a1608;
+  background:
+    radial-gradient(circle, rgb(90 50 10 / 0.13) 0.6px, transparent 1px) 0 0 / 4px 4px,
+    #ecd9b0;
+  border-block: 7px solid #8c1518;
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.5);
+  transition: translate 160ms var(--ease-out);
+}
+.scroll-tile .brush {
+  color: #96201a;
+}
+.scroll-tile:hover:not(:disabled),
+.scroll-tile:focus-visible {
+  translate: 0 -5px;
+  background-color: #fbeac4;
+}
+.scroll-tile:disabled {
+  filter: grayscale(1) brightness(0.62);
+}
+.pick-tile {
+  display: flex;
+  width: 212px;
+  flex-direction: column;
+  text-align: left;
+  color: #2a1608;
+  background: #ecd9b0;
+  box-shadow: 0 6px 14px rgb(0 0 0 / 0.5);
+}
+.pick-tile .move-art {
+  aspect-ratio: 8 / 3.6;
+}
+.pick-tile-on {
+  outline: 4px solid #ffd34d;
+}
+.pick-tile:disabled {
+  filter: grayscale(0.9) brightness(0.65);
+}
+.move-show {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgb(6 5 16 / 0.62);
+  animation: veil-in 120ms;
+}
+.move-show > * {
+  position: absolute;
+}
+.move-band {
+  inset: 26% -4%;
+  overflow: hidden;
+  rotate: -4deg;
+  background: #10102a;
+  border-block: 5px solid #ffd34d;
+  animation: band-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+.move-band-art {
+  position: absolute;
+  inset: -30% 4% -30% 44%;
+  aspect-ratio: auto;
+  rotate: 4deg;
+  mask: linear-gradient(90deg, transparent, #000 22%);
+}
+.move-shout {
+  inset: 0 48% 0 5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  rotate: -4deg;
+  text-align: center;
+}
+.move-shout .brush {
+  display: flex;
+  white-space: nowrap;
+  color: #ffd34d;
+  font-size: min(108px, 8.4vw);
+  line-height: 1;
+}
+.move-shout .brush span {
+  animation: name-slam 260ms cubic-bezier(0.2, 0, 0.2, 1) backwards;
+}
+@keyframes band-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes name-slam {
+  from {
+    opacity: 0;
+    transform: scale(3.4) rotate(-14deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .move-show,
+  .move-band,
+  .move-shout .brush span {
+    animation: none;
+  }
+}
+[data-phone] .move-tile {
+  height: 46px;
+}
+[data-phone] .move-name {
+  display: none;
+}
+[data-phone] .move-cost {
+  right: 2px;
+  top: auto;
+  bottom: 2px;
+  padding: 1px 2px;
+}
+[data-phone] .qi:not(.qi-small) {
+  width: 22px;
+  height: 22px;
+}
+[data-phone] .qi-small {
+  width: 8px;
+  height: 8px;
+}
+/* a phone has no hover: the note is up while the tile is held */
+[data-phone] .move-tip {
+  bottom: auto;
+  left: auto;
+  right: 100%;
+  top: 0;
+  margin: 0 10px 0 0;
+  translate: none;
+}
+[data-touch] .move-slot .move-tip {
+  visibility: hidden;
+}
+[data-touch] .move-slot:active .move-tip {
+  visibility: visible;
 }

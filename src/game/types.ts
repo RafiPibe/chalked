@@ -5,11 +5,13 @@ export type Finish = 'foil' | 'shiny' | 'shadow';
 export type Archetype = 'physics' | 'chaos' | 'scoring' | 'rule' | 'transform';
 export type PocketType = 'corner' | 'side';
 
-export type Mode = 'chalked' | 'devil' | 'classic';
+export type Mode = 'chalked' | 'devil' | 'classic' | 'wuxia';
 /** Easy, Normal, Hard: for the Devil and the Classic bot. */
 /** Devil's Dealing: one shot each at any ball, or solids and stripes with another shot for potting your own. */
 export type Rules = 'chalked' | 'classic';
 export type Level = 0 | 1 | 2;
+/** What the Devil brings to the table: just a cue, his cards, or cards and deals. */
+export type Stakes = 0 | 1 | 2;
 export type Side = 'you' | 'bot';
 
 export type Phase =
@@ -25,7 +27,7 @@ export type Phase =
 
 /** A persistent object ball slot. `id` never changes; number/suit are mutable. */
 export interface RunBall {
-  id: number; // 1..15 (cue ball is 0 and never in runBalls)
+  id: number; // 1..15, more on a Wuxia trial table (cue ball is 0 and never in runBalls)
   originalNumber: number;
   originalSuit: Suit;
   number: number;
@@ -80,6 +82,25 @@ export interface ShotMods {
   feltFrictionMultiplier: number;
   bouncyRestitution: number;
   volatileShockwave: boolean;
+  /** cm that every pocket reaches further. */
+  wide?: number;
+  /** Wuxia: the ultimate this shot is, or carries. */
+  wuxia?: MoveShot;
+}
+
+export type MoveId = 'flash' | 'scorpion' | 'cow' | 'sway' | 'monkey' | 'kick' | 'bear' | 'dragon';
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+/** Everything a move needs to play out the same way twice. */
+export interface MoveShot {
+  move: MoveId;
+  path?: Pt[]; // Monkey: the line drawn. Flash Step: its two holes
+  tilt?: Pt[]; // Shake the Head: which way the table leaned, 5 times a second, up to now. The dragon: which way it was led, 10 times
+  seed?: number; // Bear
 }
 
 export interface PottedBall {
@@ -135,9 +156,10 @@ export interface ScoringInput {
   relics: string[]; // relic ids in slot order
   finishes: { finish: Finish; name: string; relicSlot?: number }[]; // on the played cards, then on the relics
   streak: RunStreakState;
-  pottedNumbers: number[]; // by earlier shots this rack
+  potted: Ident[]; // by earlier shots this rack
   glassPolishUsed: boolean;
   transformedIds: number[];
+  racedIds: number[]; // of those, the ones Racing Stripe changed
   lastShot: boolean; // no shots left after this one
   chipsHeld: number;
   coinHeads: boolean; // for Double or Nothing, flipped by the caller
