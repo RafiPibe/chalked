@@ -118,6 +118,12 @@ export interface PvpShot {
 /** What the other player is doing with the cue. */
 export type PvpAim = Omit<PvpShot, 'cue' | 'seed' | 'tilt'> & { cue: Pt | null };
 
+/** The first thing a browser says. */
+export interface Hello {
+  t: 'join';
+  key: string; // made up by the browser, and kept to get the same seat back
+  v: number; // its PROTOCOL
+}
 export type ClientMsg =
   | { t: 'ban' | 'pick'; move: MoveId }
   | { t: 'rematch' | 'leave' }
@@ -134,7 +140,8 @@ export type RoomMsg =
   | { t: 'steer'; tilt: Pt[] }
   | ({ t: 'settled'; skipped: boolean } & Pick<RoomView, 'n' | 'table' | 'rack'> & PvpRuling)
   | { t: 'clock'; left: number }
-  | { t: 'rival'; here: boolean };
+  | { t: 'rival'; here: boolean }
+  | { t: 'refused'; why: 'full' | 'version' | 'missing' };
 
 const MAX_POINTS = 50;
 const num = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;
@@ -147,14 +154,20 @@ const isAim = (v: any): v is PvpAim =>
   (v.cue === null || isPt(v.cue)) && (v.move === undefined || isMove(v.move)) && (v.pocket === undefined || (Number.isInteger(v.pocket) && num(v.pocket, 0, POCKETS.length - 1))) && (v.path === undefined || isPts(v.path));
 const isTable = (v: any): v is Table => !!v && (v.cue === null || isPt(v.cue)) && Array.isArray(v.balls) && v.balls.length <= 15 && v.balls.every((b: any) => isPt(b) && Number.isInteger((b as any).id));
 
-/** What came in over the wire, or null if it is not a message. Nothing past this has to doubt its shape. */
-export function readMessage(text: string): ClientMsg | null {
-  let m: any;
+const parsed = (text: string): any => {
   try {
-    m = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     return null;
   }
+};
+export function readHello(text: string): Hello | null {
+  const m = parsed(text);
+  return m && m.t === 'join' && typeof m.key === 'string' && num(m.key.length, 8, 64) && typeof m.v === 'number' ? m : null;
+}
+/** What came in over the wire, or null if it is not a message. Nothing past this has to doubt its shape. */
+export function readMessage(text: string): ClientMsg | null {
+  const m = parsed(text);
   const ok: Record<ClientMsg['t'], () => boolean> = {
     ban: () => isMove(m.move),
     pick: () => isMove(m.move),
@@ -220,7 +233,7 @@ export interface RoomStep {
   send: { to: Seat; msg: RoomMsg }[];
   wakeAt: number | null;
   seat?: Seat; // of who joined
-  refused?: 'full' | 'version';
+  refused?: Exclude<Extract<RoomMsg, { t: 'refused' }>['why'], 'missing'>;
   empty?: boolean; // nobody came back, throw the room away
 }
 
