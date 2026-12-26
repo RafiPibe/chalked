@@ -14,7 +14,7 @@ import { SpinControl } from './SpinControl';
 export const anyThree = (): MoveId[] => shuffle(DUEL_POOL.map((m) => m.id)).slice(0, DUEL_MOVES);
 
 /** A move's picture, with its name brushed over it. */
-function MoveArt({ move, className = '' }: { move: MoveDef; className?: string }) {
+export function MoveArt({ move, className = '' }: { move: MoveDef; className?: string }) {
   return (
     <span className={`move-art ${className}`} aria-hidden>
       <img src={`${import.meta.env.BASE_URL}wuxia/${move.id}.svg`} alt="" draggable={false} />
@@ -22,7 +22,7 @@ function MoveArt({ move, className = '' }: { move: MoveDef; className?: string }
   );
 }
 
-function Qi({ n, of = QI_MAX, small }: { n: number; of?: number; small?: boolean }) {
+export function Qi({ n, of = QI_MAX, small }: { n: number; of?: number; small?: boolean }) {
   return (
     <span className={`flex ${small ? 'gap-0.5' : 'gap-1.5'}`} aria-hidden>
       {Array.from({ length: of }, (_, i) => (
@@ -43,8 +43,8 @@ const Stars = ({ n, className = '' }: { n: number; className?: string }) => (
 );
 
 // ── Setting up ──────────────────────────────────────────────────────
-export type WuxiaStep = 'game' | 'trial' | 'rival' | 'moves';
-export const WUXIA_TITLE: Record<WuxiaStep, string> = { game: 'Which way?', trial: 'Pick a table', rival: 'How good is your rival?', moves: `Pick ${DUEL_MOVES} moves` };
+export type WuxiaStep = 'game' | 'trial' | 'rival' | 'moves' | 'friend';
+export const WUXIA_TITLE: Record<WuxiaStep, string> = { game: 'Which way?', trial: 'Pick a table', rival: 'How good is your rival?', moves: `Pick ${DUEL_MOVES} moves`, friend: 'Play a friend' };
 
 /** Loads Wuxia's sounds and plays its tune for as long as it is on screen. */
 export function WuxiaTune() {
@@ -85,6 +85,25 @@ export function Ladder({ onStart }: { onStart: (setup: WuxiaSetup) => void }) {
   );
 }
 
+/** What is on a .pick-tile. */
+export function MoveCard({ move: m }: { move: MoveDef }) {
+  return (
+    <>
+      <MoveArt move={m} />
+      <span className="flex flex-1 flex-col p-2.5">
+        <span className="flex items-start justify-between gap-2">
+          <span className="font-display text-[21px] leading-[0.95]">{m.name}</span>
+          <span className="mt-1">
+            <Qi n={m.cost} of={m.cost} small />
+          </span>
+        </span>
+        <span className="mt-1 text-[12px] leading-4 phone:text-[14px]">{m.text}</span>
+      </span>
+      <span className="sr-only">{`Costs ${m.cost} Qi`}</span>
+    </>
+  );
+}
+
 /** Three of the seven for a duel. */
 export function PickMoves({ onStart }: { onStart: (moves: MoveId[]) => void }) {
   const [picks, setPicks] = useState<MoveId[]>([]);
@@ -107,17 +126,7 @@ export function PickMoves({ onStart }: { onStart: (moves: MoveId[]) => void }) {
                 setPicks(on ? picks.filter((id) => id !== m.id) : [...picks, m.id]);
               }}
             >
-              <MoveArt move={m} />
-              <span className="flex flex-1 flex-col p-2.5">
-                <span className="flex items-start justify-between gap-2">
-                  <span className="font-display text-[21px] leading-[0.95]">{m.name}</span>
-                  <span className="mt-1">
-                    <Qi n={m.cost} of={m.cost} small />
-                  </span>
-                </span>
-                <span className="mt-1 text-[12px] leading-4 phone:text-[14px]">{m.text}</span>
-              </span>
-              <span className="sr-only">{`Costs ${m.cost} Qi`}</span>
+              <MoveCard move={m} />
             </button>
           );
         })}

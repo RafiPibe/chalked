@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canUse, isCode, makeCode, newRoom, other, passTurn, PROTOCOL, PVP, PVP_POOL, readMessage, settlePvp, startDuel, stepRoom, useMove, WAIT, type ClientMsg, type Duel, type PvpShot, type Room, type RoomEvent, type RoomMsg, type RoomStep, type Seat, type Table } from '../src/game/pvp';
+import { DRAGON } from '../src/game/physics';
 import type { MoveId } from '../src/game/types';
 
 const duel = (over: Partial<Duel> = {}): Duel => ({ ...startDuel([['flash', 'cow', 'bear'], ['sway', 'kick', 'dragon']], 0), isBreak: false, ...over });
@@ -319,7 +320,7 @@ describe('PvP room: playing', () => {
     const r = room();
     r.draft(['flash', 'cow', 'bear'], ['sway', 'kick', 'dragon']);
     r.play();
-    r.play([1, 2]);
+    r.play([1, 2, 3]);
     r.play();
     r.ready();
     r.say(1, { t: 'shot', n: 3, shot: { ...hit, cue: { x: 40, y: 40 }, move: 'sway', power: 0 } });
@@ -328,6 +329,21 @@ describe('PvP room: playing', () => {
     r.say(0, { t: 'steer', tilt: [{ x: 0, y: 0 }] }); // the watcher does not steer
     expect(r.told(0)).toEqual([{ t: 'steer', tilt: [{ x: 1, y: 0 }, { x: 0, y: 1 }] }]);
     expect(r.join('a').send[0]).toMatchObject({ to: 0, msg: { t: 'room', room: { shot: { move: 'sway', tilt: [{ x: 1, y: 0 }, { x: 0, y: 1 }] } } } });
+  });
+
+  it('takes the steering of a whole dragon flight, and wants the seed of its blast', () => {
+    const r = room();
+    r.draft(['flash', 'cow', 'dragon'], ['sway', 'kick', 'bear']);
+    r.play([1, 2, 3]);
+    r.play();
+    r.ready();
+    const fly = (seed?: number) => r.say(0, { t: 'shot', n: 2, shot: { ...hit, cue: { x: 40, y: 40 }, move: 'dragon', power: 0, seed } });
+    fly();
+    expect(r.s.step).toBe('aim');
+    fly(7);
+    const samples = Math.round(DRAGON.secs / DRAGON.every);
+    for (let i = 0; i < samples; i += 5) r.say(0, { t: 'steer', tilt: Array(5).fill({ x: 1, y: 0 }) });
+    expect(r.s.shot!.tilt).toHaveLength(samples);
   });
 
   it('skips a turn when nothing comes, a moment after zero', () => {

@@ -6,6 +6,9 @@ import { MOVES, type WuxiaSetup } from '../game/wuxia';
 import { BallSwatch } from './BallSwatch';
 import { Ball, Cube, Rays } from './CardArt';
 import { BossIcon } from './RelicIcon';
+import { PVP_URL } from '../net/pvp';
+import { usePvpStore } from '../store/pvpStore';
+import { Friend } from './Pvp';
 import { anyThree, Ladder, PickMoves, WUXIA_TITLE, WuxiaTune, type WuxiaStep } from './Wuxia';
 
 const K = 'var(--k)';
@@ -185,9 +188,10 @@ const HOW: Record<'devil' | 'classic' | 'wuxia', { text: string; mark: ReactNode
   })),
 };
 
-const WUXIA: { id: 'trial' | 'rival'; name: string; text: string; mark: string }[] = [
+const WUXIA: { id: 'trial' | 'rival' | 'friend'; name: string; text: string; mark: string }[] = [
   { id: 'trial', name: 'Solo trial', text: `Eight tables, each with its own shape. Clear every ball before your shots run out, and learn all ${MOVES.length} moves on the way.`, mark: '独' },
   { id: 'rival', name: 'Master duel', text: 'You and a rival, three moves each. First to pot 8 balls takes the round, best of 3.', mark: '决' },
+  ...(PVP_URL ? [{ id: 'friend' as const, name: 'Play a friend', text: 'Online, with a room code. Ban a move, draft three each, and knock each other out.', mark: '斗' }] : []),
 ];
 
 const RULES: { id: Rules; name: string; text: string; mark: ReactNode }[] = [
@@ -207,15 +211,18 @@ const RULES: { id: Rules; name: string; text: string; mark: ReactNode }[] = [
 
 const inkVars = ([g, k, w, a, b]: Bill['inks']) => ({ '--g': g, '--k': k, '--w': w, '--a': a, '--b': b }) as CSSProperties;
 
+/** Came in by a link, or back after a refresh, and has not seen the end of it. */
+const inRoom = () => !!(usePvpStore.getState().code || usePvpStore.getState().problem);
+
 /** Bills for the four games, taped up over the table. All but Chalked then ask what kind of game it should be. */
 export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Level, rules?: Rules, stakes?: Stakes, wuxia?: WuxiaSetup) => void; onBack: () => void }) {
-  const [picked, setPicked] = useState<'devil' | 'classic' | 'wuxia' | null>(null);
+  const [picked, setPicked] = useState<'devil' | 'classic' | 'wuxia' | null>(() => (inRoom() ? 'wuxia' : null));
   const [rules, setRules] = useState<Rules | null>(null); // the Devil asks this first, then what he brings, then the difficulty
   const [stakes, setStakes] = useState<Stakes | null>(null);
-  const [step, setStep] = useState<WuxiaStep>('game'); // Wuxia only
+  const [step, setStep] = useState<WuxiaStep>(() => (inRoom() ? 'friend' : 'game')); // Wuxia only
   const [rival, setRival] = useState<Level>(0);
   const wuxia = picked === 'wuxia';
-  const tall = step === 'trial' || step === 'moves'; // two rows of tiles only just fit on a phone
+  const tall = step === 'trial' || step === 'moves' || (wuxia && step === 'game' && WUXIA.length > 2); // only just fits on a phone
   const bill = BILLS.find((b) => b.mode === picked);
 
   // each bill lands with a slap, see .bill in index.css
@@ -225,6 +232,7 @@ export function ModeWall({ onStart, onBack }: { onStart: (mode: Mode, level?: Le
     return () => slaps.forEach(clearTimeout);
   }, [picked]);
 
+  if (step === 'friend') return <Friend onBack={() => setStep('game')} />;
   return (
     <div className={`wall flex flex-col items-center gap-7 ${tall ? 'phone:gap-2' : 'phone:gap-5'}`}>
       <h2 className={`chalked font-display text-[72px] leading-[0.8] ${tall ? 'phone:text-[48px]' : ''}`}>{wuxia ? WUXIA_TITLE[step] : picked === 'devil' ? (!rules ? 'Whose rules?' : stakes === null ? 'What does he bring?' : 'How bad do you want it?') : picked ? 'How good is the bot?' : 'Pick a game'}</h2>

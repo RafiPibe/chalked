@@ -6,6 +6,8 @@ import { LEVELS } from '../game/content';
 import type { Level, Mode, Rules, Stakes } from '../game/types';
 import type { WuxiaSetup } from '../game/wuxia';
 import { inShot, useGameStore, venueName } from '../store/gameStore';
+import { PVP_URL } from '../net/pvp';
+import { usePvpStore } from '../store/pvpStore';
 import { Help } from './Help';
 import { Index } from './Index';
 import { ModeWall } from './ModeWall';
@@ -81,7 +83,7 @@ export function TitleScreen() {
       saved: s.saved && (s.wuxia ? wuxiaName(s.wuxia, s.level) : s.mode === 'classic' ? `Classic, ${LEVELS[s.level].toLowerCase()} bot` : `${s.mode === 'devil' ? "Devil's Dealing, " : ''}${venueName(s.venueIndex)}, rack ${s.rackIndex + 1} of 3`),
     })),
   );
-  const [view, setView] = useState<View>('main');
+  const [view, setView] = useState<View>(() => (usePvpStore.getState().code || usePvpStore.getState().problem ? 'modes' : 'main'));
   const [open, setOpen] = useState<'index' | 'help' | null>(null);
   if (phase !== 'MENU') return null;
   const start = (mode: Mode, level?: Level, rules?: Rules, stakes?: Stakes, wuxia?: WuxiaSetup) => {
@@ -146,7 +148,7 @@ export function TitleScreen() {
             <div key="replace" className="text-center">
               <Heading>Start over?</Heading>
               <Ink order={1}>
-                <p className="mt-3 text-[15px] leading-6">There is room for one saved game. Yours ({saved}) is lost once a new one starts.</p>
+                <p className="mt-3 text-[15px] leading-6">There is room for one saved game. Yours ({saved}) is lost once a new one starts.{PVP_URL && ' Playing a friend online leaves it alone.'}</p>
               </Ink>
               <Ink order={2} className="mt-6">
                 <Item primary autoFocus onClick={() => setView('main')}>

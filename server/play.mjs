@@ -108,7 +108,7 @@ const scenes = {
     let at = both[0].room;
     for (let i = 0; i < 40 && (at.winner ?? null) === null; i++) {
       const { up, qi, moves } = at.duel;
-      const table = moves[up].find((m) => ['bear', 'sway', 'dragon'].includes(m) && !at.duel.carried && qi[up] >= (m === 'sway' ? 2 : 3));
+      const table = moves[up].find((m) => ['bear', 'sway', 'dragon'].includes(m) && !at.duel.carried && qi[up] >= 3);
       const balls = (at.table?.balls ?? rack).length;
       const r = await turn(both, at, Math.min(balls, table ? 6 : 3), table && { move: table, seed: 5 });
       say('match', `turn ${at.duel.turn}: ${'AB'[up]} ${table ?? 'shot'}, ${r.damage} damage, health ${r.duel.health.join(' to ')}, Qi ${r.duel.qi.join(' to ')}${r.again ? ', still to shoot' : ''}${r.rerack ? ', new rack' : ''}`);

@@ -564,6 +564,14 @@ export function adoptSave() {
   adopting = false;
 }
 
+/** To the title screen with the run put aside just as it is, balls rolling or not: a friend's room was opened over it. */
+export function parkRun() {
+  const s = useGameStore.getState();
+  if (s.phase === 'MENU') return;
+  if (s.hasRun) useGameStore.setState({ phase: 'MENU', saved: s.phase });
+  else s.quitToMenu();
+}
+
 /** Relics sell back for half their shop price, between shots or in the shop. */
 export const relicSellPrice = (id: string, finish?: Finish) => Math.floor(((RELIC_BY_ID[id]?.price ?? 0) + finishPrice(finish)) / 2);
 /** Every Shadow relic brings its own slot, a Trophy Shelf brings one more than that. */

@@ -112,7 +112,7 @@ export interface PvpShot {
   move?: MoveId;
   pocket?: number; // Scorpion
   path?: Pt[]; // Monkey, Flash Step
-  seed?: number; // Bear
+  seed?: number; // Bear, Dragon
   tilt?: Pt[]; // Shake the Head, Dragon: filled in by the room as it is steered
 }
 /** What the other player is doing with the cue. */
@@ -143,7 +143,8 @@ export type RoomMsg =
   | { t: 'rival'; here: boolean }
   | { t: 'refused'; why: 'full' | 'version' | 'missing' };
 
-const MAX_POINTS = 50;
+const MAX_POINTS = 50; // in one message
+const MAX_TILT = 200; // in one move, the longest being the dragon: 8 seconds, 10 a second
 const num = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;
 const isPt = (v: any): v is Pt => !!v && num(v.x, -TABLE_W, TABLE_W * 2) && num(v.y, -TABLE_W, TABLE_W * 2);
 const isPts = (v: unknown): v is Pt[] => Array.isArray(v) && v.length <= MAX_POINTS && v.every(isPt);
@@ -371,7 +372,8 @@ export function stepRoom(state: Room, event: RoomEvent, now: number, rnd: () => 
     if (!canUse(d, s.move)) return false;
     if (s.move === 'flash') return s.path?.length === 2;
     if (s.move === 'monkey') return !!s.path && s.path.length > 1;
-    return s.move === 'scorpion' ? s.pocket !== undefined : s.move !== 'bear' || s.seed !== undefined;
+    if (s.move === 'scorpion') return s.pocket !== undefined;
+    return (s.move !== 'bear' && s.move !== 'dragon') || s.seed !== undefined;
   }
   /** Every ball that was up is now either still up or potted, once, and the cue ball is there unless it was potted. */
   function adds(m: Report): boolean {
@@ -406,7 +408,7 @@ export function stepRoom(state: Room, event: RoomEvent, now: number, rnd: () => 
         return;
       }
       case 'steer':
-        if (!up || r.step !== 'roll' || !r.shot!.tilt || r.shot!.tilt.length + m.tilt.length > MAX_POINTS) return;
+        if (!up || r.step !== 'roll' || !r.shot!.tilt || r.shot!.tilt.length + m.tilt.length > MAX_TILT) return;
         r.shot!.tilt.push(...m.tilt);
         send.push({ to: theirs, msg: { t: 'steer', tilt: m.tilt } });
         return;
