@@ -8,6 +8,7 @@ import shop from '../assets/help/shop.webp';
 import win from '../assets/help/win.webp';
 import { unlockAudio } from '../game/audio';
 import { BASE_CHALK } from '../game/config';
+import { PVP } from '../game/pvp';
 import { useGameStore } from '../store/gameStore';
 import { TAP, touch } from '../viewport';
 
@@ -75,6 +76,7 @@ export function Help({ onClose }: { onClose: () => void }) {
         </div>
         <p className="mt-4 text-[13px] text-fg-2">In Classic there are no points: pot your solids or stripes, then the 8. A foul lets the other side place the cue ball anywhere: potting the cue ball, hitting nothing, hitting the wrong ball first, or reaching no rail. {TAP} the table to skip a score count.</p>
         <p className="mt-2 text-[13px] text-fg-2">In Wuxia, balls you pot without a move give you Qi, and Qi pays for moves. {TAP} a move under the table, do what the note says, and it goes off with your shot. Flash Step, Shake the Head, Bear Shakes its Fur and Coiling Dragon of the North use no shot. The solo trial is eight tables to clear in a few shots each. In a duel, first to 8 balls takes the round.</p>
+        <p className="mt-2 text-[13px] text-fg-2">Play a friend in Wuxia with a room code or link. Ban a move each, then take turns picking three. You have {PVP.health} health each and one shot a turn: every ball you pot hurts your friend, at most {PVP.cap} a turn. Pot the cue ball and that shot hurts you instead. When the clock runs out, it shoots for you.</p>
       </div>
       {/* shows that there is more below */}
       <div className="pointer-events-none sticky bottom-0 hidden h-8 bg-linear-to-t from-black/60 phone:block" aria-hidden />

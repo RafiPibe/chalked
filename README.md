@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-Open the address it prints, usually http://localhost:5173. There is no server or account: your run is saved in the browser's `localStorage`. **Save and quit** in the menu goes back to the title screen, where **Continue** picks the run up again. There is one save, shared by all four modes.
+Open the address it prints, usually http://localhost:5173. There is no account: your run is saved in the browser's `localStorage`. **Save and quit** in the menu goes back to the title screen, where **Continue** picks the run up again. There is one save, shared by all four modes. Matches against a friend are not saved.
 
 Other commands:
 
@@ -32,7 +32,31 @@ npm run preview    # serve the built version
 npm run balance    # a bot plays full runs and prints win rates (options in scripts/balance.ts)
 ```
 
-It deploys to Vercel as a static Vite site with no extra config.
+The game deploys to Vercel as a static Vite site.
+
+### Playing a friend locally
+
+Online matches need the room server in `server/`. Run it in a second terminal, next to `npm run dev`:
+
+```bash
+cd server
+npm install
+npm run dev        # http://localhost:8787, where the game looks for it by default
+npm test           # plays whole matches against the running server
+```
+
+Open the game in two browser windows. No Cloudflare account is needed for this.
+
+### Deploying the room server
+
+It is a Cloudflare Worker with one Durable Object per room, and fits the free plan.
+
+1. In the Cloudflare account that has the domain, go to **Workers & Pages**, **Create application**, **GitHub**, and pick this repo. Name it `chalked-room`, with root directory `server`, no build command, and `npx wrangler deploy` to deploy. Every push to `main` then deploys it. Under **Build watch paths**, `server/*` and `src/game/*` are enough.
+2. In Vercel, set `VITE_PVP_URL` to `https://room.faraihanrafia.com` and deploy the game again, as the address is built in. Without it, **Play a friend** stays hidden.
+
+The domain is set in `server/wrangler.jsonc`. It is not a free `workers.dev` address because some networks in Indonesia block those.
+
+The server only lets in the address in `GAME` in `server/wrangler.jsonc`, and localhost. Vercel's preview links cannot connect. Raise `PROTOCOL` in `src/game/pvp.ts` when a change to the messages would break older pages: they are then asked to refresh.
 
 ## How the game works
 
@@ -44,6 +68,11 @@ It deploys to Vercel as a static Vite site with no extra config.
 - **Wuxia**: pool with eight kung fu moves, paid for with Qi. No cards, relics or shop.
   - **Solo trial**: eight tables, each laid out in its own shape. Clear every ball before your shots run out. Every 2 balls give 1 Qi, unless a move potted them, and each table teaches a new move.
   - **Master duel**: you and a rival bring three moves each. First to pot 8 balls takes the round, best of 3. Every ball gives 1 Qi, unless a move potted it.
+  - **Play a friend**: an online match by room code or link.
+    1. You each ban one of the eight moves in secret. If you differ, a coin picks which ban counts.
+    2. You take turns picking moves until you both have three. A move goes to one player only, and whoever picks second shoots first.
+    3. You have 20 health each and get one shot a turn, pot or not. Every ball deals 1 damage, at most 8 a turn, and 2 from turn 21. Pot the cue ball and the balls from that shot hurt you instead.
+    4. When the clock runs out, your shot goes off by itself. Lose the connection and you have 60 seconds to come back.
 
 ### A Chalked run
 
@@ -110,11 +139,28 @@ Hover over a ball, or hold it on touch, to see what it does. **Combos** shows th
 | `src/game/classic.ts` | Rules of 8-ball: fouls, groups, who shoots next |
 | `src/game/wuxia.ts` | Wuxia's moves, Qi, table shapes and rules |
 | `src/game/wuxiaShow.ts` | Canvas drawing for the moves |
+| `src/game/pvp.ts` | Rules and messages of a match against a friend, shared by the game and the server |
+| `src/net/pvp.ts`, `src/store/pvpStore.ts` | The connection to the room, and what the game knows about it |
+| `src/components/Pvp.tsx` | Room, ban, draft and result screens |
+| `server/` | The room server |
 | `src/game/bot.ts` | Picks shots for the Devil, the Classic bot and the Wuxia rival |
 | `src/game/audio.ts` | Sound effects and music |
 | `src/store/gameStore.ts` | Zustand run state, card plays + undo snapshot, shop, persistence |
 | `src/components/` | React UI (HUD, dock, tooltip, shop, inspector, overlays) |
 | `scripts/balance.ts` | Bot that plays full runs on the real store and physics; used to set target scores and item strength |
+
+## Art and sound still to make
+
+Matches against a friend use stand-ins for these:
+
+| What | Now | Where |
+| --- | --- | --- |
+| Ban stamp, and the marks on picked moves | CSS | `.move-mark` in `src/index.css` |
+| Coin, both faces | CSS | `.coin` in `src/index.css` |
+| Health bar | CSS | `.health` in `src/index.css` |
+| Hit effect when a player takes damage | Only the bar moves | `Health` in `src/components/Pvp.tsx` |
+| Tick for the last 5 seconds | The clock changes colour, with no sound | `PvpScore` in `src/components/Pvp.tsx` |
+| Sound when your friend joins the room | None | `Lobby` in `src/components/Pvp.tsx` |
 
 ## Credits
 

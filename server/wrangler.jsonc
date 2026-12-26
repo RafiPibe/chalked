@@ -5,6 +5,9 @@
   "compatibility_date": "2026-12-01",
   // the game's address. Localhost may always come in
   "vars": { "GAME": "https://chalked-game.vercel.app" },
+  // a real domain, as some networks block workers.dev. It has to be in the same Cloudflare account
+  "routes": [{ "pattern": "room.faraihanrafia.com", "custom_domain": true }],
+  "workers_dev": false,
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "DuelRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DuelRoom"] }],
   "dev": { "port": 8787 }
