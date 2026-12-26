@@ -1,7 +1,7 @@
 import { PROTOCOL, type ClientMsg, type RoomMsg } from '../game/pvp';
 
 /** The room server (server/). Without an address there is no online play, and nothing in the game offers it. */
-export const PVP_URL: string = import.meta.env.VITE_PVP_URL ?? (import.meta.env.DEV ? 'http://localhost:8787' : '');
+export const PVP_URL: string = (import.meta.env.PVP_URL ?? (import.meta.env.DEV ? 'http://localhost:8787' : '')).replace(/\/$/, '');
 
 /** Makes a room and gives its code. Throws when the server cannot be reached. */
 export async function createRoom(timer: number): Promise<string> {

@@ -52,7 +52,7 @@ Open the game in two browser windows. No Cloudflare account is needed for this.
 It is a Cloudflare Worker with one Durable Object per room, and fits the free plan.
 
 1. In the Cloudflare account that has the domain, go to **Workers & Pages**, **Create application**, **GitHub**, and pick this repo. Name it `chalked-room`, with root directory `server`, no build command, and `npx wrangler deploy` to deploy. Every push to `main` then deploys it. Under **Build watch paths**, `server/*` and `src/game/*` are enough.
-2. In Vercel, set `VITE_PVP_URL` to `https://room.faraihanrafia.com` and deploy the game again, as the address is built in. Without it, **Play a friend** stays hidden.
+2. In Vercel, set `PVP_URL` to `https://room.faraihanrafia.com` and deploy the game again, as the address is built in. Without it, **Play a friend** stays hidden.
 
 The domain is set in `server/wrangler.jsonc`. It is not a free `workers.dev` address because some networks in Indonesia block those.
 
