@@ -1,7 +1,7 @@
 import { TABLE_H, TABLE_W } from './config';
 import type { Head } from './physics';
 import type { Pt } from './types';
-import { chance, clamp, put } from './wuxiaShow';
+import { chance, clamp, out, put } from './wuxiaShow';
 
 /** The dragon itself, for the move that sets it loose and for the show after a win. In cm, like the rest of Wuxia. */
 type Ctx = CanvasRenderingContext2D;
@@ -127,6 +127,48 @@ export function drawSerpent(ctx: Ctx, rings: Head[], h: Head, t: number, gulps: 
   ctx.restore();
   put(ctx, 'dragon-head', HEAD_W, 0.4, 0.566);
   ctx.restore();
+}
+
+// ── The bang at the end of the move ─────────────────────────────────
+export const SHATTER = 1.7; // seconds until the table is whole again
+const GRID = [7, 4];
+/** `whole` paints the table with its rails. Its pieces fly off, hang there, and slam back into place. */
+export function drawShatter(ctx: Ctx, s: number, whole: () => void) {
+  const away = s < 0.9 ? out(s / 0.35) : 1 - clamp((s - 0.9) / (SHATTER - 1)) ** 3;
+  const [nx, ny] = GRID;
+  const [w, h] = [TABLE_W + 60, TABLE_H + 60];
+  // corners shared by the pieces around them, the outer ones on the edge
+  const corner = (i: number, j: number): Pt => ({
+    x: -30 + (w * (i + (i % nx ? (chance(i * 9 + j) - 0.5) * 0.8 : 0))) / nx,
+    y: -30 + (h * (j + (j % ny ? (chance(i * 5 + j + 60) - 0.5) * 0.8 : 0))) / ny,
+  });
+  ctx.fillStyle = '#120e0b';
+  ctx.fillRect(-400, -400, 1100, 1000);
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < ny; j++) {
+      const [p, q, r, t] = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)];
+      const c = { x: (p.x + q.x + r.x + t.x) / 4, y: (p.y + q.y + r.y + t.y) / 4 };
+      const n = i * 7 + j;
+      const far = away * (0.35 + 0.5 * chance(n + 20));
+      ctx.save();
+      ctx.translate(c.x + (c.x - TABLE_W / 2) * far, c.y + (c.y - TABLE_H / 2) * far * 1.3);
+      ctx.rotate((chance(n) - 0.5) * 2.4 * away);
+      const big = 1 - 0.25 * away * chance(n + 40);
+      ctx.scale(big, big);
+      ctx.translate(-c.x, -c.y);
+      ctx.beginPath();
+      for (const k of [p, q, r, t]) ctx.lineTo(k.x, k.y);
+      ctx.closePath();
+      ctx.save();
+      ctx.clip();
+      whole();
+      ctx.restore();
+      ctx.globalAlpha = Math.min(1, away * 4);
+      ctx.strokeStyle = '#ff9a3c';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+    }
 }
 
 // ── After a win: it loops its way across the table and is gone ──────

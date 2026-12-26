@@ -9,13 +9,14 @@ What changed after playing it. This list wins over anything below that says othe
   - Its show runs 2.6 s after the name: night falls, the hole tears across the table in six jumps while a giant monk leaves copies of himself, then it bursts, throws the cue ball up at the lamp and drops it. Reduced motion keeps the plain hole.
   - Scorpion takes every ball within 80 cm of its pocket, rolling or still, never the cue ball. It costs 2 Qi.
   - Cow pots every ball in a wide cone behind the first one, and the cow is 78 cm wide.
-  - Shake the Head tilts harder, lasts 6 s and the pockets are a little wider while it lasts.
+  - Shake the Head costs 3 Qi, tilts harder, lasts 6 s and the pockets are a little wider while it lasts.
   - Its show: the cloth is a sea in a storm that piles up on the low side, a monk rides the cue ball, and lions come out of the pockets to bite the balls. Lightning brings 4 more lions at 1.9 s and a parade of 18 at 3.8 s, and a great wave breaks at 5.3 s. The picture tilts, rolls and doubles. Reduced motion keeps the two lions and the dial.
-  - Monkey and Prodigal Kick pot what the cue ball touches. The kicked ball is 5 times its size.
+  - Monkey and Prodigal Kick pot what the cue ball touches. The kicked ball is 7 times its size for about 4 s, never rolls slower than 400 cm/s, and pots about 7 balls in 10.
   - Bear pots about half the balls.
 - Table 8 teaches an eighth move, 北方盘龙 Coiling Dragon of the North: 3 Qi, a table move, uses no shot.
-  - A dragon comes out of the cue ball and chases the pearl you hold for 5 s. It eats every ball within 8 cm of its nose, about 24 of the 45 with an ordinary hand, grows 8 cm with each, and lands early when the table is empty. A mouse leads it without a press, a finger has to be held down.
+  - A dragon comes out of the cue ball and chases the pearl you hold for 8 s. It eats every ball within 8 cm of its nose, about 33 of the 45 with an ordinary hand, grows 8 cm with each, and lands early when the table is empty. A mouse leads it without a press, a finger has to be held down.
   - Its show: northern lights and snow, lanterns and firecrackers on the rails, monks who carry it, a count on the cloth, and at the end it coils up over the whole table.
+  - 1.3 s later it blows the table apart. The table breaks into 28 pieces and slams back together, and every ball left, the cue ball too, is thrown outwards at 280 to 620 cm/s. This is part of the shot: what drops counts. The cue ball cannot drop.
   - It is not in the duel, where one of them could win a round **(my call)**.
   - It is saved and replayed like Shake the Head, as the way it was led 10 times a second.
 - The dragon after a win is the same dragon, not a still picture: 4.7 s, looping across the table from the right, swallowing what is left, and off on the left.
@@ -83,7 +84,7 @@ Qi costs are first guesses for the balance bot to correct.
 | 闪身步 Flash Step | 1 | choose a spot | the cue ball drops into a black hole and comes out there, then you shoot |
 | 跟蝎子招手 Wave to the Scorpion | 1 | choose a pocket, then shoot | a scorpion behind it pulls in balls rolling near it |
 | 隔山打牛 Hit the Cow Across the Mountain | 1 | shoot | the first ball hit stays put and the ball behind it takes the full force |
-| 摇头晃脑 Shake the Head | 2 | drag to steer for 6 seconds | lion heads on the rails, the table tilts, every ball rolls downhill |
+| 摇头晃脑 Shake the Head | 3 | drag to steer for 6 seconds | lion heads on the rails, the table tilts, every ball rolls downhill |
 | 猴子绕花线 Monkey Weaves the Thread | 2 | draw a line from the cue ball | the cue ball follows the line and knocks away what it meets |
 | 浪子踢球 Prodigal Kick | 3 | aim | a foot boots the cue ball, it grows huge and rolls through the rack |
 | 狗熊哆嗦毛 Bear Shakes its Fur | 3 | nothing | three shakes, the table cracks, every ball is thrown around |

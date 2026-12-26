@@ -235,7 +235,8 @@ describe('the moves on the table', () => {
   it('Dragon flies where it is led, eats what it meets and nothing else, and leaves the cue ball', () => {
     const w = put([60, 63], [100, 63 + DRAGON.reach - 1], [140, 63], [140, 63 + DRAGON.reach + 4], [20, 20]);
     w.steer = { x: 1, y: 0 };
-    fire(w, mods({ move: 'dragon' }), 0);
+    w.beginShot(1, 0, 0, { x: 0, y: 0 }, mods({ move: 'dragon' }), plain);
+    while (w.landed === null) w.tick();
     expect(w.telemetry.pots.map((p) => p.id)).toEqual([1, 2]);
     expect(w.telemetry.scratch).toBe(false);
     expect(w.cue()).toMatchObject({ x: 60, y: 63, onTable: true });
@@ -243,12 +244,27 @@ describe('the moves on the table', () => {
     for (const p of w.flight) expect(p.x >= 0 && p.x <= TABLE_W && p.y >= 0 && p.y <= TABLE_H).toBe(true);
   });
 
+  it('Dragon blows what it left everywhere, and the cue ball never drops', () => {
+    for (let seed = 0; seed < 8; seed++) {
+      const w = crowd();
+      const n = w.objectBalls().length;
+      w.beginShot(-1, 0, 0, { x: 0, y: 0 }, mods({ move: 'dragon', seed }), plain); // led nowhere, into the rail
+      while (w.moveTime !== null) w.tick();
+      expect(w.objectBalls().length).toBeGreaterThan(n / 2);
+      expect(w.balls.filter((b) => b.onTable).every((b) => Math.hypot(b.vx, b.vy) > 50)).toBe(true); // some have already hit each other
+      expect(w.events.filter((e) => e.type === 'blast')).toHaveLength(1);
+      settle(w);
+      expect(w.isSettled()).toBe(true);
+      expect(w.telemetry.scratch).toBe(false);
+    }
+  });
+
   it('Dragon lands as soon as there is nothing left to eat, and stays out of duels', () => {
     const w = put([60, 63], [90, 63]);
     w.steer = { x: 1, y: 0 };
     w.beginShot(1, 0, 0, { x: 0, y: 0 }, mods({ move: 'dragon' }), plain);
     for (let i = 0; i < 60; i++) w.tick();
-    expect(w.isSettled()).toBe(true);
+    expect(w.landed).not.toBe(null);
     expect(DUEL_POOL.map((m) => m.id)).not.toContain('dragon');
   });
 
@@ -333,7 +349,8 @@ describe('a game of Wuxia in the store', () => {
     expect(st()).toMatchObject({ shotsLeft, wuxia: { qi: { you: 2 }, toward: 0 } }); // no shot used, and nothing back for the 4
     expect(st().armMove('cow')).toBe(false);
     expect(st().armMove('flash')).toBe(false);
-    expect(st().armMove('sway')).toBe(true);
+    useGameStore.setState({ wuxia: { ...st().wuxia!, qi: you(3) } });
+    expect(st().armMove('sway')).toBe(true); // a table move is no part of the shot
     st().armMove(null);
     expect(st().fireShot(0, shot).wuxia).toBeUndefined();
     st().resolveWuxia({ pots: [], scratch: false }, ids(1));
