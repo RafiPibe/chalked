@@ -29,3 +29,6 @@ Thumbs.db
 
 # playwright / local tooling
 .playwright-mcp/
+
+# Claude plans and recordings
+.claude/
