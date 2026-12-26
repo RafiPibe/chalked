@@ -45,7 +45,7 @@ const MOVE_CLIPS: Record<MoveId | 'finish' | 'rival', [clip: string, at: number]
   monkey: [['gong', 0], ['monkey', 0.12], ['chant-monkey', 1.5]],
   kick: [['gong', 0], ['name-kick', 0.12], ['chant-kick', 1.4], ['boom', 1.15]],
   bear: [['gong', 0], ['name-bear', 0.12], ['chant-bear', 1.4]],
-  dragon: [['gong', 0], ['shout', 0.12], ['chant-rival', 1.4]],
+  dragon: [['gong', 0], ['shout', 0.12], ['chant-rival', 1.4], ['chant-rival', 5.2]],
   finish: [['shout', 0], ['boom-tail', 0.5]],
   rival: [['chant-rival', 0.3]],
 };

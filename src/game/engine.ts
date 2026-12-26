@@ -9,7 +9,7 @@ import { AMBER, CHALK_BLUE, drawBall, drawBumper, drawCoin, drawCueStick, drawRa
 import { formatChips, nextTargetNumbers } from './scoring';
 import type { LineItem, MoveId, MoveShot, Phase, Pt, ShotMods, Spin } from './types';
 import { canArm, isTableMove, layoutShape, smoothPath, TABLES } from './wuxia';
-import { drawFinish, drawSerpent, FINISH, finishAt, spine } from './wuxiaDragon';
+import { drawFinish, drawSerpent, drawShatter, FINISH, finishAt, SHATTER, spine } from './wuxiaDragon';
 import { COW, drawBear, drawBite, drawBlast, drawBlink, drawBolts, drawCow, drawDodger, drawFoot, drawHole, drawLane, drawLean, drawLions, drawPack, drawRider, drawRift, drawScorpion, drawSea, drawSplit, drawStorm, drawSweep, drawThread, drawTrails, drawVortex, drawWave, flashZoom, flood, loadArt, OPEN, rift, riftShift, SEA } from './wuxiaShow';
 import { type Act, COW_SHOW, dragonLength, drawPearl, FIN, isWild, wildCam, wildOver, wildUnder } from './wuxiaWild';
 import { pointIn, touch } from '../viewport';
@@ -738,6 +738,14 @@ export class GameEngine {
         shakeScreen(e.n === 2 ? 16 : 9);
         for (const b of this.world.objectBalls()) this.dust(b.x, b.y, 2, 'rgba(255,217,138,0.5)');
         break;
+      case 'blast':
+        sfx.burst();
+        sfx.thunder();
+        sfx.volatileBoom();
+        if (still()) break;
+        this.jolt(26);
+        for (const b of this.world.balls) if (b.onTable) this.sparks(b.x, b.y, 8, b.id % 2 ? '#ffd34d' : '#ff7a3c');
+        break;
       case 'through': {
         const far = this.world.balls.find((b) => b.id === e.id)!;
         const d = Math.hypot(far.x - e.x, far.y - e.y) || 1;
@@ -845,7 +853,14 @@ export class GameEngine {
   /** The balls are done, but the show is not. */
   private performing() {
     if (this.cow && this.cow.t < (still() ? COW.secs : COW_SHOW.secs)) return true; // still in the air
+    if (this.show?.move === 'dragon' && !still()) return this.boom() < SHATTER;
     return !!this.show && !still() && isWild(this.show.move) && this.show.move !== 'cow' && this.show.fin < FIN;
+  }
+
+  /** Seconds since the dragon blew the table apart, below 0 before. */
+  private boom() {
+    const { landed, time } = this.world;
+    return landed === null ? -1 : time - landed - DRAGON.coil;
   }
 
   /** A move has sent a ball flying. */
@@ -909,7 +924,7 @@ export class GameEngine {
 
     if (q.move === 'cow') return; // it has its own end
     if (q.fin >= 0) q.fin += step;
-    else if (q.move === 'scorpion' ? this.world.isSettled() : this.world.moveTime === null) {
+    else if (q.move === 'scorpion' ? this.world.isSettled() : q.move === 'dragon' ? this.world.landed !== null : this.world.moveTime === null) {
       q.fin = 0;
       this.jolt(18);
       sfx.burst();
@@ -927,7 +942,7 @@ export class GameEngine {
     return {
       at, t: this.time, fin: q.fin, cue: this.world.cue()!, from: q.from, dir: { x: this.aim.dirX, y: this.aim.dirY }, path: mods.wuxia?.path ?? [],
       pocket: mods.magneticPocketId === null ? null : POCKETS[mods.magneticPocketId], cow: this.cow, taken: balls.filter((b) => b.onTable && b.to !== null),
-      hits: q.hits, track: q.track, eaten: q.eaten, gulp: q.gulp, head: this.world.head, flight: this.world.flight, pearl: this.pearlAt(),
+      hits: q.hits, track: q.track, eaten: q.eaten, gulp: q.gulp, head: this.world.head, flight: this.world.flight, pearl: this.pearlAt(), boom: this.boom(),
     };
   }
 
@@ -1000,7 +1015,7 @@ export class GameEngine {
 
   /** You are the one leaning the table or leading the dragon, or are about to. */
   private steering() {
-    return (this.show?.move === 'sway' || this.show?.move === 'dragon') && store().turn === 'you' && this.world.moveTime !== null;
+    return (this.show?.move === 'sway' || this.show?.move === 'dragon') && store().turn === 'you' && this.world.moveTime !== null && this.world.landed === null;
   }
 
   private steerTo(p: Pt | null) {
@@ -1034,7 +1049,7 @@ export class GameEngine {
     const m = this.world.mods.wuxia;
     if (!m?.tilt) return;
     const unsaved = m.tilt.length - (store().shot?.mods.wuxia?.tilt?.length ?? 0);
-    if (unsaved >= (m.move === 'dragon' && this.world.moveTime !== null ? 5 : 1)) store().steerShot([...m.tilt]); // twice a second will do for the dragon: every save redraws the page
+    if (unsaved >= (m.move === 'dragon' && this.world.landed === null ? 5 : 1)) store().steerShot([...m.tilt]); // twice a second will do for the dragon: every save redraws the page
   }
 
   /** Is there a shot to line up, or does the chosen move want something else first? */
@@ -1785,6 +1800,7 @@ export class GameEngine {
       ctx.translate(-v.w / 2, -v.h / 2);
     }
     if (split) cm(() => drawSplit(ctx, split, () => ctx.drawImage(this.staticLayer, -v.ox / S, -v.oy / S, v.w / S, v.h / S)));
+    else if (wild?.move === 'dragon' && wild.act.boom >= 0 && wild.act.boom < SHATTER) cm(() => drawShatter(ctx, wild.act.boom, () => ctx.drawImage(this.staticLayer, -v.ox / S, -v.oy / S, v.w / S, v.h / S)));
     else ctx.drawImage(this.staticLayer, 0, 0, v.w, v.h);
     const r = BALL_R * S;
 
@@ -2180,7 +2196,7 @@ export class GameEngine {
     const { head } = this.world;
     if (show.move === 'dragon' && head) {
       drawSerpent(ctx, spine(this.world.flight, head, dragonLength(show.eaten)), head, t);
-      drawPearl(ctx, this.pearlAt(), t, 1 - Math.max(0, at) / DRAGON.secs);
+      if (this.world.landed === null) drawPearl(ctx, this.pearlAt(), t, 1 - Math.max(0, at) / DRAGON.secs);
     }
   }
 

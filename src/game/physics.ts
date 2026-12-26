@@ -60,7 +60,8 @@ export type PhysicsEvent =
   | { type: 'gulp'; x: number; y: number; id: number }
   | { type: 'volatile'; x: number; y: number; id: number }
   | { type: 'through'; x: number; y: number; id: number } // Hit the Cow: the force came out at ball `id`
-  | { type: 'quake'; n: number };
+  | { type: 'quake'; n: number }
+  | { type: 'blast' };
 
 export const defaultMods = (): ShotMods => ({
   ghostCollisionRemaining: 0,
@@ -91,12 +92,12 @@ export function makeBall(id: number, x: number, y: number, modifier: Modifier | 
 // Wuxia moves. Seconds, cm and cm/s.
 export const SWAY = { secs: 6, every: 0.2, pull: 140, wide: 2 }; // the pockets gape while it leans
 export const BEAR = { at: [0.45, 1.05, 1.65], secs: 2.2, push: [[150, 280], [190, 330], [240, 400]], split: 110, pots: 0.5 }; // share of the balls the last shake sends home
-export const KICK = { grow: 0.35, big: 5, until: 2.7, secs: 3, mass: 8, roll: 280 }; // it does not slow down below `roll` until it shrinks
+export const KICK = { grow: 0.35, big: 7, until: 3.7, secs: 4, mass: 8, roll: 400 }; // it does not slow down below `roll` until it shrinks
 export const THREAD_SPEED = 210;
 const THREAD_REACH = 4; // cm it hits past its own edge
 const THREAD_LEAVE = 0.3; // share of that it rolls on with
-/** An even hand eats about 24 of the last table's 45 balls with this, a perfect one 30. It flies for `secs` at `speed`, turns by `turn` radians a second at most and bites what comes within `reach` of its nose. */
-export const DRAGON = { secs: 5, every: 0.1, speed: 110, turn: 5, reach: 8 };
+/** An even hand eats about 33 of the last table's 45 balls with this, a perfect one 43. It flies for `secs` at `speed`, turns by `turn` radians a second at most and bites what comes within `reach` of its nose. */
+export const DRAGON = { secs: 8, every: 0.1, speed: 110, turn: 5, reach: 8, coil: 1.3, blast: [280, 620] }; // full, it coils up for `coil` seconds and then blows what it left away, at these cm/s
 export type Head = Pt & { a: number };
 /** The dragon's head a moment later, turning to the way it is led. It cannot leave the cloth. */
 export function fly(h: Head, to: Pt, dt: number): Head {
@@ -196,6 +197,8 @@ export class PhysicsWorld {
   /** The dragon's head and where it has been. */
   head: Head | null = null;
   flight: Pt[] = [];
+  /** When it was done eating, on the clock of `time`. */
+  landed: number | null = null;
   /** Seconds since a move took hold of the table, null once it has let go. The cue ball cannot be potted until then. */
   moveTime: number | null = null;
   private info: (id: number) => BallInfo = () => ({ number: 0, suit: 'solid', modifier: null, isMutated: false });
@@ -221,6 +224,7 @@ export class PhysicsWorld {
     this.mods = move ? { ...mods, wuxia: { ...move, ...((move.move === 'sway' || move.move === 'dragon') && { tilt: [...(move.tilt ?? [])] }) } } : mods; // the tilt is written to, and the store has this one
     this.moveTime = move && ['flash', 'sway', 'monkey', 'kick', 'bear', 'dragon'].includes(move.move) ? 0 : null;
     this.head = move?.move === 'dragon' ? { x: cue.x, y: cue.y, a: Math.atan2(dirY, dirX) } : null;
+    this.landed = null;
     this.flight = this.head ? [{ x: cue.x, y: cue.y }] : [];
     this.info = info;
     this.spin = { ...spin };
@@ -301,12 +305,14 @@ export class PhysicsWorld {
     } else if (m.move === 'bear') {
       BEAR.at.forEach((at, n) => from < at && t >= at && this.quake(n));
       if (t >= BEAR.secs) this.moveTime = null;
+    } else if (m.move === 'dragon' && this.landed !== null) {
+      if (this.time >= this.landed + DRAGON.coil) this.blast();
     } else if (m.move === 'dragon') {
       const h = (this.head = fly(this.head!, this.steered(from, DRAGON), dt));
       const last = this.flight[this.flight.length - 1];
       if (Math.hypot(h.x - last.x, h.y - last.y) >= 1) this.flight.push({ x: h.x, y: h.y });
       for (const b of this.balls) if (b.id && b.onTable && Math.hypot(b.x - h.x, b.y - h.y) < DRAGON.reach) this.pot(b, 0, true);
-      if (t >= DRAGON.secs || !this.objectBalls().length) this.moveTime = null;
+      if (t >= DRAGON.secs || !this.objectBalls().length) this.landed = this.time;
     } else if (m.move === 'kick') {
       const k = Math.min(1, t / KICK.grow, (KICK.secs - t) / (KICK.secs - KICK.until));
       cue.r = BALL_R * (1 + (KICK.big - 1) * Math.max(0, k));
@@ -352,6 +358,20 @@ export class PhysicsWorld {
     const k = Math.min(Math.round(secs / every) - 1, Math.floor(t / every + 1e-9));
     if (tilt!.length <= k) tilt!.push({ x: Math.round(this.steer.x * 100) / 100, y: Math.round(this.steer.y * 100) / 100 });
     return tilt![k];
+  }
+
+  /** The dragon blows the table apart: everything flies off from the middle, more or less. */
+  private blast() {
+    const rnd = seeded(this.mods.wuxia!.seed ?? 0);
+    const [min, max] = DRAGON.blast;
+    for (const b of this.balls.filter((o) => o.onTable).sort((p, q) => p.id - q.id)) {
+      const a = Math.atan2(b.y - TABLE_H / 2, b.x - TABLE_W / 2) + (rnd() - 0.5) * 2;
+      const v = min + rnd() * (max - min);
+      b.vx = Math.cos(a) * v;
+      b.vy = Math.sin(a) * v;
+    }
+    this.moveTime = null;
+    this.events.push({ type: 'blast' });
   }
 
   /** One shake of the bear: every ball jumps some way, and on the last the two halves of the table throw them apart. */
@@ -420,9 +440,9 @@ export class PhysicsWorld {
     this.resolveCushions(dt);
   }
 
-  /** The cue ball cannot be potted while a move has the table, or a scorpion sits at it. */
+  /** The cue ball cannot be potted while a move has the table, a scorpion sits at it, or the dragon has blown it away. */
   private shutTo(b: SimBall) {
-    return b.id === 0 && (this.moveTime !== null || this.mods.wuxia?.move === 'scorpion');
+    return b.id === 0 && (this.moveTime !== null || this.mods.wuxia?.move === 'scorpion' || this.mods.wuxia?.move === 'dragon');
   }
 
   private capturePockets() {

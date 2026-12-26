@@ -29,6 +29,7 @@ export interface Act {
   head: Head | null; // Dragon
   flight: Pt[]; // where its head has been
   pearl: Pt; // what it chases
+  boom: number; // since it blew the table apart, below 0 before
 }
 
 export const FIN = 1.5; // how long a finale takes
@@ -964,8 +965,11 @@ export function drawPearl(ctx: Ctx, p: Pt, t: number, left: number) {
 /** How long it is after `n` balls, in cm. */
 export const dragonLength = (n: number) => 55 + 8 * n;
 
+/** The bang takes the scenery with it. */
+const northern = (a: Act) => clamp(a.at / 0.3) * (a.boom < 0 ? 1 : clamp(1 - a.boom / 0.1));
+
 function dragonUnder(ctx: Ctx, a: Act) {
-  const k = shown(a);
+  const k = northern(a);
   if (k <= 0) return;
   cloth(ctx, () => {
     ctx.globalAlpha = k;
@@ -995,10 +999,51 @@ function dragonUnder(ctx: Ctx, a: Act) {
   });
 }
 
+/** The dragon, the lanterns and the monks go everywhere. */
+function bang(ctx: Ctx, a: Act) {
+  const s = a.boom;
+  ctx.save();
+  if (s < 0.75) {
+    // a ball of fire
+    ctx.globalAlpha = clamp((0.75 - s) / 0.4);
+    at(ctx, MID.x, MID.y, a.t, () => star(ctx, 135 * out(s / 0.3), 17, [RED, '#ff8a2a', GOLD]));
+  }
+  ctx.globalAlpha = 1;
+  rings(ctx, MID, s, [PAPER, GOLD, '#ff7a3c'], 260);
+  const far = 1 + 5 * s;
+  ctx.globalAlpha = clamp((1.1 - s) / 0.4);
+  for (let i = 0; i < 26; i++) {
+    const q = i * 2.4;
+    const l = (22 + 50 * chance(i)) * far;
+    at(ctx, MID.x + Math.cos(q) * l, MID.y + Math.sin(q) * l * 0.7, s * (chance(i + 5) - 0.5) * 30, () => (i % 2 ? lantern(ctx, 8) : put(ctx, i % 4 ? 'drunk' : 'monk', 26)));
+  }
+  // and it leaves through the roof
+  if (s < 0.9) {
+    const big = 0.55 + 7 * s * s;
+    const coil = Array.from({ length: 90 }, (_, i) => ({ x: Math.cos(i * 0.12 + a.t * 9) * (90 - i * 0.7), y: Math.sin(i * 0.12 + a.t * 9) * (55 - i * 0.4) }));
+    const [p, o] = [coil[89], coil[88]];
+    ctx.globalAlpha = clamp((0.9 - s) / 0.35);
+    at(ctx, MID.x, MID.y, s * 2, () => {
+      ctx.scale(big, big);
+      const face = { ...p, a: Math.atan2(p.y - o.y, p.x - o.x) };
+      drawSerpent(ctx, spine(coil, face, 900), face, a.t);
+    });
+  }
+  ctx.globalAlpha = clamp((1.3 - s) / 0.3);
+  at(ctx, MID.x, MID.y, -0.1, () => shout(ctx, 'BOOM!', 78 * pop(s, 0.18), GOLD));
+  if (s < 0.2) {
+    ctx.globalAlpha = 0.85 * (1 - s / 0.2);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-400, -400, 1100, 1000);
+  }
+  ctx.restore();
+}
+
 function dragonOver(ctx: Ctx, a: Act) {
   const h = a.head;
   if (!h) return;
-  const k = shown(a);
+  if (a.boom >= 0) return bang(ctx, a);
+  const k = northern(a);
   ctx.save();
   // lanterns over the rails
   if (k > 0)
@@ -1027,7 +1072,10 @@ function dragonOver(ctx: Ctx, a: Act) {
     });
     const [p, o] = [coil[149], coil[148]];
     const face = { ...p, a: Math.atan2(p.y - o.y, p.x - o.x) };
-    ctx.globalAlpha = clamp((FIN - a.fin) / 0.25);
+    ctx.translate(MID.x, MID.y);
+    const tight = 1 - 0.45 * clamp((a.fin - DRAGON.coil + 0.35) / 0.35) ** 2; // it draws itself in before the bang
+    ctx.scale(tight, tight);
+    ctx.translate(-MID.x, -MID.y);
     drawSerpent(ctx, spine(coil, face, 1200), face, a.t, [0.4, 0.9, 1.6, 2.4, 3.3].map((g) => g + a.fin));
     at(ctx, 128, TABLE_H - 16, -0.05, () => shout(ctx, a.eaten ? `${a.eaten} BALL${a.eaten > 1 ? 'S' : ''} EATEN!` : 'STILL HUNGRY', 27 * pop(a.fin - 0.25), PAPER));
     return ctx.restore();
@@ -1079,7 +1127,7 @@ export function wildCam(move: keyof typeof SHOWS, a: Act): { zoom: number; turn:
   if (a.at < 0) return { zoom: 1, turn: 0 };
   const blow = (s: number, power: number) => (s < 0 ? 0 : power * Math.exp(-s * 6));
   const k = move === 'cow' ? COW_K(a) : shown(a);
-  if (move === 'dragon') return { zoom: 1 + 0.14 * k * blow(a.fin, 1), turn: 0 }; // it is led by hand, so the table stays where it is
+  if (move === 'dragon') return { zoom: 1 + blow(a.fin, 0.12) + blow(a.boom, 0.25), turn: 0 }; // it is led by hand, so the table stays where it is
   let zoom = blow(a.fin, 0.14);
   if (move === 'kick') zoom += blow(a.at, 0.16);
   if (move === 'bear') zoom += quakes(a.at).n ? blow(quakes(a.at).since, 0.12) : 0;

@@ -18,11 +18,11 @@ export const MOVES: MoveDef[] = [
   { id: 'flash', zh: '闪身步', name: 'Flash Step', cost: 1, table: true, text: 'The cue ball goes through a hole to any spot, sucking in every ball on the way. Uses no shot.', hint: 'Pick where it comes out, past as many balls as you can' },
   { id: 'scorpion', zh: '跟蝎子招手', name: 'Wave to the Scorpion', cost: 2, text: 'A scorpion behind one pocket drags in every ball near it, rolling or not.', hint: 'Pick a pocket for the scorpion' },
   { id: 'cow', zh: '隔山打牛', name: 'Hit the Cow Across the Mountain', cost: 1, text: 'The first ball you hit stays put. Everything behind it flies into the pockets.', hint: 'Aim through one ball at the ones behind it' },
-  { id: 'sway', zh: '摇头晃脑', name: 'Shake the Head', cost: 2, table: true, text: 'The table tilts like a ship in a storm for 6 seconds and the pockets gape. You steer. Uses no shot.', hint: 'Hold the table where the balls should roll' },
+  { id: 'sway', zh: '摇头晃脑', name: 'Shake the Head', cost: 3, table: true, text: 'The table tilts like a ship in a storm for 6 seconds and the pockets gape. You steer. Uses no shot.', hint: 'Hold the table where the balls should roll' },
   { id: 'monkey', zh: '猴子绕花线', name: 'Monkey Weaves the Thread', cost: 2, text: 'Draw a line and the cue ball follows it, smashing what it meets into the pockets.', hint: 'Draw a line from the cue ball' },
   { id: 'kick', zh: '浪子踢球', name: 'Prodigal Kick', cost: 3, text: 'One boot and the cue ball grows enormous. Whatever it touches flies into a pocket.', hint: 'Aim the kick' },
   { id: 'bear', zh: '狗熊哆嗦毛', name: 'Bear Shakes its Fur', cost: 3, table: true, text: 'Three shakes, the table cracks, and half the balls jump into the pockets. Uses no shot.', hint: 'Press the table to let the bear loose' },
-  { id: 'dragon', zh: '北方盘龙', name: 'Coiling Dragon of the North', cost: 3, table: true, text: 'A dragon chases the pearl you hold for 5 seconds, eats every ball it meets and grows longer with each. Uses no shot.', hint: 'Press the table to let the dragon loose' },
+  { id: 'dragon', zh: '北方盘龙', name: 'Coiling Dragon of the North', cost: 3, table: true, text: 'A dragon chases the pearl you hold for 8 seconds, eats every ball it meets, then blows the table apart. Uses no shot.', hint: 'Press the table to let the dragon loose' },
 ];
 export const MOVE_BY_ID = Object.fromEntries(MOVES.map((m) => [m.id, m])) as Record<MoveId, MoveDef>;
 /** What a duel is fought with. The dragon eats most of a rack, so it only comes to the last table of the trial. */
