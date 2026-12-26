@@ -9,17 +9,20 @@
  *   npm run balance -- classic 200 0.6   plain 8-ball against each bot
  *   npm run balance -- trial 40 0.6      Wuxia: how often each trial table is cleared, and with how many stars (CELL=1,8 for only those tables)
  *   npm run balance -- wuxia-duel 100 0.6     Wuxia: matches won against each rival
+ *   npm run balance -- wuxia-pvp 200 0.6     Wuxia online: how long matches are, and who wins by first shooter and by move (DRAFT=dragon,bear,... drafts in that order instead of at random)
+ *   QI=0,1 COST=flash:2,cow:2 npm run balance -- wuxia-pvp 200     try other Qi to start with (first shooter, then second) and other costs
  *   TARGETS=300,700,... npm run balance  try 12 other target scores
  *   START=underdog,respray npm run balance   every run starts with these relics and cards
  *   ONLY=underdog,respray npm run balance -- items 400   test just these
  */
 import { createBot, infoFor, UNUSED } from '../src/game/bot';
-import { CLASSIC_AIM, devilAt, HEAD_SPOT, PRICES, RACKS_PER_VENUE, TARGET_SCORES } from '../src/game/config';
+import { BREAK_POWER, CLASSIC_AIM, devilAt, HEAD_SPOT, PRICES, RACKS_PER_VENUE, TARGET_SCORES } from '../src/game/config';
 import { BOSSES, CARD_BY_ID, CARDS, DEALS, FINISHES, LEVELS, RELIC_BY_ID, RELICS, shopPrice, STAKES } from '../src/game/content';
 import { legalBalls, otherGroup } from '../src/game/classic';
 import { aimedPocket, defaultMods, layoutRack, makeBall, PhysicsWorld, predictAim } from '../src/game/physics';
+import { canUse, other, PVP, PVP_POOL, settlePvp, startDuel, useMove, type Seat } from '../src/game/pvp';
 import type { CardInstance, Finish, Level, Mode, MoveId, Rules, Stakes } from '../src/game/types';
-import { canArm, DUEL_MOVES, DUEL_POOL, isTableMove, layoutShape, TABLES } from '../src/game/wuxia';
+import { canArm, DUEL_MOVES, DUEL_POOL, isTableMove, layoutShape, MOVE_BY_ID, TABLES } from '../src/game/wuxia';
 import { devils, globalRack, hasRelicRoom, shelfInUse, useGameStore } from '../src/store/gameStore';
 
 const env = (globalThis as any).process.env as Record<string, string | undefined>;
@@ -216,6 +219,104 @@ function wuxiaDuels(count: number, from: number) {
   }
 }
 
+// ── Wuxia online ────────────────────────────────────────────────────
+interface PvpLog {
+  winner: Seat | null; // null: still going after 300 shots
+  shooter: Seat; // who had the first turn
+  moves: [MoveId[], MoveId[]];
+  used: Partial<Record<MoveId | 'plain', [n: number, pots: number, damage: number]>>;
+  turns: number;
+  own: number; // turns the winner had
+  scratches: number;
+  racks: number;
+  left: number; // health the winner has left
+  longest: number; // seconds the balls rolled, at most
+}
+
+/** One match between two equal players, by the rules the room uses. */
+function pvpMatch(n: number): PvpLog {
+  seed(n);
+  const pool = PVP_POOL.map((id) => ({ id, at: Math.random() })).sort((a, b) => a.at - b.at).map((m) => m.id);
+  const banned = pool.pop()!;
+  const order = env.DRAFT ? (env.DRAFT.split(',') as MoveId[]).filter((id) => id !== banned) : pool;
+  const first: Seat = Math.random() < 0.5 ? 0 : 1; // picks first, so shoots second
+  const drafted = [0, 1].map((k) => order.filter((_, i) => i % 2 === k).slice(0, PVP.moves));
+  const shooter = other(first);
+  let d = startDuel(first ? [drafted[1], drafted[0]] : [drafted[0], drafted[1]], shooter);
+  const [qiFirst = 0, qiSecond = 0] = env.QI?.split(',').map(Number) ?? [];
+  d = { ...d, qi: shooter ? [qiSecond, qiFirst] : [qiFirst, qiSecond] };
+  st().newRun('wuxia', 1, 'chalked', 0, { game: 'duel', moves: d.moves[0], rival: d.moves[1] });
+  const out: PvpLog = { winner: null, shooter, moves: d.moves, used: {}, turns: 0, own: 0, scratches: 0, racks: 0, left: 0, longest: 0 };
+  let rack = true;
+  for (let k = 0; k < 300 && out.winner === null; k++) {
+    if (rack) {
+      const at = layoutRack(st().runBalls);
+      world.balls = [makeBall(0, HEAD_SPOT.x, HEAD_SPOT.y), ...st().runBalls.map((b) => makeBall(b.id, at.get(b.id)!.x, at.get(b.id)!.y))];
+      out.racks++;
+    }
+    const cue = world.cue()!;
+    const ids = world.objectBalls().map((b) => b.id);
+    useGameStore.setState({ isBreak: d.isBreak, tableIds: ids }); // all the bot looks at
+    if (d.ballInHand) Object.assign(cue, bot.spot((x, y) => bot.lookFrom(x, y, ids)), { onTable: true });
+    const thought = bot.considerMoves(1, d.moves[d.up].filter((id) => canUse(d, id)));
+    let r = thought.next();
+    while (!r.done) r = thought.next();
+    const plan = r.value;
+    const shot = plan ? plan.shot && bot.wobble(plan.shot) : bot.wobble(bot.choosePot(1, ids));
+    const { dx, dy, power } = shot ?? { dx: 1, dy: 0, power: 0 };
+    world.beginShot(dx, dy, power, { x: 0, y: 0 }, { ...defaultMods(), powerMultiplier: d.isBreak ? BREAK_POWER : 1, magneticPocketId: plan?.pocket ?? null, wuxia: plan ? { move: plan.move, path: plan.path, tilt: plan.tilt, seed: Math.floor(Math.random() * 1e9) } : undefined }, infoFor);
+    for (let i = 0; i < 60 * 40 && !world.isSettled(); i++) world.tick();
+    world.events = [];
+    const { pots, scratch } = world.telemetry;
+    if (scratch) cue.onTable = false;
+    const { turn } = d;
+    const ruling = settlePvp(plan ? useMove(d, plan.move) : d, { potted: pots.length, scratch, move: plan?.move, left: world.objectBalls().length });
+    const u = (out.used[plan?.move ?? 'plain'] ??= [0, 0, 0]);
+    u[0]++;
+    u[1] += pots.length;
+    u[2] += scratch ? -ruling.damage : ruling.damage;
+    out.longest = Math.max(out.longest, world.time);
+    if (scratch) out.scratches++;
+    d = ruling.duel;
+    rack = ruling.rerack;
+    if (ruling.winner !== null) Object.assign(out, { winner: ruling.winner, turns: turn, own: ruling.winner === shooter ? Math.ceil(turn / 2) : Math.floor(turn / 2), left: d.health[ruling.winner] });
+  }
+  return out;
+}
+
+function pvpReport(all: PvpLog[]) {
+  const done = all.filter((g) => g.winner !== null);
+  const pct = (a: boolean[]) => {
+    const p = avg(a.map(Number));
+    return `${(100 * p).toFixed(1)}% ±${(196 * Math.sqrt((p * (1 - p)) / (a.length || 1))).toFixed(1)}`; // 95% sure
+  };
+  const mid = (a: number[], at: number) => a.sort((x, y) => x - y)[Math.floor((a.length - 1) * at)];
+  const turns = done.map((g) => g.turns);
+  log(`${all.length} matches, aim error ${sigma}°, ${env.DRAFT ? `drafted in the order ${env.DRAFT}` : 'drafted at random'}${env.QI ? `, Qi ${env.QI}` : ''}${env.COST ? `, ${env.COST}` : ''}, ${all.length - done.length} stuck`);
+  log(`first shooter wins ${pct(done.map((g) => g.winner === g.shooter))}`);
+  log(`turns: middle ${mid(turns, 0.5)}, 1 in 10 under ${mid(turns, 0.1)}, 1 in 10 over ${mid(turns, 0.9)}, ${Math.min(...turns)} to ${Math.max(...turns)}; sudden death in ${pct(done.map((g) => g.turns >= PVP.sudden))}`);
+  log(`over before the winner's third turn: ${done.filter((g) => g.own < 3).length}; winner's turns: middle ${mid(done.map((g) => g.own), 0.5)}, fewest ${Math.min(...done.map((g) => g.own))}`);
+  log(`winner's health left ${avg(done.map((g) => g.left)).toFixed(1)}, racks ${avg(done.map((g) => g.racks)).toFixed(1)}, scratches ${avg(done.map((g) => g.scratches)).toFixed(1)}, longest shot ${Math.max(...all.map((g) => g.longest)).toFixed(1)} s`);
+  log('move       wins when owned   used a match   pots   damage a use   a Qi');
+  for (const id of [...PVP_POOL, 'plain'] as const) {
+    const [n, pots, damage] = [0, 1, 2].map((i) => done.reduce((a, g) => a + (g.used[id]?.[i] ?? 0), 0));
+    const own = id === 'plain' ? [] : done.flatMap((g) => g.moves.flatMap((m, seat) => (m.includes(id) ? [g.winner === seat] : [])));
+    const each = (v: number) => (n ? (v / n).toFixed(1) : '-');
+    log(`${id.padEnd(10)} ${(own.length ? pct(own) : '').padEnd(17)} ${(n / (own.length || done.length)).toFixed(2).padEnd(14)} ${each(pots).padEnd(6)} ${each(damage).padEnd(14)} ${id === 'plain' ? '' : each(damage / MOVE_BY_ID[id].cost)}`);
+  }
+}
+
+/** Every match has its own seed, so they are shared out over the cores and come out the same. */
+async function wuxiaPvp(count: number, from: number) {
+  const { process } = globalThis as any;
+  const { Worker, isMainThread, parentPort, workerData } = process.getBuiltinModule('node:worker_threads');
+  const play = (k: number, of: number) => Array.from({ length: count }, (_, i) => i).filter((i) => i % of === k).map((i) => pvpMatch(from + i));
+  if (!isMainThread) return parentPort.postMessage(play(workerData.k, workerData.of));
+  const of = Math.min(count, Math.max(1, process.getBuiltinModule('node:os').availableParallelism() - 4));
+  const parts = await Promise.all(Array.from({ length: of }, (_, k) => new Promise<PvpLog[]>((done, fail) => new Worker(new URL(import.meta.url), { argv: process.argv.slice(2), workerData: { k, of } }).once('message', done).once('error', fail))));
+  pvpReport(parts.flat());
+}
+
 // ── Shopping ────────────────────────────────────────────────────────
 /** How much the bot wants each thing, from the `items` report. Anything not listed is 1. */
 const WANT: Record<string, number> = {
@@ -390,7 +491,8 @@ function items(count: number, from: number) {
   }
 }
 
-// try other targets (12 numbers) without touching config
+// try other targets (12 numbers) or costs without touching the game
+env.COST?.split(',').forEach((v) => (MOVE_BY_ID[v.split(':')[0] as MoveId].cost = Number(v.split(':')[1])));
 env.TARGETS?.split(',').forEach((v, i) => (TARGET_SCORES[Math.floor(i / RACKS_PER_VENUE)][i % RACKS_PER_VENUE] = Number(v)));
 const [mode, count = mode === 'items' ? '40' : '200', err = '0.6', from = '1', rules = 'chalked'] = (globalThis as any).process.argv.slice(2) as [string, string, string, string, Rules];
 sigma = Number(err);
@@ -400,4 +502,5 @@ else if (mode === 'deals') deals(Number(count), Number(from));
 else if (mode === 'classic') classics(Number(count), Number(from));
 else if (mode === 'trial') trials(Number(count), Number(from));
 else if (mode === 'wuxia-duel') wuxiaDuels(Number(count), Number(from));
+else if (mode === 'wuxia-pvp') void wuxiaPvp(Number(count), Number(from));
 else runs(Number(count), Number(from));

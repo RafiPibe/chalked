@@ -162,7 +162,7 @@ export function startWuxia(setup: WuxiaSetup): WuxiaState {
 
 export const canPay = (w: WuxiaState, side: Side, id: MoveId) => w.moves[side].includes(id) && w.qi[side] >= MOVE_BY_ID[id].cost;
 /** One shot carries one move, and Flash Step is good for one a shot too. The other table moves are not part of a shot. */
-export const shutOut = (w: WuxiaState, id: MoveId) => !!w.carried && (id === 'flash' || !isTableMove(id));
+export const shutOut = (w: Pick<WuxiaState, 'carried'>, id: MoveId) => !!w.carried && (id === 'flash' || !isTableMove(id));
 export const canArm = (w: WuxiaState, side: Side, id: MoveId) => canPay(w, side, id) && !shutOut(w, id);
 /** With no shots left the trial goes on while a table move can still be paid for. */
 export const lastHope = (w: WuxiaState) => w.moves.you.some((id) => isTableMove(id) && canPay(w, 'you', id));
